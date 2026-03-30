@@ -1,0 +1,6 @@
+-xc
+-std=c11
+-g
+-Wall
+-Wextra
+-Wno-unused-function

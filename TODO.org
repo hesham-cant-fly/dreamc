@@ -1,16 +1,14 @@
 #+TITLE: dreamc TODO
 
 * Lexer
-** TODO Validate numbers
-scan_number accepts anything number-shaped, so 08, 0x, 1.2.3, 12abc and 1e+ all lex as valid tokens.
-- Report errors for bad digits, bad suffixes and missing exponent digits.
-- Convert the value (IntLiteral already has value, base and suffix).
-** TODO Validate escape sequences
-Strings and chars are not checked: \q, \x with no digits and octal over 3 digits all pass.
-- Flag multi-character constants like 'ab'.
-- Produce the decoded value of a string or char.
-** TODO Digraphs
-<: :> <% %> %: %:%: are in C11 and are not in the punctuator table.
+** DONE Validate numbers
+scan_number accepted anything number-shaped, so 08, 0x, 1.2.3, 12abc and 1e+ all lexed as valid tokens.
+number_parse (source/number.odin) now reports bad digits, bad suffixes, missing exponent digits, hex floats without an exponent and integers over 64 bits. It also gives the base, suffix and value of an integer, for the parser to use. Floats keep their text. 0b101 is not C11, so it is an invalid suffix.
+** DONE Validate escape sequences
+Unknown escapes, \x with no digits, and incomplete or invalid \u and \U names are reported, and every bad escape in a literal is reported. A multi-character constant like 'ab' is a warning and keeps its token.
+- TODO Produce the decoded value of a string or char (the parser needs it for CharLiteral and StringLiteral).
+** DONE Digraphs
+<: :> <% %> %: %:%: were already in the punctuator table, with a test. The TODO was wrong.
 ** TODO Merge runs of stray characters into one error
 ** TODO Diagnostics: show the last line of multi-line spans
 The "the span continues to line N" note is off by one when the span ends at the end of the file.

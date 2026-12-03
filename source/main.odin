@@ -49,9 +49,6 @@ command_tokens :: proc(path: string) -> int {
 		column := span_start_column(&manager, token.span)
 		fmt.printfln("%d:%d\t%v\t%s", line, column, token.kind, lexer_text(&lexer, token))
 	}
-	if diag_has_errors(&diags) {
-		diag_abort_if_errors(&diags)
-		return 1
-	}
-	return 0
+	// The lexer already printed the "aborting" summary when it reached Eof.
+	return diag_has_errors(&diags) ? 1 : 0
 }

@@ -107,7 +107,7 @@ test_spans :: proc(t: ^testing.T) {
 
 @(test)
 test_integers :: proc(t: ^testing.T) {
-	expect_kinds(t, "0 42 0x2A 0XFF 052 42u 42UL 42llu 0b101", {.Integer, .Integer, .Integer, .Integer, .Integer, .Integer, .Integer, .Integer, .Integer})
+	expect_kinds(t, "0 42 0x2A 0XFF 052 42u 42UL 42llu", {.Integer, .Integer, .Integer, .Integer, .Integer, .Integer, .Integer, .Integer})
 	expect_texts(t, "0x2A 42ul", {"0x2A", "42ul"})
 }
 
@@ -461,4 +461,57 @@ test_lexer_ended_drives_a_loop_across_refills :: proc(t: ^testing.T) {
 		count += 1
 	}
 	testing.expect_value(t, count, 200)
+}
+
+@(test)
+test_valid_escape_sequences :: proc(t: ^testing.T) {
+	expect_kinds(t, `"\n\t\\\"\'\?\a\b\f\r\v \0 \12 \123 \x41 \xfFf \u00e9 \U0001F600 \u0024"`, {.String})
+	expect_kinds(t, `'\n' '\'' '\x7f' '\101' u'\u00e9' L'\U0001F600'`, {.Char, .Char, .Char, .Char, .Char, .Char})
+	expect_kinds(t, "\"a\\\nb\" 'x'", {.String, .Char}) // a line splice inside a string
+}
+
+@(test)
+test_bad_escape_sequences :: proc(t: ^testing.T) {
+	cases := [?]struct {
+		source:  string,
+		message: string,
+		column:  string,
+	}{
+		{`"a\qb"`, "unknown escape sequence '\\q'", ":1:3:"},
+		{`'\y'`, "unknown escape sequence '\\y'", ":1:2:"},
+		{`"\x"`, "\\x used with no following hex digits", ":1:2:"},
+		{`"\xg"`, "\\x used with no following hex digits", ":1:2:"},
+		{`"\u12"`, "incomplete universal character name '\\u12'", ":1:2:"},
+		{`"\U0001F6"`, "incomplete universal character name '\\U0001F6'", ":1:2:"},
+		{`"\ud800"`, "invalid universal character name '\\ud800'", ":1:2:"},
+		{`"\U00110000"`, "invalid universal character name '\\U00110000'", ":1:2:"},
+		{`"\u0041"`, "invalid universal character name '\\u0041'", ":1:2:"},
+	}
+	for c in cases {
+		report, errors, tokens := report_of(c.source)
+		defer delete(tokens)
+		testing.expectf(t, errors == 1, "%q: %d errors", c.source, errors)
+		testing.expectf(t, len(tokens) == 0, "%q: should give no token", c.source)
+		testing.expectf(t, strings.contains(report, c.column) && strings.contains(report, c.message), "%q: report was %q", c.source, report)
+	}
+}
+
+@(test)
+test_every_bad_escape_in_a_string_is_reported :: proc(t: ^testing.T) {
+	report, errors, tokens := report_of(`"\q and \z" x`)
+	defer delete(tokens)
+	testing.expect_value(t, errors, 2)
+	testing.expect_value(t, len(tokens), 1) // only x
+	testing.expect(t, strings.contains(report, "'\\q'"))
+	testing.expect(t, strings.contains(report, "'\\z'"))
+}
+
+@(test)
+test_multi_character_constant_is_a_warning :: proc(t: ^testing.T) {
+	tokens, diags := lex_with_diagnostics("'ab' 'a' '\\n' '\u00e9'")
+	defer delete(tokens)
+	testing.expect_value(t, len(tokens), 4) // the token is kept
+	testing.expect_value(t, diags.error_count, 0)
+	testing.expect_value(t, diags.warning_count, 1)
+	testing.expect_value(t, diags.items[0].message, "multi-character character constant")
 }

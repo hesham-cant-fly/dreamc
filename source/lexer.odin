@@ -1,6 +1,7 @@
 package main
 
 import "core:strings"
+import "core:unicode/utf8"
 
 // C11 lexer over a byte string (ISO/IEC 9899:2011 6.4).
 //
@@ -259,14 +260,18 @@ string_prefix_length :: proc(lexer: ^Lexer) -> int {
 	return -1
 }
 
-// scan_quoted scans a string literal or character constant. On an error it
-// reports it, skips what it scanned and returns false.
+// scan_quoted scans a string literal or character constant, checking its escape
+// sequences (6.4.4.4, 6.4.5). Every error found is reported. When there was one,
+// nothing is returned (false) and lexing goes on after the literal. A character
+// constant with more than one character is only a warning: its value is
+// implementation-defined, and the token is still returned.
 @(private = "file")
 scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> (Token, bool) {
 	quote := at(lexer, prefix)
 	what := quote == '"' ? "string literal" : "character constant"
 	lexer.pos += prefix + 1
-	content := lexer.pos
+	valid := true
+	characters := 0
 	for {
 		if lexer.pos >= len(lexer.source) || at(lexer) == '\n' {
 			span := Span{source = lexer.id, start = start, end = lexer.pos}
@@ -274,51 +279,126 @@ scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> (Token, bool) {
 			return {}, false
 		}
 		c := at(lexer)
-		if c == '\\' && lexer.pos + 1 < len(lexer.source) {
-			lexer.pos += 2
+		if c == '\\' {
+			if at(lexer, 1) == '\n' {
+				lexer.pos += 2 // line splice, not a character
+			} else if at(lexer, 1) == '\r' && at(lexer, 2) == '\n' {
+				lexer.pos += 3
+			} else {
+				if !scan_escape(lexer) {
+					valid = false
+				}
+				characters += 1
+			}
 		} else if c == quote {
 			lexer.pos += 1
 			break
 		} else {
-			lexer.pos += 1
+			_, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
+			lexer.pos += max(size, 1)
+			characters += 1
 		}
 	}
-	if quote == '\'' && lexer.pos - 1 == content {
-		span := Span{source = lexer.id, start = start, end = lexer.pos}
-		diag_error(lexer.diags, span, "empty character constant")
+	span := Span{source = lexer.id, start = start, end = lexer.pos}
+	if quote == '\'' && valid {
+		if characters == 0 {
+			diag_error(lexer.diags, span, "empty character constant")
+			return {}, false
+		}
+		if characters > 1 {
+			diag_warning(lexer.diags, span, "multi-character character constant")
+		}
+	}
+	if !valid {
 		return {}, false
 	}
 	return make_token(lexer, quote == '"' ? .String : .Char, start, lexer.pos), true
 }
 
-// scan_number scans a preprocessing number (6.4.8) and classifies it as Integer
-// or Float. It does not check that the digits are valid for the suffix or base.
+// scan_escape scans one escape sequence, starting at its backslash, and reports
+// it when it is not valid.
 @(private = "file")
-scan_number :: proc(lexer: ^Lexer) -> Token {
+scan_escape :: proc(lexer: ^Lexer) -> bool {
 	start := lexer.pos
-	is_hex := at(lexer) == '0' && (at(lexer, 1) == 'x' || at(lexer, 1) == 'X')
-	is_float := false
+	lexer.pos += 1
+	if lexer.pos >= len(lexer.source) {
+		return true // the literal is unterminated, which scan_quoted reports
+	}
+	span :: proc(lexer: ^Lexer, start: int) -> Span {
+		return Span{source = lexer.id, start = start, end = lexer.pos}
+	}
+	hex_digits :: proc(lexer: ^Lexer, limit: int) -> (count: int, value: u32) {
+		for count < limit && lexer.pos < len(lexer.source) && is_hex_digit(at(lexer)) {
+			value = value * 16 + u32(hex_digit_value(at(lexer)))
+			lexer.pos += 1
+			count += 1
+		}
+		return
+	}
+
+	c := at(lexer)
+	switch c {
+	case '\'', '"', '?', '\\', 'a', 'b', 'f', 'n', 'r', 't', 'v':
+		lexer.pos += 1
+		return true
+	case '0' ..= '7':
+		for count := 0; count < 3 && at(lexer) >= '0' && at(lexer) <= '7'; count += 1 {
+			lexer.pos += 1
+		}
+		return true
+	case 'x':
+		lexer.pos += 1
+		if count, _ := hex_digits(lexer, max(int)); count == 0 {
+			diag_error(lexer.diags, span(lexer, start), "\\x used with no following hex digits")
+			return false
+		}
+		return true
+	case 'u', 'U':
+		lexer.pos += 1
+		length := c == 'u' ? 4 : 8
+		count, value := hex_digits(lexer, length)
+		text := lexer.source[start:lexer.pos]
+		if count < length {
+			diag_error(lexer.diags, span(lexer, start), "incomplete universal character name '%s'", text)
+			return false
+		}
+		// 6.4.3: not above 10FFFF, not a surrogate, and not a basic character
+		// or control character (except $, @ and `).
+		basic := value < 0xA0 && value != '$' && value != '@' && value != '`'
+		if value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF) || basic {
+			diag_error(lexer.diags, span(lexer, start), "invalid universal character name '%s'", text)
+			return false
+		}
+		return true
+	}
+	_, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
+	lexer.pos += max(size, 1)
+	diag_error(lexer.diags, span(lexer, start), "unknown escape sequence '%s'", lexer.source[start:lexer.pos])
+	return false
+}
+
+// scan_number scans a preprocessing number (6.4.8) and checks it with
+// number_parse. An invalid number is reported and skipped, and false returned.
+@(private = "file")
+scan_number :: proc(lexer: ^Lexer) -> (Token, bool) {
+	start := lexer.pos
 	for lexer.pos < len(lexer.source) {
 		c := at(lexer)
-		exponent := is_hex ? (c == 'p' || c == 'P') : (c == 'e' || c == 'E')
 		if (c == 'e' || c == 'E' || c == 'p' || c == 'P') && (at(lexer, 1) == '+' || at(lexer, 1) == '-') {
-			if exponent {
-				is_float = true
-			}
 			lexer.pos += 2
-		} else if c == '.' {
-			is_float = true
-			lexer.pos += 1
-		} else if is_ident_char(c) {
-			if exponent {
-				is_float = true
-			}
+		} else if c == '.' || is_ident_char(c) {
 			lexer.pos += 1
 		} else {
 			break
 		}
 	}
-	return make_token(lexer, is_float ? .Float : .Integer, start, lexer.pos)
+	number, error := number_parse(lexer.source[start:lexer.pos])
+	if problem, failed := error.?; failed {
+		span := Span{source = lexer.id, start = start + problem.offset, end = start + problem.offset + problem.length}
+		diag_error(lexer.diags, span, "%s", problem.message)
+		return {}, false
+	}
+	return make_token(lexer, number.kind == .Float ? .Float : .Integer, start, lexer.pos), true
 }
 
 @(private = "file")
@@ -349,7 +429,10 @@ lexer_scan :: proc(lexer: ^Lexer) -> Token {
 			return make_token(lexer, token_keyword(text), start, lexer.pos)
 		}
 		if is_digit(c) || (c == '.' && is_digit(at(lexer, 1))) {
-			return scan_number(lexer)
+			if token, ok := scan_number(lexer); ok {
+				return token
+			}
+			continue
 		}
 
 		rest := lexer.source[start:]

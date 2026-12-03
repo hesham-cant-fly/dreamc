@@ -275,7 +275,7 @@ test_pp_directive_errors :: proc(t: ^testing.T) {
 	expect_pp_error(t, "#define 3\n", "macro name must be an identifier")
 	expect_pp_error(t, "#define defined 1\n", "\"defined\" cannot be used")
 	expect_pp_error(t, "#undef\n", "macro name missing")
-	expect_pp_error(t, "#define f(x) x\n", "function-like macros are not implemented yet")
+	expect_pp_error(t, "#define f(x, x) x\n", "duplicate macro parameter")
 	expect_pp_error(t, "#include <a.h>\n", "'a.h' file not found")
 }
 
@@ -696,4 +696,96 @@ test_include_of_a_file_on_the_include_stack_is_an_error :: proc(t: ^testing.T) {
 	text, report2 := pp_run_files("twice", {{"main.c", "#include \"h.h\"\n#include \"h.h\"\n"}, {"h.h", "x\n"}}, "main.c")
 	testing.expect_value(t, report2, "")
 	testing.expect_value(t, text, "x\nx\n")
+}
+
+@(test)
+test_macro_function_basics :: proc(t: ^testing.T) {
+	expect_pp(t, "#define SUM(a, b) ((a) + (b))\nSUM(1, 2)\n", "((1) + (2))\n")
+	expect_pp(t, "#define SUM(a, b) ((a) + (b))\nSUM(1, SUM(2, 3))\n", "((1) + (((2) + (3))))\n")
+	expect_pp(t, "#define N 3\n#define ID(x) x\nID(N) ID( N )\n", "3 3\n")
+	expect_pp(t, "#define F(x) x\nF\n", "F\n")
+	expect_pp(t, "#define F(x) x\nF + 1\n", "F + 1\n")
+	expect_pp(t, "#define F(x) x\nF\n(1)\n", "1\n")
+	expect_pp(t, "#define F() e\nF() F( )\n", "e e\n")
+	expect_pp(t, "#define F(x) [x]\nF((a, b))\n", "[(a, b)]\n")
+	expect_pp(t, "#define F(x) [x]\nF()\n", "[]\n")
+	expect_pp(t, "#define F (x) x\nF\n", "(x) x\n")
+}
+
+@(test)
+test_macro_rescan_and_self_reference :: proc(t: ^testing.T) {
+	expect_pp(t, "#define F(x) x + G\n#define G(x) x * 2\nF(1)(2)\n", "1 + 2 * 2\n")
+	expect_pp(t, "#define foo foo + 1\nfoo\n", "foo + 1\n")
+	expect_pp(t, "#define ID(x) x\nID(ID)(5)\n", "ID(5)\n")
+	expect_pp(t, "#define AA BB\n#define BB AA\nAA BB\n", "AA BB\n")
+	expect_pp(t, "#define F(x) F(x) + 1\nF(2)\n", "F(2) + 1\n")
+}
+
+@(test)
+test_macro_stringify_and_paste :: proc(t: ^testing.T) {
+	expect_pp(t, "#define STR(x) #x\nSTR(a  +   b)\n", "\"a + b\"\n")
+	expect_pp(t, "#define STR(x) #x\nSTR(\"q\\n\")\n", "\"\\\"q\\\\n\\\"\"\n")
+	expect_pp(t, "#define STR(x) #x\n#define N 3\n#define XSTR(x) STR(x)\nXSTR(N) STR(N)\n", "\"3\" \"N\"\n")
+	expect_pp(t, "#define CAT(a, b) a ## b\nCAT(x, 1) CAT(, y) CAT(1, 2) CAT(,)\n", "x1 y 12\n")
+	expect_pp(t, "#define CAT(a, b) a ## b\n#define XY 9\nCAT(X, Y)\n", "9\n")
+	expect_pp(t, "#define F(a) a ## 1 ## 2\nF(x)\n", "x12\n")
+	expect_pp_error(t, "#define P(a, b) a##b\nP(+, -)\n", "does not give a valid preprocessing token")
+}
+
+@(test)
+test_macro_variadic :: proc(t: ^testing.T) {
+	expect_pp(t, "#define L(f, ...) p(f, __VA_ARGS__)\nL(1, 2, 3)\n", "p(1, 2, 3)\n")
+	expect_pp(t, "#define L(...) p(__VA_ARGS__)\nL() L(1) L(1, 2)\n", "p() p(1) p(1, 2)\n")
+	expect_pp(t, "#define L(f, ...) p(f __VA_OPT__(,) __VA_ARGS__)\nL(a) L(a, 1, 2)\n", "p(a) p(a, 1, 2)\n")
+	expect_pp(t, "#define L(a, args...) p(a, args)\nL(1, 2, 3)\n", "p(1, 2, 3)\n")
+	expect_pp(t, "#define L(f, ...) f\nL(1)\n", "1\n")
+}
+
+@(test)
+test_macro_calls_across_lines_and_directives :: proc(t: ^testing.T) {
+	expect_pp(t, "#define SUM(a, b) a+b\nSUM(1,\n    2)\n", "1+2\n")
+	expect_pp(t, "#define ID(x) x\nID(\n#define Q 4\nQ)\n", "4\n")
+}
+
+@(test)
+test_macro_function_errors :: proc(t: ^testing.T) {
+	expect_pp_error(t, "#define S(a, b) a\nS(1)\n", "requires 2 arguments, but only 1 given")
+	expect_pp_error(t, "#define S(a, b) a\nS(1, 2, 3)\n", "passed 3 arguments, but takes just 2")
+	expect_pp_error(t, "#define S(a) a\nS(1\n", "unterminated argument list")
+	expect_pp_error(t, "#define F() 1\nF(2)\n", "passed 1 arguments, but takes just 0")
+	expect_pp_error(t, "#define B(x) #y\n", "'#' is not followed by a macro parameter")
+	expect_pp_error(t, "#define B ## x\n", "'##' cannot appear at either end")
+	expect_pp_error(t, "#define B x ##\n", "'##' cannot appear at either end")
+	expect_pp_error(t, "#define B(x, ..., y) x\n", "")
+	expect_pp_error(t, "#define B(x\n", "missing ')'")
+	expect_pp_error(t, "#define B(__VA_ARGS__) 1\n", "__VA_ARGS__ can not be used")
+	expect_pp_error(t, "#define B(x) __VA_ARGS__\n", "__VA_ARGS__ can only appear")
+	expect_pp_error(t, "#define B(x) __VA_OPT__(x)\n", "__VA_OPT__ can only appear")
+	expect_pp_error(t, "#define B(...) __VA_OPT__ x\n", "must be followed by an opening parenthesis")
+	expect_pp_error(t, "#define B(...) __VA_OPT__(x\n", "unterminated __VA_OPT__")
+}
+
+@(test)
+test_macro_redefinition :: proc(t: ^testing.T) {
+	expect_pp(t, "#define F(a) a\n#define F(a) a\nF(1)\n", "1\n")
+	_, report := pp_run("#define F(a) a\n#define F(b) b\n")
+	testing.expect(t, strings.contains(report, "'F' redefined"), report)
+	_, report = pp_run("#define F(a) a\n#define F a\n")
+	testing.expect(t, strings.contains(report, "'F' redefined"), report)
+	expect_pp(t, "#define F(a) a\n#undef F\nF(1)\n", "F(1)\n")
+}
+
+@(test)
+test_macro_in_if :: proc(t: ^testing.T) {
+	expect_pp(t, "#define SUM(a, b) a + b\n#if SUM(1, 2) == 3\nyes\n#endif\n", "yes\n")
+	expect_pp(t, "#define F(x) x\n#if defined F && defined(F) && !defined G\nyes\n#endif\n", "yes\n")
+	expect_pp(t, "#define D defined(X)\n#define X\n#if D\nyes\n#endif\n", "yes\n")
+	expect_pp(t, "#define F(x) x\n#if F(0) || F(2)\nyes\n#endif\n", "yes\n")
+}
+
+@(test)
+test_macro_in_include :: proc(t: ^testing.T) {
+	text, report := pp_run_files("m", {{"a.h", "a\n"}, {"m.c", "#define H(x) #x\n#include H(a.h)\nz\n"}}, "m.c", nil)
+	testing.expect_value(t, text, "a\nz\n")
+	_ = report
 }

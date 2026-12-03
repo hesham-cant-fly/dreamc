@@ -136,6 +136,9 @@ Token :: struct {
 	// that was expanded in the file, for locations in diagnostics.
 	expanded: bool,
 	use: Span,
+	// The hide set of the token, an index into Preprocessor.hide_sets: the
+	// macros it must not be expanded as (see macro.odin). 0 is the empty set.
+	hide: u32,
 }
 
 KEYWORDS :: [?]struct {

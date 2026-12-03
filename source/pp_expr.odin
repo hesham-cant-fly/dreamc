@@ -37,53 +37,41 @@ eval_if :: proc(pp: ^Preprocessor, span: Span) -> bool {
 	tokens := make([dynamic]EvalToken, context.temp_allocator)
 	eval := Eval{pp = pp, span = span}
 
-	// The expansion borrows the frames and the pending spacing.
-	saved_line_start, saved_space := pp.pending_line_start, pp.pending_space
-	defer {
-		pp.pending_line_start, pp.pending_space = saved_line_start, saved_space
-	}
-
-	i := 0
-	for i < len(line) {
-		token := line[i]
+	ex: Expander
+	defer delete(ex.stack)
+	ex_push_list(&ex, line)
+	for {
+		token, more := ex_next(pp, &ex)
+		if !more {
+			break
+		}
 		if is_identifier_like(token) && pp_text(pp, token) == "defined" {
-			i += 1
-			paren := i < len(line) && line[i].kind == .LParen
+			operand, have := ex_next(pp, &ex)
+			paren := have && operand.kind == .LParen
 			if paren {
-				i += 1
+				operand, have = ex_next(pp, &ex)
 			}
-			if i >= len(line) || !is_identifier_like(line[i]) {
+			if !have || !is_identifier_like(operand) {
 				diag_error(pp.diags, token.span, "operator \"defined\" requires an identifier")
 				return false
 			}
-			key, _ := ident_key(pp, line[i])
+			key, _ := ident_key(pp, operand)
 			_, defined := pp.macros[key]
-			i += 1
 			if paren {
-				if i >= len(line) || line[i].kind != .RParen {
+				if close, found := ex_next(pp, &ex); !found || close.kind != .RParen {
 					diag_error(pp.diags, token.span, "missing ')' after \"defined\"")
 					return false
 				}
-				i += 1
 			}
 			append(&tokens, EvalToken{kind = .Integer, span = token.span, value = Value{bits = defined ? 1 : 0}})
 			continue
 		}
-		floor := len(pp.frames)
-		if try_expand(pp, token) {
-			for {
-				expanded, ok := next_from_frames(pp, floor)
-				if !ok {
-					break
-				}
-				if !convert(&eval, expanded, &tokens) {
-					return false
-				}
-			}
-		} else if !convert(&eval, token, &tokens) {
+		if expand_one(pp, &ex, token) {
+			continue
+		}
+		if !convert(&eval, token, &tokens) {
 			return false
 		}
-		i += 1
 	}
 
 	eval.tokens = tokens[:]

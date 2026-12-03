@@ -3,7 +3,6 @@
 * Lexer
 ** TODO Preprocessor support
 *** TODO -isystem (not added: only -I was wanted for now)
-*** TODO Function-like macros: arguments, # and ##, __VA_ARGS__, __VA_OPT__ (wanted)
 *** TODO Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
 *** TODO #line, #pragma (keep them in the -E output), _Pragma
 *** TODO Notes in diagnostics for tokens from macros ("in expansion of macro X")

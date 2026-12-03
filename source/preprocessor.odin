@@ -15,8 +15,9 @@ import "core:strings"
 // reported and ignored, except #pragma once. #include works with "file" and
 // <file> (also through a macro), searched in the directory of the including
 // file (quoted form only) and then in include_dirs, which are the -I options.
-// There is no built-in search path. Not done yet: function-like macros, # and
-// ##, predefined macros.
+// There is no built-in search path. Macros, object-like and function-like
+// (#, ##, __VA_ARGS__, __VA_OPT__), are expanded in macro.odin. Not done yet:
+// predefined macros.
 //
 // Directives are read line by line straight from the lexer, which is told not
 // to scan ahead (fill_limit is 1), so the lexer never scans text before the
@@ -26,10 +27,17 @@ import "core:strings"
 PP_BUFFER_SIZE :: 64
 
 Macro :: struct {
-	name: StringId,
-	body: []Token, // owned by the macro
-	span: Span, // the name in the #define
+	name:     StringId,
+	body:     []Token, // owned by the macro
+	span:     Span, // the name in the #define
+	function: bool, // function-like: #define F(a, b) ...
+	params:   []StringId, // owned by the macro. The variadic one, if any, is last.
+	variadic: bool,
 }
+
+// Placeholder for an empty operand of ## (C11 6.10.3.3), a token with no text.
+// It never leaves the expansion of one macro use.
+PLACEMARKER :: TokenKind.LineEnd
 
 // Cond is one open #if group.
 Cond :: struct {
@@ -40,15 +48,25 @@ Cond :: struct {
 	seen_else:     bool,
 }
 
-// Frame is a macro expansion that is being read. The tokens of a macro body are
-// handed out one by one so nothing is copied. A frame with macro NULL_STRING
-// holds plain tokens (the line of an #if).
-Frame :: struct {
-	macro:    StringId,
-	tokens:   []Token,
-	pos:      int,
-	use:      Span,
-	is_macro: bool,
+// Expander is a source of tokens that macros are expanded in. The tokens that
+// are waiting (the result of an expansion, or a token that was read to see if
+// a ( follows a macro name) are on `stack`, the next one on top. When the stack
+// is empty a file expander reads the source files, which is where directives
+// are carried out; any other one is at its end.
+Expander :: struct {
+	stack:      [dynamic]Token,
+	from_files: bool,
+	// Line break and spacing of macro uses that expanded to nothing, handed to
+	// the next token so the output keeps its shape.
+	pend_line:  bool,
+	pend_space: bool,
+}
+
+// Arg is an argument of a function-like macro use.
+Arg :: struct {
+	raw:      [dynamic]Token, // as written
+	expanded: [dynamic]Token, // fully macro-expanded, made when first needed
+	done:     bool,
 }
 
 // IncludeFile is a file being read: the main file, or one that an #include
@@ -77,12 +95,13 @@ Preprocessor :: struct {
 	guards:             map[SourceId]StringId, // files wrapped in an include guard, and its macro
 	macros:             map[StringId]Macro,
 	conds:              [dynamic]Cond,
-	frames:             [dynamic]Frame,
+	ex:                 Expander, // the output
 	line:               [dynamic]Token, // scratch for the rest of a directive line
-	// Line break and spacing of macro uses that expanded to nothing, handed to
-	// the next token so the output keeps its shape.
-	pending_line_start: bool,
-	pending_space:      bool,
+	// The hide sets of the tokens (Token.hide): the names of the macros whose
+	// expansion a token comes out of, so it is not expanded again. Sorted. Set
+	// 0 is the empty set.
+	hide_sets:          [dynamic][]StringId,
+	hide_index:         map[string]u32,
 	buffer:             [PP_BUFFER_SIZE]Token,
 	head:               int,
 	count:              int,
@@ -96,6 +115,8 @@ pp_init :: proc(pp: ^Preprocessor, diags: ^Diagnostics, id: SourceId, pool: ^Poo
 	pp.diags = diags
 	pp.pool = pool
 	pp.main = id
+	pp.ex.from_files = true
+	append(&pp.hide_sets, nil)
 	push_file(pp, id)
 	if absolute, error := os.get_absolute_path(source_path(diags.manager, id), context.temp_allocator); error == nil {
 		pp.loaded[strings.clone(absolute)] = id
@@ -117,7 +138,14 @@ push_file :: proc(pp: ^Preprocessor, id: SourceId) {
 pp_destroy :: proc(pp: ^Preprocessor) {
 	for _, macro in pp.macros {
 		delete(macro.body)
+		delete(macro.params)
 	}
+	for set in pp.hide_sets {
+		delete(set)
+	}
+	delete(pp.hide_sets)
+	delete(pp.hide_index)
+	delete(pp.ex.stack)
 	delete(pp.macros)
 	for file in pp.files {
 		free(file.lexer)
@@ -130,7 +158,6 @@ pp_destroy :: proc(pp: ^Preprocessor) {
 	delete(pp.once)
 	delete(pp.guards)
 	delete(pp.conds)
-	delete(pp.frames)
 	delete(pp.line)
 	pp^ = {}
 }
@@ -211,9 +238,22 @@ pp_skipping :: proc(pp: ^Preprocessor) -> bool {
 @(private = "file")
 pp_scan :: proc(pp: ^Preprocessor) -> Token {
 	for {
-		if token, ok := next_from_frames(pp, 0); ok {
-			return pp_emit(pp, token)
+		token, _ := ex_next(pp, &pp.ex)
+		if token.kind == .Eof {
+			return token
 		}
+		if expand_one(pp, &pp.ex, token) {
+			continue
+		}
+		return ex_take_pending(&pp.ex, token)
+	}
+}
+
+// lex_token returns the next token of the source files: it carries out the
+// directives, leaves the files that are used up and drops the text of skipped
+// groups. At the end of the main file it returns Eof, again and again.
+lex_token :: proc(pp: ^Preprocessor) -> Token {
+	for {
 		skipping := pp_skipping(pp)
 		pp.lexer.quiet = skipping
 		token := lexer_next(pp.lexer)
@@ -250,26 +290,8 @@ pp_scan :: proc(pp: ^Preprocessor) -> Token {
 		if skipping {
 			continue
 		}
-		if try_expand(pp, token) {
-			continue
-		}
-		return pp_emit(pp, token)
+		return token
 	}
-}
-
-// pp_emit hands the spacing of expanded-away macro uses to the next token.
-@(private = "file")
-pp_emit :: proc(pp: ^Preprocessor, token: Token) -> Token {
-	token := token
-	if pp.pending_line_start {
-		token.at_line_start = true
-		pp.pending_line_start = false
-	}
-	if pp.pending_space {
-		token.space_before = true
-		pp.pending_space = false
-	}
-	return token
 }
 
 // ident_key returns the interned name of an identifier or a keyword (macros
@@ -286,61 +308,6 @@ ident_key :: proc(pp: ^Preprocessor, token: Token) -> (key: StringId, ok: bool) 
 
 is_identifier_like :: proc(token: Token) -> bool {
 	return token.kind == .Identifier || token_is_keyword(token.kind)
-}
-
-// try_expand pushes the expansion of the token when it names a macro that is
-// not already being expanded. An empty expansion leaves its spacing behind.
-try_expand :: proc(pp: ^Preprocessor, token: Token) -> bool {
-	if len(pp.macros) == 0 {
-		return false
-	}
-	key, ok := ident_key(pp, token)
-	if !ok {
-		return false
-	}
-	macro, found := pp.macros[key]
-	if !found {
-		return false
-	}
-	for frame in pp.frames {
-		if frame.is_macro && frame.macro == key {
-			return false
-		}
-	}
-	pp.pending_line_start ||= token.at_line_start
-	pp.pending_space ||= token.space_before
-	if len(macro.body) > 0 {
-		use := token.expanded ? token.use : token.span
-		append(&pp.frames, Frame{macro = key, tokens = macro.body, use = use, is_macro = true})
-	}
-	return true
-}
-
-// next_from_frames returns the next token of the expansions above `floor`,
-// expanding nested macro names, or false when they are used up.
-next_from_frames :: proc(pp: ^Preprocessor, floor: int) -> (Token, bool) {
-	for len(pp.frames) > floor {
-		frame := &pp.frames[len(pp.frames) - 1]
-		if frame.pos >= len(frame.tokens) {
-			pop(&pp.frames)
-			continue
-		}
-		token := frame.tokens[frame.pos]
-		if frame.is_macro {
-			token.expanded = true
-			token.use = frame.use
-			token.at_line_start = false
-			if frame.pos == 0 {
-				token.space_before = false
-			}
-		}
-		frame.pos += 1
-		if try_expand(pp, token) {
-			continue
-		}
-		return token, true
-	}
-	return {}, false
 }
 
 // collect_line reads the rest of the directive line into pp.line.
@@ -540,25 +507,52 @@ directive_define :: proc(pp: ^Preprocessor, span: Span) {
 		return
 	}
 	rest := collect_line(pp)
+	macro := Macro{name = key, span = name_token.span}
+	start := 0
 	if len(rest) > 0 && rest[0].kind == .LParen && !rest[0].space_before {
-		diag_error(pp.diags, name_token.span, "function-like macros are not implemented yet")
+		macro.function = true
+		params, end, valid := parse_macro_params(pp, rest, &macro.variadic)
+		if !valid {
+			return
+		}
+		macro.params = params
+		start = end
+	}
+	macro.body = make([]Token, len(rest) - start)
+	for token, i in rest[start:] {
+		macro.body[i] = token
+		macro.body[i].at_line_start = false
+		macro.body[i].hide = 0
+	}
+	if len(macro.body) > 0 {
+		macro.body[0].space_before = false
+	}
+	if !check_macro_body(pp, macro) {
+		delete(macro.body)
+		delete(macro.params)
 		return
 	}
-	body := make([]Token, len(rest))
-	for token, i in rest {
-		body[i] = token
-		body[i].at_line_start = false
-	}
-	if len(body) > 0 {
-		body[0].space_before = false
-	}
 	if old, exists := pp.macros[key]; exists {
-		if !same_body(pp, old.body, body) {
+		if !same_macro(pp, old, macro) {
 			diag_warning(pp.diags, name_token.span, "'%s' redefined", pp_text(pp, name_token))
 		}
 		delete(old.body)
+		delete(old.params)
 	}
-	pp.macros[key] = Macro{name = key, body = body, span = name_token.span}
+	pp.macros[key] = macro
+}
+
+@(private = "file")
+same_macro :: proc(pp: ^Preprocessor, a, b: Macro) -> bool {
+	if a.function != b.function || a.variadic != b.variadic || len(a.params) != len(b.params) {
+		return false
+	}
+	for i in 0 ..< len(a.params) {
+		if a.params[i] != b.params[i] {
+			return false
+		}
+	}
+	return same_body(pp, a.body, b.body)
 }
 
 @(private = "file")
@@ -588,6 +582,7 @@ directive_undef :: proc(pp: ^Preprocessor, span: Span) {
 	}
 	if old, exists := pp.macros[key]; exists {
 		delete(old.body)
+		delete(old.params)
 		delete_key(&pp.macros, key)
 	}
 	warn_extra(pp, "undef", true)
@@ -651,23 +646,8 @@ read_include :: proc(pp: ^Preprocessor, span: Span, name_token: Token) -> Includ
 		return {}
 	}
 	// Expand the macros of the line.
-	tokens := make([dynamic]Token, context.temp_allocator)
-	saved_line_start, saved_space := pp.pending_line_start, pp.pending_space
-	for token in line {
-		floor := len(pp.frames)
-		if try_expand(pp, token) {
-			for {
-				expanded, ok := next_from_frames(pp, floor)
-				if !ok {
-					break
-				}
-				append(&tokens, expanded)
-			}
-		} else {
-			append(&tokens, token)
-		}
-	}
-	pp.pending_line_start, pp.pending_space = saved_line_start, saved_space
+	tokens := expand_list(pp, line)
+	defer delete(tokens)
 
 	first := line[0]
 	if len(tokens) > 0 && tokens[0].kind == .String {

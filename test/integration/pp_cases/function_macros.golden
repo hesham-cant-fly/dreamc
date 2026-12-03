@@ -1,0 +1,62 @@
+/*# test/integration/pp_cases/function_macros.c:10 #*/
+((1) + (((2) + (3))))
+"a + \"q\\n\"" "3"
+x1 y 12
+1 + 2 * 2
+printf("a") printf("a", 1, 2)
+ID(5)
+  ((1) + (2)) tail
+# tokens
+10:1	LParen	(
+10:1	LParen	(
+10:1	Integer	1
+10:1	RParen	)
+10:1	Plus	+
+10:1	LParen	(
+10:1	LParen	(
+10:1	LParen	(
+10:1	Integer	2
+10:1	RParen	)
+10:1	Plus	+
+10:1	LParen	(
+10:1	Integer	3
+10:1	RParen	)
+10:1	RParen	)
+10:1	RParen	)
+10:1	RParen	)
+11:1	String	"a + \"q\\n\""
+11:20	String	"3"
+12:1	Identifier	x1
+12:11	Identifier	y
+12:20	Integer	12
+13:1	Integer	1
+13:1	Plus	+
+13:1	Integer	2
+13:1	Star	*
+13:1	Integer	2
+14:1	Identifier	printf
+14:1	LParen	(
+14:1	String	"a"
+14:1	RParen	)
+14:10	Identifier	printf
+14:10	LParen	(
+14:10	String	"a"
+14:10	Comma	,
+14:10	Integer	1
+14:10	Comma	,
+14:10	Integer	2
+14:10	RParen	)
+15:1	Identifier	ID
+15:7	LParen	(
+15:8	Integer	5
+15:9	RParen	)
+16:3	LParen	(
+16:3	LParen	(
+16:3	Integer	1
+16:3	RParen	)
+16:3	Plus	+
+16:3	LParen	(
+16:3	Integer	2
+16:3	RParen	)
+16:3	RParen	)
+17:10	Identifier	tail

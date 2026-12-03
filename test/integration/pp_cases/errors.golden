@@ -45,11 +45,6 @@ test/integration/pp_cases/errors.c:12:9: Error: "defined" cannot be used as a ma
 12 | #define defined 1
    |         ^^^^^^^
 
-test/integration/pp_cases/errors.c:13:9: Error: function-like macros are not implemented yet
-   |
-13 | #define f(x) x
-   |         ^
-
 test/integration/pp_cases/errors.c:14:10: Error: 'stdio.h' file not found
    |
 14 | #include <stdio.h>
@@ -75,4 +70,4 @@ test/integration/pp_cases/errors.c:23:1: Error: unterminated conditional directi
 23 | #if 1
    | ^^^
 
-Error: aborting due to 12 errors
+Error: aborting due to 11 errors

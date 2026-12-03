@@ -25,6 +25,9 @@ dump_pp_tokens :: proc(b: ^strings.Builder, pp: ^Preprocessor) {
 		place := pp_location(token)
 		line := span_start_line(manager, place)
 		column := span_start_column(manager, place)
+		if place.source != pp.main {
+			fmt.sbprintf(b, "%s:", source_path(manager, place.source))
+		}
 		fmt.sbprintfln(b, "%d:%d\t%v\t%s", line, column, token.kind, pp_text(pp, token))
 	}
 }

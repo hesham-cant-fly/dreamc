@@ -50,10 +50,10 @@ test/integration/pp_cases/errors.c:13:9: Error: function-like macros are not imp
 13 | #define f(x) x
    |         ^
 
-test/integration/pp_cases/errors.c:14:1: Error: #include is not implemented yet
+test/integration/pp_cases/errors.c:14:10: Error: 'stdio.h' file not found
    |
 14 | #include <stdio.h>
-   | ^^^^^^^^
+   |          ^^^^^^^^^
 
 test/integration/pp_cases/errors.c:16:9: Warning: 'A' redefined
    |

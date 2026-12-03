@@ -16,9 +16,9 @@ main :: proc() {
 	case .Help:
 		fmt.print(USAGE)
 	case .Tokens:
-		os.exit(command_tokens(options.files[0], options.preprocess))
+		os.exit(command_tokens(options.files[0], options.preprocess, options.include_dirs))
 	case .Preprocess:
-		os.exit(command_preprocess(options.files[0]))
+		os.exit(command_preprocess(options.files[0], options.include_dirs))
 	case .Compile:
 		fmt.eprintln("Error: compiling is not implemented yet")
 		os.exit(1)
@@ -60,7 +60,7 @@ front_destroy :: proc(front: ^Front) {
 // `preprocess` the tokens are the ones after preprocessing. It returns the exit
 // code. Errors are reported on stderr and make the exit code 1 (the tokens that
 // could be read are still printed).
-command_tokens :: proc(path: string, preprocess: bool) -> int {
+command_tokens :: proc(path: string, preprocess: bool, include_dirs: []string) -> int {
 	front: Front
 	if !front_init(&front, path) {
 		return 1
@@ -72,6 +72,7 @@ command_tokens :: proc(path: string, preprocess: bool) -> int {
 	if preprocess {
 		pp: Preprocessor
 		pp_init(&pp, &front.diags, front.id, &front.pool)
+		pp.include_dirs = include_dirs
 		defer pp_destroy(&pp)
 		dump_pp_tokens(&out, &pp)
 	} else {
@@ -85,7 +86,7 @@ command_tokens :: proc(path: string, preprocess: bool) -> int {
 }
 
 // command_preprocess prints the file after preprocessing.
-command_preprocess :: proc(path: string) -> int {
+command_preprocess :: proc(path: string, include_dirs: []string) -> int {
 	front: Front
 	if !front_init(&front, path) {
 		return 1
@@ -94,6 +95,7 @@ command_preprocess :: proc(path: string) -> int {
 
 	pp: Preprocessor
 	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp.include_dirs = include_dirs
 	defer pp_destroy(&pp)
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)

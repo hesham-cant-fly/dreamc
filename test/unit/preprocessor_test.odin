@@ -1,6 +1,8 @@
 package unit
 
+import "core:fmt"
 import "core:math/rand"
+import "core:os"
 import "core:strings"
 import "core:testing"
 import dreamc "dreamc:."
@@ -252,7 +254,7 @@ test_pp_directive_errors :: proc(t: ^testing.T) {
 	expect_pp_error(t, "#define defined 1\n", "\"defined\" cannot be used")
 	expect_pp_error(t, "#undef\n", "macro name missing")
 	expect_pp_error(t, "#define f(x) x\n", "function-like macros are not implemented yet")
-	expect_pp_error(t, "#include <a.h>\n", "#include is not implemented yet")
+	expect_pp_error(t, "#include <a.h>\n", "'a.h' file not found")
 }
 
 @(test)
@@ -343,4 +345,179 @@ test_fuzz_preprocessor :: proc(t: ^testing.T) {
 		_ = text
 		free_all(context.temp_allocator)
 	}
+}
+
+// Tests of #include. They write real files, since the search goes through the
+// file system. Every test has its own directory.
+
+Test_File :: struct {
+	path: string, // relative to the directory of the test
+	text: string,
+}
+
+// pp_run_files writes the files under a fresh directory, preprocesses `main`
+// (one of them) with the -I directories `dirs` (relative to that directory too)
+// and returns the -E text and the diagnostics, with the directory name taken
+// out of the diagnostics.
+pp_run_files :: proc(name: string, files: []Test_File, main: string, dirs: []string = {}) -> (text: string, report: string) {
+	root := fmt.tprintf("/tmp/dreamc_pp_test_%s_%d", name, os.get_pid())
+	_ = os.remove_all(root)
+	defer os.remove_all(root)
+	for file in files {
+		path := fmt.tprintf("%s/%s", root, file.path)
+		if slash := strings.last_index_byte(path, '/'); slash >= 0 {
+			_ = os.make_directory_all(path[:slash])
+		}
+		_ = os.write_entire_file(path, file.text)
+	}
+
+	manager := new(dreamc.SourceManager, context.temp_allocator)
+	dreamc.source_manager_init(manager, context.temp_allocator)
+	id, load_error := dreamc.source_load(manager, fmt.tprintf("%s/%s", root, main))
+	assert(load_error == nil)
+	out := new(strings.Builder, context.temp_allocator)
+	strings.builder_init(out, context.temp_allocator)
+	diags := new(dreamc.Diagnostics, context.temp_allocator)
+	dreamc.diagnostics_init(diags, manager, context.temp_allocator)
+	diags.sink = out
+	diags.panic_on_errors = false
+	pool := new(dreamc.Pool, context.temp_allocator)
+	dreamc.pool_init(pool, context.temp_allocator)
+
+	pp: dreamc.Preprocessor
+	dreamc.pp_init(&pp, diags, id, pool)
+	defer dreamc.pp_destroy(&pp)
+	full := make([]string, len(dirs), context.temp_allocator)
+	for dir, i in dirs {
+		full[i] = fmt.tprintf("%s/%s", root, dir)
+	}
+	pp.include_dirs = full
+	result := new(strings.Builder, context.temp_allocator)
+	strings.builder_init(result, context.temp_allocator)
+	dreamc.dump_preprocessed(result, &pp)
+	report, _ = strings.replace_all(strings.to_string(out^), fmt.tprintf("%s/", root), "", context.temp_allocator)
+	return strings.to_string(result^), report
+}
+
+@(test)
+test_include_quoted_is_relative_to_the_including_file :: proc(t: ^testing.T) {
+	text, report := pp_run_files(
+		"quoted",
+		{
+			{"main.c", "a\n#include \"sub/x.h\"\nb\n"},
+			{"sub/x.h", "x\n#include \"y.h\"\n"}, // next to x.h, not next to main.c
+			{"sub/y.h", "y\n"},
+		},
+		"main.c",
+	)
+	testing.expect_value(t, report, "")
+	testing.expect_value(t, text, "a\nx\ny\nb\n")
+}
+
+@(test)
+test_include_angle_uses_only_the_i_directories :: proc(t: ^testing.T) {
+	files := []Test_File{{"main.c", "#include <h.h>\n"}, {"h.h", "next to main\n"}, {"one/h.h", "one\n"}, {"two/h.h", "two\n"}}
+	// The directory of the including file is not searched for <>.
+	_, report := pp_run_files("angle_none", files, "main.c")
+	testing.expect(t, strings.contains(report, "'h.h' file not found"), report)
+	// The first -I with the file wins.
+	text, report2 := pp_run_files("angle_order", files, "main.c", {"one", "two"})
+	testing.expect_value(t, report2, "")
+	testing.expect_value(t, text, "one\n")
+	text, report2 = pp_run_files("angle_order2", files, "main.c", {"two", "one"})
+	testing.expect_value(t, text, "two\n")
+	// The quoted form looks next to the including file before the -I ones.
+	text, report2 = pp_run_files("quoted_first", {{"main.c", "#include \"h.h\"\n"}, {"h.h", "next to main\n"}, {"one/h.h", "one\n"}}, "main.c", {"one"})
+	testing.expect_value(t, text, "next to main\n")
+	// And falls back to them.
+	text, report2 = pp_run_files("quoted_fallback", {{"main.c", "#include \"h.h\"\n"}, {"one/h.h", "one\n"}}, "main.c", {"one"})
+	testing.expect_value(t, text, "one\n")
+}
+
+@(test)
+test_include_through_a_macro :: proc(t: ^testing.T) {
+	files := []Test_File{{"sys/h.h", "H\n"}, {"q.h", "Q\n"}}
+	text, report := pp_run_files("macro", {{"main.c", "#define S \"q.h\"\n#define A <h.h>\n#include S\n#include A\n"}, files[0], files[1]}, "main.c", {"sys"})
+	testing.expect_value(t, report, "")
+	testing.expect_value(t, text, "Q\nH\n")
+}
+
+@(test)
+test_include_defines_reach_both_ways :: proc(t: ^testing.T) {
+	text, report := pp_run_files(
+		"defines",
+		{{"main.c", "#define FROM_MAIN 1\n#include \"h.h\"\nint a = FROM_HEADER;\n"}, {"h.h", "#if FROM_MAIN\nint b;\n#endif\n#define FROM_HEADER 7\n"}},
+		"main.c",
+	)
+	testing.expect_value(t, report, "")
+	testing.expect_value(t, text, "int b;\nint a = 7;\n")
+}
+
+@(test)
+test_include_guards_and_pragma_once :: proc(t: ^testing.T) {
+	// Each header counts once, however it is reached.
+	GUARD :: "#ifndef G_H\n#define G_H\ng\n#endif\n"
+	guard := GUARD
+	text, report := pp_run_files(
+		"guards",
+		{
+			{"main.c", "#include \"g.h\"\n#include \"g.h\"\n#include \"./g.h\"\n#include \"o.h\"\n#include \"sub/../o.h\"\n"},
+			{"g.h", guard},
+			{"o.h", "#pragma once\no\n"},
+			{"sub/unused.h", ""},
+		},
+		"main.c",
+	)
+	testing.expect_value(t, report, "")
+	testing.expect_value(t, text, "g\no\n")
+
+	// Without a guard the file is read every time. So it is after an #undef of
+	// the guard macro, and when the guard idiom has something after it.
+	text, report = pp_run_files("noguard", {{"main.c", "#include \"h.h\"\n#include \"h.h\"\n"}, {"h.h", "h\n"}}, "main.c")
+	testing.expect_value(t, text, "h\nh\n")
+	text, report = pp_run_files("undef", {{"main.c", "#include \"g.h\"\n#undef G_H\n#include \"g.h\"\n"}, {"g.h", guard}}, "main.c")
+	testing.expect_value(t, text, "g\ng\n")
+	text, report = pp_run_files("tail", {{"main.c", "#include \"g.h\"\n#include \"g.h\"\n"}, {"g.h", GUARD + "tail\n"}}, "main.c")
+	testing.expect_value(t, text, "g\ntail\ntail\n") // the guard still skips the g, not the tail
+	// A guard in a header that has been included before the macro was defined
+	// by other means: the macro is defined, the header adds nothing.
+	text, report = pp_run_files("predefined", {{"main.c", "#define G_H\n#include \"g.h\"\nm\n"}, {"g.h", guard}}, "main.c")
+	testing.expect_value(t, text, "m\n")
+	// Comments around the guard do not stop it from being one.
+	text, report = pp_run_files("comments", {{"main.c", "#include \"g.h\"\n#include \"g.h\"\n"}, {"g.h", "/* license */\n#ifndef G_H\n#define G_H\ng\n#endif /* G_H */\n// end\n"}}, "main.c")
+	testing.expect_value(t, text, "g\n")
+}
+
+@(test)
+test_include_errors :: proc(t: ^testing.T) {
+	_, report := pp_run_files("missing", {{"main.c", "#include \"nope.h\"\nx\n"}}, "main.c")
+	testing.expect(t, strings.contains(report, "main.c:1:10: Error: 'nope.h' file not found"), report)
+
+	// What a header leaves open is its own problem, reported in the header,
+	// and does not reach the file that included it.
+	text, report2 := pp_run_files("unterminated", {{"main.c", "#include \"h.h\"\nafter\n"}, {"h.h", "#if 0\nhidden\n"}}, "main.c")
+	testing.expect(t, strings.contains(report2, "h.h:1:1: Error: unterminated conditional directive"), report2)
+	testing.expect_value(t, text, "after\n")
+	_, report2 = pp_run_files("stray_endif", {{"main.c", "#if 1\n#include \"h.h\"\n#endif\n"}, {"h.h", "#endif\n"}}, "main.c")
+	testing.expect(t, strings.contains(report2, "h.h:1:1: Error: #endif without #if"), report2)
+	testing.expect(t, !strings.contains(report2, "unterminated"), report2)
+
+	for source in ([]string{"#include\n", "#include x\n", "#include \"\"\n", "#include \"a.h\n", "#include <a.h\n", "#include <>\n"}) {
+		_, r := pp_run_files("bad_form", {{"main.c", source}}, "main.c")
+		testing.expectf(t, strings.contains(r, "Error:"), "%q should be an error, got %q", source, r)
+	}
+	// A skipped #include is not looked at.
+	_, report2 = pp_run_files("skipped", {{"main.c", "#if 0\n#include \"nope.h\"\n#include <\n#endif\n"}}, "main.c")
+	testing.expect_value(t, report2, "")
+
+	// A file that includes itself with no guard runs into the depth limit once.
+	_, report2 = pp_run_files("self", {{"main.c", "#include \"main.c\"\n"}}, "main.c")
+	testing.expect(t, strings.contains(report2, "nested too deeply"), report2)
+}
+
+@(test)
+test_include_text_after_the_name :: proc(t: ^testing.T) {
+	text, report := pp_run_files("trailing", {{"main.c", "#include \"h.h\" // c\nafter\n"}, {"h.h", "h"}}, "main.c")
+	testing.expect_value(t, report, "")
+	testing.expect_value(t, text, "h\nafter\n")
 }

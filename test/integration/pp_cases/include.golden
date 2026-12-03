@@ -1,0 +1,38 @@
+int guarded = 3;
+int v = 3;
+int before;
+int after;
+# tokens
+test/integration/pp_cases/inc/guarded.h:4:1	KwInt	int
+test/integration/pp_cases/inc/guarded.h:4:5	Identifier	guarded
+test/integration/pp_cases/inc/guarded.h:4:13	Assign	=
+test/integration/pp_cases/inc/guarded.h:4:15	Integer	3
+test/integration/pp_cases/inc/guarded.h:4:22	Semicolon	;
+6:1	KwInt	int
+6:5	Identifier	v
+6:7	Assign	=
+6:9	Integer	3
+6:16	Semicolon	;
+test/integration/pp_cases/inc/broken.h:1:1	KwInt	int
+test/integration/pp_cases/inc/broken.h:1:5	Identifier	before
+test/integration/pp_cases/inc/broken.h:1:11	Semicolon	;
+14:1	KwInt	int
+14:5	Identifier	after
+14:10	Semicolon	;
+# diagnostics
+test/integration/pp_cases/include.c:12:10: Error: 'not_found.h' file not found
+   |
+12 | #include <not_found.h>
+   |          ^^^^^^^^^^^^^
+
+test/integration/pp_cases/inc/broken.h:3:1: Error: #error from the header
+  |
+3 | #error from the header
+  | ^^^^^^
+
+test/integration/pp_cases/inc/broken.h:2:1: Error: unterminated conditional directive
+  |
+2 | #if 1
+  | ^^^
+
+Error: aborting due to 3 errors

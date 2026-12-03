@@ -74,3 +74,20 @@ test_cli_preprocess :: proc(t: ^testing.T) {
 	_, error = dreamc.cli_parse({"-E", "-E", "a.c"})
 	testing.expect_value(t, error, "-E can only be given once")
 }
+
+@(test)
+test_cli_include_dirs :: proc(t: ^testing.T) {
+	options, error := dreamc.cli_parse({"-I", "one", "-Itwo", "a.c", "-I", "three/x"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, len(options.include_dirs), 3)
+	testing.expect_value(t, options.include_dirs[0], "one")
+	testing.expect_value(t, options.include_dirs[1], "two")
+	testing.expect_value(t, options.include_dirs[2], "three/x")
+	testing.expect_value(t, len(options.files), 1)
+	testing.expect_value(t, options.files[0], "a.c")
+
+	_, error = dreamc.cli_parse({"a.c", "-I"})
+	testing.expect_value(t, error, "-I needs a directory")
+	options, error = dreamc.cli_parse({"a.c"})
+	testing.expect_value(t, len(options.include_dirs), 0)
+}

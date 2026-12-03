@@ -10,8 +10,16 @@ Token has at_line_start and space_before. A lexical error at the end of a line n
 - Macro expansion with rescanning and no expansion inside the macro's own expansion. Expanded tokens keep the spelling of the body and carry `use`, the span of the macro name, for locations.
 - #error, #warning. #pragma is ignored for now. #line is accepted and ignored with a warning.
 - Text in a skipped group is lexed quietly.
-*** TODO Review point: #include and function-like macros come next
-*** TODO #include with search paths, include guards, #pragma once, header names like <stdio.h>
+*** DONE Review point: #include and function-like macros come next
+*** DONE #include
+- "file" is looked up next to the including file, then in the -I directories. <file> only in the -I directories. There is no built-in search path (no /usr/include), by decision. `-I dir` and `-Idir`, in order.
+- The header name can come from a macro (#include HEADER). A file is read from disk once and kept. Depth limit 200.
+- #pragma once, and include guards (a file that is only #ifndef X ... #endif is not read again while X is defined).
+- A file can not close the #if groups of its includer, and a group left open in a header is reported in the header.
+- --tokens -E puts the path in front of line:column for tokens that are not from the main file.
+*** TODO Notes in diagnostics: "In file included from ..." chain
+*** TODO -E: linemarkers or comments to show which file the text came from
+*** TODO -isystem (not added: only -I was wanted for now)
 *** TODO Function-like macros: arguments, # and ##, __VA_ARGS__, __VA_OPT__ (wanted)
 *** TODO Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
 *** TODO #line, #pragma (keep them in the -E output), _Pragma

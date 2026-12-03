@@ -6,6 +6,7 @@ package main
 //   dreamc -E [file]        print the file after preprocessing
 //   dreamc --tokens [file]  print every token of the file
 //   dreamc --tokens -E [file]  print every token after preprocessing
+//   dreamc -I dir ...       also search dir for #include files (-Idir works too)
 //   dreamc --help           print this usage
 
 USAGE :: `usage:
@@ -13,6 +14,8 @@ USAGE :: `usage:
   dreamc -E [file]        print the file after preprocessing
   dreamc --tokens [file]  display all the tokens of the file
   dreamc --tokens -E [file]  display the tokens after preprocessing
+  dreamc -I dir           search dir for #include files, as many times as needed
+                          (-Idir works too). There is no built-in search path.
   dreamc --help           show this message
 `
 
@@ -27,14 +30,25 @@ Options :: struct {
 	mode:  Mode,
 	preprocess: bool, // -E: work on the preprocessed text (Tokens and Preprocess)
 	files: []string, // allocated with the temp allocator
+	include_dirs: []string, // the -I directories, in order, temp allocator
 }
 
 // cli_parse reads the arguments after the program name. On a bad command line
 // it returns the reason in `error`.
 cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	files := make([dynamic]string, context.temp_allocator)
-	for arg in args {
-		if len(arg) > 1 && arg[0] == '-' {
+	dirs := make([dynamic]string, context.temp_allocator)
+	for i := 0; i < len(args); i += 1 {
+		arg := args[i]
+		if arg == "-I" {
+			i += 1
+			if i >= len(args) {
+				return {}, "-I needs a directory"
+			}
+			append(&dirs, args[i])
+		} else if len(arg) > 2 && arg[:2] == "-I" {
+			append(&dirs, arg[2:])
+		} else if len(arg) > 1 && arg[0] == '-' {
 			switch arg {
 			case "--tokens":
 				if options.mode != .Compile {
@@ -57,6 +71,7 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 		}
 	}
 	options.files = files[:]
+	options.include_dirs = dirs[:]
 	if options.preprocess && options.mode == .Compile {
 		options.mode = .Preprocess
 	}

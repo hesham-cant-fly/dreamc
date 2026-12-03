@@ -1,5 +1,6 @@
 package main
 
+import "core:os"
 import "core:strings"
 
 // C11 preprocessor (ISO/IEC 9899:2011 6.10), the part between the lexer and the
@@ -11,8 +12,11 @@ import "core:strings"
 // the rule that a macro is not expanded inside its own expansion), the
 // conditionals #if #ifdef #ifndef #elif #else #endif with a constant
 // expression evaluator, #error and #warning. #pragma is ignored. #line is
-// reported and ignored. Not done yet: #include, function-like macros, # and ##,
-// predefined macros.
+// reported and ignored, except #pragma once. #include works with "file" and
+// <file> (also through a macro), searched in the directory of the including
+// file (quoted form only) and then in include_dirs, which are the -I options.
+// There is no built-in search path. Not done yet: function-like macros, # and
+// ##, predefined macros.
 //
 // Directives are read line by line straight from the lexer, which is told not
 // to scan ahead (fill_limit is 1), so the lexer never scans text before the
@@ -47,10 +51,32 @@ Frame :: struct {
 	is_macro: bool,
 }
 
+// IncludeFile is a file being read: the main file, or one that an #include
+// opened. The lexer of the innermost one is pp.lexer.
+IncludeFile :: struct {
+	lexer:       ^Lexer,
+	cond_base:   int, // len(pp.conds) when the file was entered
+	// Detection of the include guard idiom, a file that is nothing but
+	// #ifndef X ... #endif. 0: nothing seen yet, 1: inside the guard, 2: the
+	// guard closed at the end of the file, 3: not a guard.
+	guard_state: int,
+	guard:       StringId,
+	guard_depth: int, // len(pp.conds) inside the guard
+}
+
+MAX_INCLUDE_DEPTH :: 200
+
 Preprocessor :: struct {
 	diags:              ^Diagnostics,
 	pool:               ^Pool,
-	lexer:              Lexer,
+	lexer:              ^Lexer, // of the file being read
+	main:               SourceId,
+	files:              [dynamic]IncludeFile,
+	// The -I directories, searched in order. Set it after pp_init.
+	include_dirs:       []string,
+	loaded:             map[string]SourceId, // absolute path to the file, so a file is read once
+	once:               map[SourceId]bool, // files with #pragma once
+	guards:             map[SourceId]StringId, // files wrapped in an include guard, and its macro
 	macros:             map[StringId]Macro,
 	conds:              [dynamic]Cond,
 	frames:             [dynamic]Frame,
@@ -71,10 +97,23 @@ pp_init :: proc(pp: ^Preprocessor, diags: ^Diagnostics, id: SourceId, pool: ^Poo
 	pp^ = {}
 	pp.diags = diags
 	pp.pool = pool
-	lexer_init(&pp.lexer, diags, id, pool)
-	pp.lexer.fill_limit = 1
-	pp.lexer.abort_at_eof = false
-	pp.lexer.line_only = true
+	pp.main = id
+	push_file(pp, id)
+	if absolute, error := os.get_absolute_path(source_path(diags.manager, id), context.temp_allocator); error == nil {
+		pp.loaded[strings.clone(absolute)] = id
+	}
+}
+
+// push_file starts reading the file `id`.
+@(private = "file")
+push_file :: proc(pp: ^Preprocessor, id: SourceId) {
+	lexer := new(Lexer)
+	lexer_init(lexer, pp.diags, id, pp.pool)
+	lexer.fill_limit = 1
+	lexer.abort_at_eof = false
+	lexer.line_only = true
+	append(&pp.files, IncludeFile{lexer = lexer, cond_base = len(pp.conds)})
+	pp.lexer = lexer
 }
 
 pp_destroy :: proc(pp: ^Preprocessor) {
@@ -82,6 +121,16 @@ pp_destroy :: proc(pp: ^Preprocessor) {
 		delete(macro.body)
 	}
 	delete(pp.macros)
+	for file in pp.files {
+		free(file.lexer)
+	}
+	delete(pp.files)
+	for path in pp.loaded {
+		delete(path)
+	}
+	delete(pp.loaded)
+	delete(pp.once)
+	delete(pp.guards)
 	delete(pp.conds)
 	delete(pp.frames)
 	delete(pp.line)
@@ -169,13 +218,23 @@ pp_scan :: proc(pp: ^Preprocessor) -> Token {
 		}
 		skipping := pp_skipping(pp)
 		pp.lexer.quiet = skipping
-		token := lexer_next(&pp.lexer)
+		token := lexer_next(pp.lexer)
 		if token.kind == .Eof {
-			for cond in pp.conds {
+			file := &pp.files[len(pp.files) - 1]
+			for cond in pp.conds[file.cond_base:] {
 				diag_error(pp.diags, cond.span, "unterminated conditional directive")
 			}
-			clear(&pp.conds)
-			return token
+			resize(&pp.conds, file.cond_base)
+			if len(pp.files) == 1 {
+				return token
+			}
+			if file.guard_state == 2 {
+				pp.guards[file.lexer.id] = file.guard
+			}
+			free(file.lexer)
+			pop(&pp.files)
+			pp.lexer = pp.files[len(pp.files) - 1].lexer
+			continue
 		}
 		if token.kind == .LineEnd {
 			continue
@@ -183,6 +242,9 @@ pp_scan :: proc(pp: ^Preprocessor) -> Token {
 		if token.kind == .Hash && token.at_line_start {
 			handle_directive(pp, token)
 			continue
+		}
+		if file := &pp.files[len(pp.files) - 1]; file.guard_state == 0 {
+			file.guard_state = 3 // text before the guard
 		}
 		if skipping {
 			continue
@@ -283,8 +345,8 @@ next_from_frames :: proc(pp: ^Preprocessor, floor: int) -> (Token, bool) {
 // collect_line reads the rest of the directive line into pp.line.
 collect_line :: proc(pp: ^Preprocessor) -> []Token {
 	clear(&pp.line)
-	for !lexer_line_ends(&pp.lexer) {
-		if token := lexer_next(&pp.lexer); token.kind != .LineEnd {
+	for !lexer_line_ends(pp.lexer) {
+		if token := lexer_next(pp.lexer); token.kind != .LineEnd {
 			append(&pp.line, token)
 		}
 	}
@@ -295,8 +357,8 @@ collect_line :: proc(pp: ^Preprocessor) -> []Token {
 @(private = "file")
 skip_line_rest :: proc(pp: ^Preprocessor) {
 	pp.lexer.quiet = true
-	for !lexer_line_ends(&pp.lexer) {
-		lexer_next(&pp.lexer)
+	for !lexer_line_ends(pp.lexer) {
+		lexer_next(pp.lexer)
 	}
 }
 
@@ -312,13 +374,18 @@ warn_extra :: proc(pp: ^Preprocessor, directive: string, enabled: bool) {
 
 @(private = "file")
 handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
-	if lexer_line_ends(&pp.lexer) {
+	if lexer_line_ends(pp.lexer) {
 		return // the null directive, a # alone on its line
 	}
 	skipping := pp_skipping(pp)
-	name_token := lexer_next(&pp.lexer)
+	name_token := lexer_next(pp.lexer)
 	name := pp_text(pp, name_token)
 	span := span_join(hash.span, name_token.span)
+	file := &pp.files[len(pp.files) - 1]
+	if file.guard_state == 0 && name != "ifndef" {
+		file.guard_state = 3
+	}
+	include: Include
 
 	switch name {
 	case "if":
@@ -330,27 +397,41 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 		}
 	case "ifdef", "ifndef":
 		value := false
+		guard := NULL_STRING
 		if skipping {
 			skip_line_rest(pp)
-		} else if lexer_line_ends(&pp.lexer) {
+		} else if lexer_line_ends(pp.lexer) {
 			diag_error(pp.diags, span, "macro name missing after #%s", name)
 		} else {
-			token := lexer_next(&pp.lexer)
+			token := lexer_next(pp.lexer)
 			if key, ok := ident_key(pp, token); ok {
 				_, defined := pp.macros[key]
 				value = name == "ifdef" ? defined : !defined
+				guard = key
 			} else {
 				diag_error(pp.diags, token.span, "macro name must be an identifier")
 			}
 			warn_extra(pp, name, true)
 		}
 		push_cond(pp, span, value)
+		if file.guard_state == 0 {
+			if guard != NULL_STRING && len(pp.conds) == file.cond_base + 1 {
+				file.guard_state = 1
+				file.guard = guard
+				file.guard_depth = len(pp.conds)
+			} else {
+				file.guard_state = 3
+			}
+		}
 	case "elif":
-		if len(pp.conds) == 0 {
+		if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
 			diag_error(pp.diags, span, "#elif without #if")
 			break
 		}
 		index := len(pp.conds) - 1
+		if file.guard_state == 1 && len(pp.conds) == file.guard_depth {
+			file.guard_state = 3
+		}
 		if pp.conds[index].seen_else {
 			diag_error(pp.diags, span, "#elif after #else")
 			pp.conds[index].taking = false
@@ -362,11 +443,14 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 			pp.conds[index].taken = value
 		}
 	case "else":
-		if len(pp.conds) == 0 {
+		if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
 			diag_error(pp.diags, span, "#else without #if")
 			break
 		}
 		index := len(pp.conds) - 1
+		if file.guard_state == 1 && len(pp.conds) == file.guard_depth {
+			file.guard_state = 3
+		}
 		warn_extra(pp, name, pp.conds[index].parent_active)
 		if pp.conds[index].seen_else {
 			diag_error(pp.diags, span, "#else after #else")
@@ -377,7 +461,7 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 		}
 		pp.conds[index].seen_else = true
 	case "endif":
-		if len(pp.conds) == 0 {
+		if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
 			diag_error(pp.diags, span, "#endif without #if")
 			break
 		}
@@ -393,14 +477,19 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 		}
 	case "include":
 		if !skipping {
-			diag_error(pp.diags, span, "#include is not implemented yet")
+			include = read_include(pp, span, name_token)
 		}
 	case "line":
 		if !skipping {
 			diag_warning(pp.diags, span, "#line is not supported yet and is ignored")
 		}
 	case "pragma":
-		// Ignored for now.
+		// Only "once" means something so far, the rest is ignored.
+		if !skipping && !lexer_line_ends(pp.lexer) {
+			if token := lexer_next(pp.lexer); pp_text(pp, token) == "once" {
+				pp.once[file.lexer.id] = true
+			}
+		}
 	case "error", "warning":
 		if !skipping {
 			message := strings.trim_space(rest_of_line_text(pp, name_token.span.end))
@@ -417,6 +506,14 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 		}
 	}
 	skip_line_rest(pp)
+	if file.guard_state == 1 && len(pp.conds) < file.guard_depth {
+		// The #endif of the guard. It is a guard when nothing follows it.
+		lexer_line_ends(file.lexer)
+		file.guard_state = file.lexer.pos >= len(file.lexer.source) ? 2 : 3
+	}
+	if include.ok {
+		do_include(pp, include)
+	}
 }
 
 @(private = "file")
@@ -427,11 +524,11 @@ push_cond :: proc(pp: ^Preprocessor, span: Span, value: bool) {
 
 @(private = "file")
 directive_define :: proc(pp: ^Preprocessor, span: Span) {
-	if lexer_line_ends(&pp.lexer) {
+	if lexer_line_ends(pp.lexer) {
 		diag_error(pp.diags, span, "macro name missing")
 		return
 	}
-	name_token := lexer_next(&pp.lexer)
+	name_token := lexer_next(pp.lexer)
 	key, ok := ident_key(pp, name_token)
 	if !ok {
 		diag_error(pp.diags, name_token.span, "macro name must be an identifier")
@@ -478,11 +575,11 @@ same_body :: proc(pp: ^Preprocessor, a, b: []Token) -> bool {
 
 @(private = "file")
 directive_undef :: proc(pp: ^Preprocessor, span: Span) {
-	if lexer_line_ends(&pp.lexer) {
+	if lexer_line_ends(pp.lexer) {
 		diag_error(pp.diags, span, "macro name missing")
 		return
 	}
-	token := lexer_next(&pp.lexer)
+	token := lexer_next(pp.lexer)
 	key, ok := ident_key(pp, token)
 	if !ok {
 		diag_error(pp.diags, token.span, "macro name must be an identifier")
@@ -508,4 +605,163 @@ rest_of_line_text :: proc(pp: ^Preprocessor, start: int) -> string {
 		end += 1
 	}
 	return source[start:end]
+}
+
+// Include is a parsed #include line.
+@(private = "file")
+Include :: struct {
+	ok:     bool,
+	name:   string,
+	quoted: bool,
+	span:   Span, // the header name, for errors
+}
+
+// read_include reads the header name of an #include line: "file", <file>, or
+// tokens that a macro expands to. It leaves the rest of the line to the caller.
+@(private = "file")
+read_include :: proc(pp: ^Preprocessor, span: Span, name_token: Token) -> Include {
+	source := pp.lexer.source
+	start := name_token.span.end
+	for start < len(source) && (source[start] == ' ' || source[start] == '\t') {
+		start += 1
+	}
+	if start < len(source) && (source[start] == '"' || source[start] == '<') {
+		quoted := source[start] == '"'
+		close_char: u8 = quoted ? '"' : '>'
+		end := start + 1
+		for end < len(source) && source[end] != close_char && source[end] != '\n' {
+			end += 1
+		}
+		place := Span{source = pp.lexer.id, start = start, end = min(end + 1, len(source))}
+		if end >= len(source) || source[end] != close_char {
+			diag_error(pp.diags, Span{source = pp.lexer.id, start = start, end = end}, "missing terminating %c character in #include", rune(close_char))
+			return {}
+		}
+		if end == start + 1 {
+			diag_error(pp.diags, place, "empty filename in #include")
+			return {}
+		}
+		return Include{ok = true, name = source[start + 1:end], quoted = quoted, span = place}
+	}
+
+	line := collect_line(pp)
+	if len(line) == 0 {
+		diag_error(pp.diags, span, "#include expects \"FILENAME\" or <FILENAME>")
+		return {}
+	}
+	// Expand the macros of the line.
+	tokens := make([dynamic]Token, context.temp_allocator)
+	saved_line_start, saved_space := pp.pending_line_start, pp.pending_space
+	for token in line {
+		floor := len(pp.frames)
+		if try_expand(pp, token) {
+			for {
+				expanded, ok := next_from_frames(pp, floor)
+				if !ok {
+					break
+				}
+				append(&tokens, expanded)
+			}
+		} else {
+			append(&tokens, token)
+		}
+	}
+	pp.pending_line_start, pp.pending_space = saved_line_start, saved_space
+
+	first := line[0]
+	if len(tokens) > 0 && tokens[0].kind == .String {
+		text := pp_text(pp, tokens[0])
+		if len(text) >= 3 && text[0] == '"' && text[len(text) - 1] == '"' {
+			return Include{ok = true, name = text[1:len(text) - 1], quoted = true, span = pp_location(tokens[0])}
+		}
+	}
+	if len(tokens) > 0 && tokens[0].kind == .Lt {
+		b := strings.builder_make(context.temp_allocator)
+		for token, i in tokens[1:] {
+			if token.kind == .Gt {
+				if strings.builder_len(b) == 0 {
+					break
+				}
+				return Include{ok = true, name = strings.to_string(b), quoted = false, span = pp_location(tokens[0])}
+			}
+			if i > 0 && token.space_before {
+				strings.write_byte(&b, ' ')
+			}
+			strings.write_string(&b, pp_text(pp, token))
+		}
+		diag_error(pp.diags, pp_location(tokens[0]), "missing '>' in #include")
+		return {}
+	}
+	diag_error(pp.diags, first.span, "#include expects \"FILENAME\" or <FILENAME>")
+	return {}
+}
+
+// find_include returns the path of the file an #include names. A quoted name is
+// looked for next to the including file first. Both forms then go through
+// pp.include_dirs in order.
+@(private = "file")
+find_include :: proc(pp: ^Preprocessor, include: Include) -> (path: string, found: bool) {
+	if strings.has_prefix(include.name, "/") {
+		return include.name, os.is_file(include.name)
+	}
+	if include.quoted {
+		from := source_path(pp.diags.manager, pp.lexer.id)
+		if slash := strings.last_index_byte(from, '/'); slash >= 0 {
+			candidate := strings.concatenate({from[:slash + 1], include.name}, context.temp_allocator)
+			if os.is_file(candidate) {
+				return candidate, true
+			}
+		} else if os.is_file(include.name) {
+			return include.name, true
+		}
+	}
+	for dir in pp.include_dirs {
+		candidate := include.name
+		if len(dir) > 0 {
+			separator := strings.has_suffix(dir, "/") ? "" : "/"
+			candidate = strings.concatenate({dir, separator, include.name}, context.temp_allocator)
+		}
+		if os.is_file(candidate) {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+// do_include starts reading the file of an #include, unless it has nothing to
+// add: a #pragma once file seen before, or an include guard that is defined.
+@(private = "file")
+do_include :: proc(pp: ^Preprocessor, include: Include) {
+	path, found := find_include(pp, include)
+	if !found {
+		diag_error(pp.diags, include.span, "'%s' file not found", include.name)
+		return
+	}
+	if len(pp.files) >= MAX_INCLUDE_DEPTH {
+		diag_error(pp.diags, include.span, "#include nested too deeply (limit %d)", MAX_INCLUDE_DEPTH)
+		return
+	}
+	absolute, abs_error := os.get_absolute_path(path, context.temp_allocator)
+	if abs_error != nil {
+		absolute = path
+	}
+	id, known := pp.loaded[absolute]
+	if !known {
+		loaded_id, load_error := source_load(pp.diags.manager, path)
+		if load_error != nil {
+			diag_error(pp.diags, include.span, "can't read '%s': %v", path, load_error)
+			return
+		}
+		id = loaded_id
+		pp.loaded[strings.clone(absolute)] = id
+	}
+	if pp.once[id] {
+		return
+	}
+	if guard, guarded := pp.guards[id]; guarded {
+		if _, defined := pp.macros[guard]; defined {
+			return
+		}
+	}
+	push_file(pp, id)
 }

@@ -7,10 +7,33 @@ import dreamc "dreamc:."
 
 Kind :: dreamc.TokenKind
 
+// lexer_for sets up a lexer over source with its own source manager and
+// diagnostics. Reports go into the returned diagnostics' sink instead of
+// stderr and errors do not panic. Everything lives in the temp allocator.
+lexer_for :: proc(lexer: ^dreamc.Lexer, source: string) -> ^dreamc.Diagnostics {
+	manager := new(dreamc.SourceManager, context.temp_allocator)
+	dreamc.source_manager_init(manager, context.temp_allocator)
+	id := dreamc.source_add(manager, "test.c", source)
+	out := new(strings.Builder, context.temp_allocator)
+	strings.builder_init(out, context.temp_allocator)
+	diags := new(dreamc.Diagnostics, context.temp_allocator)
+	dreamc.diagnostics_init(diags, manager, context.temp_allocator)
+	diags.sink = out
+	diags.panic_on_errors = false
+	dreamc.lexer_init(lexer, diags, id)
+	return diags
+}
+
 // lex_all lexes the whole source and returns every token before Eof.
 lex_all :: proc(source: string) -> [dynamic]dreamc.Token {
+	tokens, _ := lex_with_diagnostics(source)
+	return tokens
+}
+
+// lex_with_diagnostics is lex_all that also returns the diagnostics.
+lex_with_diagnostics :: proc(source: string) -> ([dynamic]dreamc.Token, ^dreamc.Diagnostics) {
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, source)
+	diags := lexer_for(&lexer, source)
 	tokens: [dynamic]dreamc.Token
 	for {
 		token := dreamc.lexer_next(&lexer)
@@ -19,7 +42,7 @@ lex_all :: proc(source: string) -> [dynamic]dreamc.Token {
 		}
 		append(&tokens, token)
 	}
-	return tokens
+	return tokens, diags
 }
 
 expect_kinds :: proc(t: ^testing.T, source: string, expected: []Kind, loc := #caller_location) {
@@ -35,7 +58,7 @@ expect_kinds :: proc(t: ^testing.T, source: string, expected: []Kind, loc := #ca
 
 expect_texts :: proc(t: ^testing.T, source: string, expected: []string, loc := #caller_location) {
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, source)
+	lexer_for(&lexer, source)
 	tokens := lex_all(source)
 	defer delete(tokens)
 	if !testing.expect_value(t, len(tokens), len(expected), loc = loc) {
@@ -56,12 +79,12 @@ test_empty_and_whitespace :: proc(t: ^testing.T) {
 @(test)
 test_eof_is_sticky :: proc(t: ^testing.T) {
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, "x")
+	lexer_for(&lexer, "x")
 	testing.expect_value(t, dreamc.lexer_next(&lexer).kind, Kind.Identifier)
 	for _ in 0 ..< 5 {
 		token := dreamc.lexer_next(&lexer)
 		testing.expect_value(t, token.kind, Kind.Eof)
-		testing.expect_value(t, token.span, dreamc.Span{source = dreamc.NO_SOURCE, start = 1, end = 1})
+		testing.expect_value(t, token.span, dreamc.Span{source = 0, start = 1, end = 1})
 	}
 }
 
@@ -77,9 +100,9 @@ test_spans :: proc(t: ^testing.T) {
 	tokens := lex_all("  ab + 12")
 	defer delete(tokens)
 	testing.expect_value(t, len(tokens), 3)
-	testing.expect_value(t, tokens[0].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 2, end = 4})
-	testing.expect_value(t, tokens[1].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 5, end = 6})
-	testing.expect_value(t, tokens[2].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 7, end = 9})
+	testing.expect_value(t, tokens[0].span, dreamc.Span{source = 0, start = 2, end = 4})
+	testing.expect_value(t, tokens[1].span, dreamc.Span{source = 0, start = 5, end = 6})
+	testing.expect_value(t, tokens[2].span, dreamc.Span{source = 0, start = 7, end = 9})
 }
 
 @(test)
@@ -186,27 +209,85 @@ test_line_continuation :: proc(t: ^testing.T) {
 	expect_kinds(t, "// c \\\n still comment\nx", {.Identifier})
 }
 
+// report_of lexes source and returns the text printed for its errors.
+report_of :: proc(source: string) -> (report: string, errors: int, tokens: [dynamic]dreamc.Token) {
+	diags: ^dreamc.Diagnostics
+	tokens, diags = lex_with_diagnostics(source)
+	return strings.to_string(diags.sink^), diags.error_count, tokens
+}
+
 @(test)
-test_unterminated_things_are_invalid :: proc(t: ^testing.T) {
-	expect_kinds(t, "\"abc", {.Invalid})
-	expect_kinds(t, "\"abc\nx", {.Invalid, .Identifier})
-	expect_kinds(t, "'a", {.Invalid})
-	expect_kinds(t, "a /* never closed", {.Identifier, .Invalid})
-	expect_kinds(t, "\"abc\\", {.Invalid})
+test_unterminated_things_are_errors :: proc(t: ^testing.T) {
+	cases := [?]struct {
+		source:  string,
+		message: string,
+	}{
+		{"\"abc", "error: unterminated string literal"},
+		{"\"abc\nx", "error: unterminated string literal"},
+		{"'a", "error: unterminated character constant"},
+		{"a /* never closed", "error: unterminated block comment"},
+		{"\"abc\\", "error: unterminated string literal"},
+		{"u8\"abc", "error: unterminated string literal"},
+		{"''", "error: empty character constant"},
+	}
+	for c in cases {
+		report, errors, tokens := report_of(c.source)
+		defer delete(tokens)
+		testing.expectf(t, errors == 1, "%q: %d errors", c.source, errors)
+		testing.expectf(t, strings.contains(report, c.message), "%q: report was %q", c.source, report)
+	}
+}
+
+@(test)
+test_errors_do_not_produce_tokens_and_lexing_continues :: proc(t: ^testing.T) {
+	report, errors, tokens := report_of("\"abc\nx 'a\ny")
+	defer delete(tokens)
+	testing.expect_value(t, errors, 2)
+	testing.expect_value(t, len(tokens), 2) // x and y
+	testing.expect(t, strings.contains(report, "--> test.c:1:1"))
+	testing.expect(t, strings.contains(report, "--> test.c:2:3"))
 }
 
 @(test)
 test_unterminated_comment_span :: proc(t: ^testing.T) {
-	tokens := lex_all("a /* open")
+	tokens, diags := lex_with_diagnostics("a /* open")
 	defer delete(tokens)
-	testing.expect_value(t, len(tokens), 2)
-	testing.expect_value(t, tokens[1].kind, Kind.Invalid)
-	testing.expect_value(t, tokens[1].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 2, end = 9})
+	testing.expect_value(t, len(tokens), 1)
+	testing.expect_value(t, len(diags.items), 1)
+	testing.expect_value(t, diags.items[0].span, dreamc.Span{source = 0, start = 2, end = 9})
 }
 
 @(test)
-test_stray_bytes_are_invalid_and_lexing_continues :: proc(t: ^testing.T) {
-	expect_kinds(t, "a @ b ` c \\ d", {.Identifier, .Invalid, .Identifier, .Invalid, .Identifier, .Invalid, .Identifier})
+test_stray_bytes_are_reported_and_lexing_continues :: proc(t: ^testing.T) {
+	report, errors, tokens := report_of("a @ b ` c \\ d")
+	defer delete(tokens)
+	testing.expect_value(t, errors, 3)
+	testing.expect_value(t, len(tokens), 4)
+	testing.expect(t, strings.contains(report, "error: unexpected character '@'"))
+	testing.expect(t, strings.contains(report, "error: unexpected character '`'"))
+	testing.expect(t, strings.contains(report, "error: unexpected character '\\\\'"))
+}
+
+@(test)
+test_report_looks_right :: proc(t: ^testing.T) {
+	report, _, tokens := report_of("int x;\n\tx = 3 @ 4;\n")
+	defer delete(tokens)
+	want := "error: unexpected character '@'\n" +
+	        " --> test.c:2:8\n" +
+	        "  |\n" +
+	        "2 | \tx = 3 @ 4;\n" +
+	        "  | \t      ^\n\n"
+	testing.expect(t, strings.has_prefix(report, want))
+	testing.expect(t, strings.has_suffix(report, "error: aborting due to 1 error\n"))
+}
+
+@(test)
+test_lexer_panics_at_eof_only_when_enabled :: proc(t: ^testing.T) {
+	// With panic_on_errors off (as in these tests) reaching Eof just returns.
+	lexer: dreamc.Lexer
+	diags := lexer_for(&lexer, "@")
+	testing.expect(t, dreamc.lexer_ended(&lexer))
+	testing.expect(t, dreamc.diag_has_errors(diags))
 }
 
 @(test)
@@ -237,7 +318,7 @@ test_buffer_fills_to_capacity_then_stops :: proc(t: ^testing.T) {
 	source := repeated("x ", 200)
 	defer delete(source)
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, source)
+	lexer_for(&lexer, source)
 
 	testing.expect_value(t, lexer.count, 0)
 	dreamc.lexer_peek(&lexer)
@@ -251,7 +332,7 @@ test_buffer_refills_only_when_empty :: proc(t: ^testing.T) {
 	source := repeated("x ", 200)
 	defer delete(source)
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, source)
+	lexer_for(&lexer, source)
 
 	dreamc.lexer_next(&lexer)
 	testing.expect_value(t, lexer.count, dreamc.LEXER_BUFFER_SIZE - 1)
@@ -281,7 +362,7 @@ test_many_tokens_come_out_in_order :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(tokens), 1000)
 
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, source)
+	lexer_for(&lexer, source)
 	for token, i in tokens {
 		expected := fmt.tprintf("%d", i)
 		testing.expect_value(t, token.kind, Kind.Integer)
@@ -303,7 +384,7 @@ test_exact_multiple_of_buffer_size :: proc(t: ^testing.T) {
 @(test)
 test_peek_does_not_consume :: proc(t: ^testing.T) {
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, "a + b")
+	lexer_for(&lexer, "a + b")
 	testing.expect_value(t, dreamc.lexer_peek(&lexer).kind, Kind.Identifier)
 	testing.expect_value(t, dreamc.lexer_peek(&lexer, 1).kind, Kind.Plus)
 	testing.expect_value(t, dreamc.lexer_peek(&lexer, 2).kind, Kind.Identifier)
@@ -320,7 +401,7 @@ test_peek_across_a_refill :: proc(t: ^testing.T) {
 	source := repeated("x + ", 100)
 	defer delete(source)
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, source)
+	lexer_for(&lexer, source)
 
 	// Drain 60 tokens, leaving 4 buffered, then look 10 ahead: forces a top-up.
 	for _ in 0 ..< 60 {
@@ -338,7 +419,7 @@ test_peek_across_a_refill :: proc(t: ^testing.T) {
 @(test)
 test_eof_scanned_once_into_buffer :: proc(t: ^testing.T) {
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, "a b")
+	lexer_for(&lexer, "a b")
 	dreamc.lexer_peek(&lexer)
 	testing.expect_value(t, lexer.count, 3) // a, b, Eof
 	testing.expect(t, lexer.done)
@@ -349,7 +430,7 @@ test_eof_scanned_once_into_buffer :: proc(t: ^testing.T) {
 @(test)
 test_lexer_ended :: proc(t: ^testing.T) {
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, "a b")
+	lexer_for(&lexer, "a b")
 	testing.expect(t, !dreamc.lexer_ended(&lexer))
 	dreamc.lexer_next(&lexer)
 	testing.expect(t, !dreamc.lexer_ended(&lexer))
@@ -364,18 +445,9 @@ test_lexer_ended :: proc(t: ^testing.T) {
 test_lexer_ended_on_empty_input :: proc(t: ^testing.T) {
 	for source in ([?]string{"", "   ", "// nothing\n", "/* nothing */"}) {
 		lexer: dreamc.Lexer
-		dreamc.lexer_init(&lexer, source)
+		lexer_for(&lexer, source)
 		testing.expectf(t, dreamc.lexer_ended(&lexer), "%q should be ended", source)
 	}
-}
-
-@(test)
-test_lexer_ended_with_invalid_token_left :: proc(t: ^testing.T) {
-	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, "@")
-	testing.expect(t, !dreamc.lexer_ended(&lexer))
-	dreamc.lexer_next(&lexer)
-	testing.expect(t, dreamc.lexer_ended(&lexer))
 }
 
 @(test)
@@ -383,7 +455,7 @@ test_lexer_ended_drives_a_loop_across_refills :: proc(t: ^testing.T) {
 	source := repeated("x ", 200)
 	defer delete(source)
 	lexer: dreamc.Lexer
-	dreamc.lexer_init(&lexer, source)
+	lexer_for(&lexer, source)
 	count := 0
 	for !dreamc.lexer_ended(&lexer) {
 		dreamc.lexer_next(&lexer)

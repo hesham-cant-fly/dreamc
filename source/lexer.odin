@@ -12,12 +12,16 @@ import "core:strings"
 //
 // Tokens carry only a kind and a span. Whitespace and comments are skipped.
 // Anything that is not a valid token (stray byte, unterminated string, char
-// constant or block comment) becomes an Invalid token and lexing goes on after
-// it. Preprocessing is not done here: # and ## are plain punctuators.
+// constant or block comment) is reported through the Diagnostics right away and
+// skipped, so one run finds every lexical error in the file. When the end of
+// the source is reached with errors, the lexer panics (see
+// diag_abort_if_errors). Preprocessing is not done here: # and ## are plain
+// punctuators.
 
 LEXER_BUFFER_SIZE :: 64
 
 Lexer :: struct {
+	diags:  ^Diagnostics,
 	source: string,
 	id:     SourceId, // file the text came from, put into every Span
 	pos:    int,
@@ -27,9 +31,11 @@ Lexer :: struct {
 	count:  int, // number of buffered tokens
 }
 
-lexer_init :: proc(lexer: ^Lexer, source: string, id := NO_SOURCE) {
+// lexer_init lexes the file `id` of diags.manager.
+lexer_init :: proc(lexer: ^Lexer, diags: ^Diagnostics, id: SourceId) {
 	lexer^ = {}
-	lexer.source = source
+	lexer.diags = diags
+	lexer.source = source_text(diags.manager, id)
 	lexer.id = id
 }
 
@@ -81,6 +87,7 @@ lexer_fill :: proc(lexer: ^Lexer) {
 		lexer.count += 1
 		if token.kind == .Eof {
 			lexer.done = true
+			diag_abort_if_errors(lexer.diags)
 		}
 	}
 }
@@ -252,13 +259,19 @@ string_prefix_length :: proc(lexer: ^Lexer) -> int {
 	return -1
 }
 
+// scan_quoted scans a string literal or character constant. On an error it
+// reports it, skips what it scanned and returns false.
 @(private = "file")
-scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> Token {
+scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> (Token, bool) {
 	quote := at(lexer, prefix)
+	what := quote == '"' ? "string literal" : "character constant"
 	lexer.pos += prefix + 1
+	content := lexer.pos
 	for {
 		if lexer.pos >= len(lexer.source) || at(lexer) == '\n' {
-			return make_token(lexer, .Invalid, start, lexer.pos)
+			span := Span{source = lexer.id, start = start, end = lexer.pos}
+			diag_error(lexer.diags, span, "unterminated %s", what)
+			return {}, false
 		}
 		c := at(lexer)
 		if c == '\\' && lexer.pos + 1 < len(lexer.source) {
@@ -270,7 +283,12 @@ scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> Token {
 			lexer.pos += 1
 		}
 	}
-	return make_token(lexer, quote == '"' ? .String : .Char, start, lexer.pos)
+	if quote == '\'' && lexer.pos - 1 == content {
+		span := Span{source = lexer.id, start = start, end = lexer.pos}
+		diag_error(lexer.diags, span, "empty character constant")
+		return {}, false
+	}
+	return make_token(lexer, quote == '"' ? .String : .Char, start, lexer.pos), true
 }
 
 // scan_number scans a preprocessing number (6.4.8) and classifies it as Integer
@@ -305,38 +323,45 @@ scan_number :: proc(lexer: ^Lexer) -> Token {
 
 @(private = "file")
 lexer_scan :: proc(lexer: ^Lexer) -> Token {
-	unterminated := skip_trivia(lexer)
-	if unterminated >= 0 {
-		return make_token(lexer, .Invalid, unterminated, lexer.pos)
-	}
-	start := lexer.pos
-	if start >= len(lexer.source) {
-		return make_token(lexer, .Eof, start, start)
-	}
-
-	c := at(lexer)
-	if prefix := string_prefix_length(lexer); prefix >= 0 || c == '"' || c == '\'' {
-		return scan_quoted(lexer, start, max(prefix, 0))
-	}
-	if is_ident_start(c) {
-		for is_ident_char(at(lexer)) {
-			lexer.pos += 1
+	for {
+		unterminated := skip_trivia(lexer)
+		if unterminated >= 0 {
+			span := Span{source = lexer.id, start = unterminated, end = lexer.pos}
+			diag_error(lexer.diags, span, "unterminated block comment")
 		}
-		text := lexer.source[start:lexer.pos]
-		return make_token(lexer, token_keyword(text), start, lexer.pos)
-	}
-	if is_digit(c) || (c == '.' && is_digit(at(lexer, 1))) {
-		return scan_number(lexer)
-	}
-
-	rest := lexer.source[start:]
-	for punctuator in PUNCTUATORS {
-		if strings.has_prefix(rest, punctuator.spelling) {
-			lexer.pos += len(punctuator.spelling)
-			return make_token(lexer, punctuator.kind, start, lexer.pos)
+		start := lexer.pos
+		if start >= len(lexer.source) {
+			return make_token(lexer, .Eof, start, start)
 		}
-	}
 
-	lexer.pos += 1
-	return make_token(lexer, .Invalid, start, lexer.pos)
+		c := at(lexer)
+		if prefix := string_prefix_length(lexer); prefix >= 0 || c == '"' || c == '\'' {
+			if token, ok := scan_quoted(lexer, start, max(prefix, 0)); ok {
+				return token
+			}
+			continue
+		}
+		if is_ident_start(c) {
+			for is_ident_char(at(lexer)) {
+				lexer.pos += 1
+			}
+			text := lexer.source[start:lexer.pos]
+			return make_token(lexer, token_keyword(text), start, lexer.pos)
+		}
+		if is_digit(c) || (c == '.' && is_digit(at(lexer, 1))) {
+			return scan_number(lexer)
+		}
+
+		rest := lexer.source[start:]
+		for punctuator in PUNCTUATORS {
+			if strings.has_prefix(rest, punctuator.spelling) {
+				lexer.pos += len(punctuator.spelling)
+				return make_token(lexer, punctuator.kind, start, lexer.pos)
+			}
+		}
+
+		lexer.pos += 1
+		span := Span{source = lexer.id, start = start, end = lexer.pos}
+		diag_error(lexer.diags, span, "unexpected character %q", rune(c))
+	}
 }

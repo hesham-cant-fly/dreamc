@@ -5,7 +5,6 @@ package main
 
 TokenKind :: enum u8 {
 	Eof,
-	Invalid,
 
 	Identifier,
 	Integer,       // 42, 0x2A, 052, 42ul
@@ -176,7 +175,7 @@ token_keyword :: proc(text: string) -> TokenKind {
 }
 
 // token_spelling returns the fixed spelling of a keyword or punctuator, or ""
-// for kinds whose text varies (identifiers, constants, strings, Eof, Invalid).
+// for kinds whose text varies (identifiers, constants, strings, Eof).
 token_spelling :: proc(kind: TokenKind) -> string {
 	for entry in KEYWORDS {
 		if entry.kind == kind {

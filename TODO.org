@@ -20,10 +20,6 @@ The "the span continues to line N" note is off by one when the span ends at the 
 - A "first token on its line" flag on tokens.
 - A "preceded by whitespace" flag, to tell function-like macros apart.
 - Header names like <stdio.h>.
-** TODO Performance
-- token_keyword is a linear scan over about 44 keywords for every identifier.
-- The punctuator match is a linear has_prefix scan.
-- Use a switch on the first byte, and a perfect hash or map for keywords.
 ** TODO Intern identifiers
 Tokens only hold spans. Give identifier tokens a StringId from the pool so the parser does not re-read the text.
 ** TODO Tests

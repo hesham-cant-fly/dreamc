@@ -65,6 +65,12 @@ lexer_next :: proc(lexer: ^Lexer) -> Token {
 	return token
 }
 
+// lexer_ended reports whether every token has been consumed, that is, whether
+// the next token is Eof. It may scan ahead to find out.
+lexer_ended :: proc(lexer: ^Lexer) -> bool {
+	return lexer_peek(lexer).kind == .Eof
+}
+
 // lexer_fill scans tokens into the buffer until it is full or Eof was scanned.
 lexer_fill :: proc(lexer: ^Lexer) {
 	for lexer.count < LEXER_BUFFER_SIZE && !lexer.done {

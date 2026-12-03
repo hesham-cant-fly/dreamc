@@ -345,3 +345,49 @@ test_eof_scanned_once_into_buffer :: proc(t: ^testing.T) {
 	dreamc.lexer_peek(&lexer)
 	testing.expect_value(t, lexer.count, 3)
 }
+
+@(test)
+test_lexer_ended :: proc(t: ^testing.T) {
+	lexer: dreamc.Lexer
+	dreamc.lexer_init(&lexer, "a b")
+	testing.expect(t, !dreamc.lexer_ended(&lexer))
+	dreamc.lexer_next(&lexer)
+	testing.expect(t, !dreamc.lexer_ended(&lexer))
+	dreamc.lexer_next(&lexer)
+	testing.expect(t, dreamc.lexer_ended(&lexer)) // only Eof is left
+	testing.expect(t, dreamc.lexer_ended(&lexer))
+	testing.expect_value(t, dreamc.lexer_next(&lexer).kind, Kind.Eof)
+	testing.expect(t, dreamc.lexer_ended(&lexer))
+}
+
+@(test)
+test_lexer_ended_on_empty_input :: proc(t: ^testing.T) {
+	for source in ([?]string{"", "   ", "// nothing\n", "/* nothing */"}) {
+		lexer: dreamc.Lexer
+		dreamc.lexer_init(&lexer, source)
+		testing.expectf(t, dreamc.lexer_ended(&lexer), "%q should be ended", source)
+	}
+}
+
+@(test)
+test_lexer_ended_with_invalid_token_left :: proc(t: ^testing.T) {
+	lexer: dreamc.Lexer
+	dreamc.lexer_init(&lexer, "@")
+	testing.expect(t, !dreamc.lexer_ended(&lexer))
+	dreamc.lexer_next(&lexer)
+	testing.expect(t, dreamc.lexer_ended(&lexer))
+}
+
+@(test)
+test_lexer_ended_drives_a_loop_across_refills :: proc(t: ^testing.T) {
+	source := repeated("x ", 200)
+	defer delete(source)
+	lexer: dreamc.Lexer
+	dreamc.lexer_init(&lexer, source)
+	count := 0
+	for !dreamc.lexer_ended(&lexer) {
+		dreamc.lexer_next(&lexer)
+		count += 1
+	}
+	testing.expect_value(t, count, 200)
+}

@@ -52,9 +52,10 @@ Frame :: struct {
 }
 
 // IncludeFile is a file being read: the main file, or one that an #include
-// opened. The lexer of the innermost one is pp.lexer.
+// opened. The lexer is stored here, not on the heap. The lexer of the innermost
+// file is pp.lexer.
 IncludeFile :: struct {
-	lexer:       ^Lexer,
+	lexer:       Lexer,
 	cond_base:   int, // len(pp.conds) when the file was entered
 	// Detection of the include guard idiom, a file that is nothing but
 	// #ifndef X ... #endif. 0: nothing seen yet, 1: inside the guard, 2: the
@@ -98,6 +99,7 @@ pp_init :: proc(pp: ^Preprocessor, diags: ^Diagnostics, id: SourceId, pool: ^Poo
 	pp.diags = diags
 	pp.pool = pool
 	pp.main = id
+	reserve(&pp.files, MAX_INCLUDE_DEPTH)
 	push_file(pp, id)
 	if absolute, error := os.get_absolute_path(source_path(diags.manager, id), context.temp_allocator); error == nil {
 		pp.loaded[strings.clone(absolute)] = id
@@ -107,12 +109,16 @@ pp_init :: proc(pp: ^Preprocessor, diags: ^Diagnostics, id: SourceId, pool: ^Poo
 // push_file starts reading the file `id`.
 @(private = "file")
 push_file :: proc(pp: ^Preprocessor, id: SourceId) {
-	lexer := new(Lexer)
+	// pp.files never grows past its capacity (pp_init reserves it and do_include
+	// stops at MAX_INCLUDE_DEPTH), so it is never reallocated and pp.lexer and
+	// the pointers into it stay valid while files are pushed.
+	assert(len(pp.files) < cap(pp.files))
+	append(&pp.files, IncludeFile{cond_base = len(pp.conds)})
+	lexer := &pp.files[len(pp.files) - 1].lexer
 	lexer_init(lexer, pp.diags, id, pp.pool)
 	lexer.fill_limit = 1
 	lexer.abort_at_eof = false
 	lexer.line_only = true
-	append(&pp.files, IncludeFile{lexer = lexer, cond_base = len(pp.conds)})
 	pp.lexer = lexer
 }
 
@@ -121,9 +127,6 @@ pp_destroy :: proc(pp: ^Preprocessor) {
 		delete(macro.body)
 	}
 	delete(pp.macros)
-	for file in pp.files {
-		free(file.lexer)
-	}
 	delete(pp.files)
 	for path in pp.loaded {
 		delete(path)
@@ -231,12 +234,11 @@ pp_scan :: proc(pp: ^Preprocessor) -> Token {
 			if file.guard_state == 2 {
 				pp.guards[file.lexer.id] = file.guard
 			}
-			free(file.lexer)
 			pop(&pp.files)
 			if len(pp.diags.includes) > 0 {
 				pop(&pp.diags.includes)
 			}
-			pp.lexer = pp.files[len(pp.files) - 1].lexer
+			pp.lexer = &pp.files[len(pp.files) - 1].lexer
 			continue
 		}
 		if token.kind == .LineEnd {
@@ -511,7 +513,7 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 	skip_line_rest(pp)
 	if file.guard_state == 1 && len(pp.conds) < file.guard_depth {
 		// The #endif of the guard. It is a guard when nothing follows it.
-		lexer_line_ends(file.lexer)
+		lexer_line_ends(&file.lexer)
 		file.guard_state = file.lexer.pos >= len(file.lexer.source) ? 2 : 3
 	}
 	if include.ok {

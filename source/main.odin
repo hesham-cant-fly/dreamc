@@ -41,8 +41,12 @@ command_tokens :: proc(path: string) -> int {
 	defer diagnostics_destroy(&diags)
 	diags.panic_on_errors = false // exit with a code instead of a stack trace
 
+	pool: Pool
+	pool_init(&pool)
+	defer pool_destroy(&pool)
+
 	lexer: Lexer
-	lexer_init(&lexer, &diags, id)
+	lexer_init(&lexer, &diags, id, &pool)
 	for !lexer_ended(&lexer) {
 		token := lexer_next(&lexer)
 		line := span_start_line(&manager, token.span)

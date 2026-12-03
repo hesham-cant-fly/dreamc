@@ -110,8 +110,16 @@ TokenKind :: enum u8 {
 }
 
 Token :: struct {
-	kind: TokenKind,
-	span: Span,
+	kind:  TokenKind,
+	span:  Span,
+	// Identifier: the name, with universal character names turned into UTF-8,
+	// so the escaped and the written form of a name are the same StringId.
+	// String: the value of the literal, see lexer.odin. Every other kind:
+	// NULL_STRING.
+	name:  StringId,
+	// Char: the value of the constant, as the two's complement bits of an i64.
+	// Every other kind: 0.
+	value: u64,
 }
 
 KEYWORDS :: [?]struct {

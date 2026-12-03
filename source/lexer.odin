@@ -23,6 +23,7 @@ LEXER_BUFFER_SIZE :: 64
 
 Lexer :: struct {
 	diags:  ^Diagnostics,
+	pool:   ^Pool, // identifier names and string values are interned here
 	source: string,
 	id:     SourceId, // file the text came from, put into every Span
 	pos:    int,
@@ -32,10 +33,13 @@ Lexer :: struct {
 	count:  int, // number of buffered tokens
 }
 
-// lexer_init lexes the file `id` of diags.manager.
-lexer_init :: proc(lexer: ^Lexer, diags: ^Diagnostics, id: SourceId) {
+// lexer_init lexes the file `id` of diags.manager. Names and string values go
+// into pool, which must outlive the tokens.
+lexer_init :: proc(lexer: ^Lexer, diags: ^Diagnostics, id: SourceId, pool: ^Pool) {
+	assert(pool != nil)
 	lexer^ = {}
 	lexer.diags = diags
+	lexer.pool = pool
 	lexer.source = source_text(diags.manager, id)
 	lexer.id = id
 }
@@ -96,7 +100,7 @@ lexer_fill :: proc(lexer: ^Lexer) {
 @(private = "file")
 lexer_eof_token :: proc(lexer: ^Lexer) -> Token {
 	end := len(lexer.source)
-	return Token{kind = .Eof, span = Span{source = lexer.id, start = end, end = end}}
+	return Token{kind = .Eof, span = Span{source = lexer.id, start = end, end = end}, name = NULL_STRING}
 }
 
 @(private = "file")
@@ -192,7 +196,7 @@ at :: proc(lexer: ^Lexer, offset := 0) -> u8 {
 
 @(private = "file")
 make_token :: proc(lexer: ^Lexer, kind: TokenKind, start, end: int) -> Token {
-	return Token{kind = kind, span = Span{source = lexer.id, start = start, end = end}}
+	return Token{kind = kind, span = Span{source = lexer.id, start = start, end = end}, name = NULL_STRING}
 }
 
 // skip_trivia skips whitespace, comments and line continuations. It returns -1,
@@ -312,7 +316,200 @@ scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> (Token, bool) {
 	if !valid {
 		return {}, false
 	}
-	return make_token(lexer, quote == '"' ? .String : .Char, start, lexer.pos), true
+	token := make_token(lexer, quote == '"' ? .String : .Char, start, lexer.pos)
+	elements := make([dynamic]Element)
+	defer delete(elements)
+	literal_elements(lexer.source[start + prefix + 1:lexer.pos - 1], &elements)
+	kind := literal_kind(lexer.source[start:start + prefix])
+	if quote == '"' {
+		token.name = pool_intern_string(lexer.pool, string_value(elements[:], kind))
+	} else {
+		token.value = char_value(elements[:], kind)
+	}
+	return token, true
+}
+
+// The characters of a string literal or character constant, after escapes.
+// An element is a code point, or for \x and octal escapes a raw code unit.
+@(private = "file")
+Element :: struct {
+	value: u32,
+	raw:   bool,
+}
+
+// What a literal's encoding prefix means for its elements: bytes (none, u8),
+// 16-bit units (u) or 32-bit units (U, L).
+@(private = "file")
+LiteralKind :: enum {
+	Narrow,
+	Utf8,
+	Char16,
+	Char32,
+	Wide,
+}
+
+@(private = "file")
+literal_kind :: proc(prefix: string) -> LiteralKind {
+	switch prefix {
+	case "u8":
+		return .Utf8
+	case "u":
+		return .Char16
+	case "U":
+		return .Char32
+	case "L":
+		return .Wide
+	}
+	return .Narrow
+}
+
+// literal_elements splits the text between the quotes into elements. The text
+// has been checked by scan_quoted, so every escape in it is valid.
+@(private = "file")
+literal_elements :: proc(body: string, elements: ^[dynamic]Element) {
+	for i := 0; i < len(body); {
+		c := body[i]
+		if c != '\\' {
+			value, size := utf8.decode_rune_in_string(body[i:])
+			if value == utf8.RUNE_ERROR && size <= 1 {
+				append(elements, Element{u32(c), true})
+				i += 1
+			} else {
+				append(elements, Element{u32(value), false})
+				i += size
+			}
+			continue
+		}
+		next := body[i + 1]
+		if next == '\n' {
+			i += 2 // line splice
+			continue
+		}
+		if next == '\r' {
+			i += 3
+			continue
+		}
+		i += 2
+		switch next {
+		case 'a':
+			append(elements, Element{7, false})
+		case 'b':
+			append(elements, Element{8, false})
+		case 'f':
+			append(elements, Element{12, false})
+		case 'n':
+			append(elements, Element{10, false})
+		case 'r':
+			append(elements, Element{13, false})
+		case 't':
+			append(elements, Element{9, false})
+		case 'v':
+			append(elements, Element{11, false})
+		case '0' ..= '7':
+			value := u32(next - '0')
+			for count := 1; count < 3 && i < len(body) && body[i] >= '0' && body[i] <= '7'; count += 1 {
+				value = value * 8 + u32(body[i] - '0')
+				i += 1
+			}
+			append(elements, Element{value, true})
+		case 'x':
+			value: u32
+			for i < len(body) && is_hex_digit(body[i]) {
+				value = value * 16 + u32(hex_digit_value(body[i]))
+				i += 1
+			}
+			append(elements, Element{value, true})
+		case 'u', 'U':
+			length := next == 'u' ? 4 : 8
+			value: u32
+			for digit in body[i:i + length] {
+				value = value * 16 + u32(hex_digit_value(u8(digit)))
+			}
+			i += length
+			append(elements, Element{value, false})
+		case:
+			append(elements, Element{u32(next), false}) // \' \" \? \\
+		}
+	}
+}
+
+// encode_element writes one element in the unit width of the literal kind:
+// UTF-8 bytes, UTF-16 or UTF-32 units, the wide ones little endian. Raw
+// elements are code units already and are written as they are.
+@(private = "file")
+encode_element :: proc(b: ^strings.Builder, element: Element, kind: LiteralKind) {
+	write_unit :: proc(b: ^strings.Builder, unit: u32, width: int) {
+		for k in 0 ..< width {
+			strings.write_byte(b, u8(unit >> u32(8 * k)))
+		}
+	}
+	switch kind {
+	case .Narrow, .Utf8:
+		if element.raw {
+			strings.write_byte(b, u8(element.value))
+		} else {
+			strings.write_rune(b, rune(element.value))
+		}
+	case .Char16:
+		if element.raw || element.value < 0x10000 {
+			write_unit(b, element.value, 2)
+		} else {
+			value := element.value - 0x10000
+			write_unit(b, 0xD800 + (value >> 10), 2)
+			write_unit(b, 0xDC00 + (value & 0x3FF), 2)
+		}
+	case .Char32, .Wide:
+		write_unit(b, element.value, 4)
+	}
+}
+
+// string_value is the contents of a string literal as the bytes of its array,
+// without the terminating zero. u, U and L strings use 2, 4 and 4 byte units,
+// little endian (wchar_t is assumed to be 32 bits).
+@(private = "file")
+string_value :: proc(elements: []Element, kind: LiteralKind) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	for element in elements {
+		encode_element(&b, element, kind)
+	}
+	return strings.to_string(b)
+}
+
+// char_value is the value of a character constant. An unprefixed constant is
+// built from its bytes as gcc does: one byte is a signed char, more are shifted
+// into an int (the last four count). A prefixed one has the value of its last
+// character in the unit of its type (u8: char, u: 16 bits, U: 32 bits, L: a
+// signed 32 bit wchar_t).
+@(private = "file")
+char_value :: proc(elements: []Element, kind: LiteralKind) -> u64 {
+	if kind == .Narrow {
+		b := strings.builder_make(context.temp_allocator)
+		for element in elements {
+			encode_element(&b, element, .Narrow)
+		}
+		bytes := transmute([]u8)strings.to_string(b)
+		if len(bytes) == 1 {
+			return u64(i64(i8(bytes[0])))
+		}
+		value: u32
+		for byte in bytes {
+			value = value << 8 | u32(byte)
+		}
+		return u64(i64(i32(value)))
+	}
+	last := elements[len(elements) - 1].value
+	switch kind {
+	case .Utf8:
+		return u64(last & 0xFF)
+	case .Char16:
+		return u64(last & 0xFFFF)
+	case .Char32:
+		return u64(last)
+	case .Wide:
+		return u64(i64(i32(last)))
+	case .Narrow:
+	}
+	return 0
 }
 
 // scan_escape scans one escape sequence, starting at its backslash, and reports
@@ -475,7 +672,39 @@ scan_identifier :: proc(lexer: ^Lexer, start: int) -> (Token, bool) {
 	if !valid {
 		return {}, false
 	}
-	return make_token(lexer, token_keyword(lexer.source[start:lexer.pos]), start, lexer.pos), true
+	text := lexer.source[start:lexer.pos]
+	token := make_token(lexer, token_keyword(text), start, lexer.pos)
+	if token.kind == .Identifier {
+		token.name = intern_identifier(lexer, text)
+	}
+	return token, true
+}
+
+// intern_identifier interns the name of an identifier. Universal character
+// names are written out as UTF-8 first, so \u00e9 and the character itself are
+// the same name. The text has been checked by scan_identifier.
+@(private = "file")
+intern_identifier :: proc(lexer: ^Lexer, text: string) -> StringId {
+	if !strings.contains_rune(text, '\\') {
+		return pool_intern_string(lexer.pool, text)
+	}
+	b := strings.builder_make()
+	defer strings.builder_destroy(&b)
+	for i := 0; i < len(text); {
+		if text[i] == '\\' {
+			length := text[i + 1] == 'u' ? 4 : 8
+			value: u32
+			for digit in text[i + 2:i + 2 + length] {
+				value = value * 16 + u32(hex_digit_value(u8(digit)))
+			}
+			strings.write_rune(&b, rune(value))
+			i += 2 + length
+		} else {
+			strings.write_byte(&b, text[i])
+			i += 1
+		}
+	}
+	return pool_intern_string(lexer.pool, strings.to_string(b))
 }
 
 // scan_number scans a preprocessing number (6.4.8) and checks it with

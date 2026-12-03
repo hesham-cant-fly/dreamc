@@ -20,7 +20,9 @@ lexer_for :: proc(lexer: ^dreamc.Lexer, source: string) -> ^dreamc.Diagnostics {
 	dreamc.diagnostics_init(diags, manager, context.temp_allocator)
 	diags.sink = out
 	diags.panic_on_errors = false
-	dreamc.lexer_init(lexer, diags, id)
+	pool := new(dreamc.Pool, context.temp_allocator)
+	dreamc.pool_init(pool, context.temp_allocator)
+	dreamc.lexer_init(lexer, diags, id, pool)
 	return diags
 }
 
@@ -584,4 +586,105 @@ test_bad_universal_character_names_in_identifiers :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(report, "universal character name '\\u0041' is not allowed in an identifier"))
 	testing.expect(t, strings.contains(report, "universal character name '\\u0301' is not allowed at the start of an identifier"))
 	testing.expect(t, strings.contains(report, "universal character name '\\UFFFFFFFF' is not allowed in an identifier"))
+}
+
+// first_token lexes source and returns its first token with the pool that
+// holds its name.
+first_token :: proc(source: string) -> (dreamc.Token, ^dreamc.Pool) {
+	lexer: dreamc.Lexer
+	lexer_for(&lexer, source)
+	return dreamc.lexer_next(&lexer), lexer.pool
+}
+
+@(test)
+test_identifiers_are_interned_by_name :: proc(t: ^testing.T) {
+	lexer: dreamc.Lexer
+	lexer_for(&lexer, "foo bar foo + int")
+	a := dreamc.lexer_next(&lexer)
+	b := dreamc.lexer_next(&lexer)
+	c := dreamc.lexer_next(&lexer)
+	plus := dreamc.lexer_next(&lexer)
+	keyword := dreamc.lexer_next(&lexer)
+	testing.expect_value(t, dreamc.pool_string(lexer.pool, a.name), "foo")
+	testing.expect_value(t, dreamc.pool_string(lexer.pool, b.name), "bar")
+	testing.expect(t, a.name == c.name)
+	testing.expect(t, a.name != b.name)
+	testing.expect_value(t, plus.name, dreamc.NULL_STRING)
+	testing.expect_value(t, keyword.name, dreamc.NULL_STRING)
+}
+
+@(test)
+test_escaped_and_written_identifiers_are_the_same_name :: proc(t: ^testing.T) {
+	lexer: dreamc.Lexer
+	lexer_for(&lexer, "caf\u00e9 caf\\u00e9 caf\\U000000E9 x\\u00e9")
+	first := dreamc.lexer_next(&lexer)
+	second := dreamc.lexer_next(&lexer)
+	third := dreamc.lexer_next(&lexer)
+	other := dreamc.lexer_next(&lexer)
+	testing.expect_value(t, dreamc.pool_string(lexer.pool, first.name), "caf\u00e9")
+	testing.expect(t, first.name == second.name)
+	testing.expect(t, first.name == third.name)
+	testing.expect(t, first.name != other.name)
+}
+
+@(test)
+test_string_literal_values :: proc(t: ^testing.T) {
+	cases := [?]struct {
+		source: string,
+		want:   string,
+	} {
+		{`"abc"`, "abc"},
+		{`""`, ""},
+		{`"a\nb\t\\\"\'\?"`, "a\nb\t\\\"'?"},
+		{`"\x41\102\0"`, "AB\x00"},
+		{`"\xff"`, "\xff"},
+		{`"\u00e9\U0001F600"`, "\u00e9\U0001F600"},
+		{"\"caf\u00e9\"", "caf\u00e9"},
+		{"\"a\\\nb\"", "ab"}, // a line splice is not a character
+		{`u8"\u00e9"`, "\u00e9"},
+		{`u"a\u00e9"`, "a\x00\xe9\x00"},
+		{`u"\U0001F600"`, "\x3d\xd8\x00\xde"}, // a surrogate pair
+		{`U"a"`, "a\x00\x00\x00"},
+		{`L"\x41"`, "A\x00\x00\x00"},
+	}
+	for c in cases {
+		token, pool := first_token(c.source)
+		testing.expectf(t, token.kind == .String, "%q: %v", c.source, token.kind)
+		testing.expectf(t, dreamc.pool_string(pool, token.name) == c.want, "%q: got %q, want %q", c.source, dreamc.pool_string(pool, token.name), c.want)
+	}
+	lexer: dreamc.Lexer
+	lexer_for(&lexer, `"same" "same" "other"`)
+	one := dreamc.lexer_next(&lexer)
+	two := dreamc.lexer_next(&lexer)
+	three := dreamc.lexer_next(&lexer)
+	testing.expect(t, one.name == two.name)
+	testing.expect(t, one.name != three.name)
+}
+
+@(test)
+test_char_constant_values :: proc(t: ^testing.T) {
+	cases := [?]struct {
+		source: string,
+		want:   i64,
+	} {
+		{`'a'`, 'a'},
+		{`'\n'`, 10},
+		{`'\0'`, 0},
+		{`'\x41'`, 65},
+		{`'\101'`, 65},
+		{`'\\'`, '\\'},
+		{`'\''`, '\''},
+		{`'\xff'`, -1}, // plain char is signed
+		{`'ab'`, 'a' << 8 | 'b'},
+		{"'\u00e9'", 0xC3 << 8 | 0xA9}, // two UTF-8 bytes, shifted into an int
+		{`u8'a'`, 'a'},
+		{`u'\u00e9'`, 0xE9},
+		{`U'\U0001F600'`, 0x1F600},
+		{`L'a'`, 'a'},
+	}
+	for c in cases {
+		token, _ := first_token(c.source)
+		testing.expectf(t, token.kind == .Char, "%q: %v", c.source, token.kind)
+		testing.expectf(t, i64(token.value) == c.want, "%q: got %d, want %d", c.source, i64(token.value), c.want)
+	}
 }

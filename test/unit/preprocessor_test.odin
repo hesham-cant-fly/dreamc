@@ -549,9 +549,19 @@ test_include_errors :: proc(t: ^testing.T) {
 	_, report2 = pp_run_files("skipped", {{"main.c", "#if 0\n#include \"nope.h\"\n#include <\n#endif\n"}}, "main.c")
 	testing.expect_value(t, report2, "")
 
-	// A file that includes itself with no guard runs into the depth limit once.
-	_, report2 = pp_run_files("self", {{"main.c", "#include \"main.c\"\n"}}, "main.c")
-	testing.expect(t, strings.contains(report2, "nested too deeply"), report2)
+}
+
+@(test)
+test_include_depth_has_no_limit :: proc(t: ^testing.T) {
+	files := make([dynamic]Test_File, context.temp_allocator)
+	append(&files, Test_File{"main.c", "#include \"f0.h\"\nend\n"})
+	for i in 0 ..< 500 {
+		text := i == 499 ? "deepest\n" : fmt.tprintf("#include \"f%d.h\"\n", i + 1)
+		append(&files, Test_File{fmt.tprintf("f%d.h", i), text})
+	}
+	text, report := pp_run_files("deep", files[:], "main.c")
+	testing.expect_value(t, report, "")
+	testing.expect_value(t, text, "deepest\nend\n")
 }
 
 @(test)

@@ -64,8 +64,6 @@ IncludeFile :: struct {
 	guard_depth: int, // len(pp.conds) inside the guard
 }
 
-MAX_INCLUDE_DEPTH :: 200
-
 Preprocessor :: struct {
 	diags:              ^Diagnostics,
 	pool:               ^Pool,
@@ -738,10 +736,6 @@ do_include :: proc(pp: ^Preprocessor, include: Include) {
 	path, found := find_include(pp, include)
 	if !found {
 		diag_error(pp.diags, include.span, "'%s' file not found", include.name)
-		return
-	}
-	if len(pp.files) >= MAX_INCLUDE_DEPTH {
-		diag_error(pp.diags, include.span, "#include nested too deeply (limit %d)", MAX_INCLUDE_DEPTH)
 		return
 	}
 	absolute, abs_error := os.get_absolute_path(path, context.temp_allocator)

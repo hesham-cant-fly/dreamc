@@ -1,0 +1,6 @@
+1:1	KwInt	int
+1:5	Identifier	x
+1:6	Semicolon	;
+2:1	KwInt	int
+2:5	Identifier	y
+2:6	Semicolon	;

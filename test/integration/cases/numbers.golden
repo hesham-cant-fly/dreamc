@@ -1,0 +1,71 @@
+1:1	Integer	0
+1:3	Integer	7
+1:5	Integer	42
+1:8	Integer	0x2A
+1:13	Integer	0XfF
+1:18	Integer	052
+1:22	Integer	0
+2:1	Integer	42u
+2:5	Integer	42U
+2:9	Integer	42l
+2:13	Integer	42L
+2:17	Integer	42ul
+2:22	Integer	42UL
+2:27	Integer	42ll
+2:32	Integer	42ULL
+2:38	Integer	42llu
+2:44	Integer	0x10u
+3:1	Float	1.5
+3:5	Float	.5
+3:8	Float	5.
+3:11	Float	1e9
+3:15	Float	1E-9
+3:20	Float	1.5f
+3:25	Float	1.5F
+3:30	Float	1.5l
+3:35	Float	0x1p3
+3:41	Float	0x1.8p-2
+3:50	Float	0x.8p1
+4:1	Integer	1
+# diagnostics
+test/integration/cases/numbers.c:4:2: Error: unterminated character constant
+  |
+4 | 1'000
+  |  ^^^^
+
+test/integration/cases/numbers.c:5:3: Error: invalid suffix 'abc' on integer constant
+  |
+5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
+  |   ^^^
+
+test/integration/cases/numbers.c:5:8: Error: invalid digit '8' in octal constant
+  |
+5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
+  |        ^
+
+test/integration/cases/numbers.c:5:10: Error: hexadecimal constant has no digits
+  |
+5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
+  |          ^^
+
+test/integration/cases/numbers.c:5:16: Error: invalid suffix '.3' on floating constant
+  |
+5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
+  |                ^^
+
+test/integration/cases/numbers.c:5:20: Error: exponent has no digits
+  |
+5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
+  |                    ^^
+
+test/integration/cases/numbers.c:5:24: Error: invalid suffix 'b101' on integer constant
+  |
+5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
+  |                        ^^^^
+
+test/integration/cases/numbers.c:5:29: Error: integer constant is too large
+  |
+5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
+  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Error: aborting due to 8 errors

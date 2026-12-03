@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:os"
+import "core:strings"
 
 main :: proc() {
 	options, error := cli_parse(os.args[1:])
@@ -47,12 +48,10 @@ command_tokens :: proc(path: string) -> int {
 
 	lexer: Lexer
 	lexer_init(&lexer, &diags, id, &pool)
-	for !lexer_ended(&lexer) {
-		token := lexer_next(&lexer)
-		line := span_start_line(&manager, token.span)
-		column := span_start_column(&manager, token.span)
-		fmt.printfln("%d:%d\t%v\t%s", line, column, token.kind, lexer_text(&lexer, token))
-	}
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	dump_tokens(&out, &lexer)
+	fmt.print(strings.to_string(out))
 	// The lexer already printed the "aborting" summary when it reached Eof.
 	return diag_has_errors(&diags) ? 1 : 0
 }

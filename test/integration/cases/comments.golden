@@ -1,0 +1,16 @@
+1:1	Identifier	a
+2:1	Identifier	b
+2:15	Identifier	c
+5:15	Identifier	d
+6:1	Identifier	e
+8:1	Identifier	f
+8:8	Identifier	g
+8:16	Identifier	h
+9:1	Identifier	i
+# diagnostics
+test/integration/cases/comments.c:9:3: Error: unterminated block comment
+  |
+9 | i /* unterminated
+  |   ^^^^^^^^^^^^^^^
+
+Error: aborting due to 1 error

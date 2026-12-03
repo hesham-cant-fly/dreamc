@@ -137,6 +137,13 @@ diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := fa
 	line_number := span_start_line(manager, span)
 	column := span_start_column(manager, span)
 	end_line := span_end_line(manager, span)
+	end_column := span_end_column(manager, span)
+	// A span that ends right after a line break (an unterminated comment at
+	// the end of the file) ends on the line before.
+	if end_column == 1 && end_line > line_number {
+		end_line -= 1
+		end_column = len(source_line_text(manager, span.source, end_line)) + 1
+	}
 	path := source_path(manager, span.source)
 	fmt.sbprintf(&b, "%s%s:%d:%d:%s %s%s%s: %s\n", bold, path, line_number, column, reset, paint, label, reset, diagnostic.message)
 
@@ -148,7 +155,7 @@ diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := fa
 	first := source_line_text(manager, span.source, line_number)
 	start_index := min(column - 1, len(first))
 	if end_line == line_number {
-		end_index := min(span_end_column(manager, span) - 1, len(first))
+		end_index := min(end_column - 1, len(first))
 		diag_write_line(&b, line_number, width, first, start_index, end_index, paint, reset)
 	} else {
 		diag_write_line(&b, line_number, width, first, start_index, len(first), paint, reset)
@@ -161,7 +168,7 @@ diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := fa
 		for last_start < len(last) && (last[last_start] == ' ' || last[last_start] == '\t') {
 			last_start += 1
 		}
-		last_end := min(span_end_column(manager, span) - 1, len(last))
+		last_end := min(end_column - 1, len(last))
 		last_start = min(last_start, last_end)
 		diag_write_line(&b, end_line, width, last, last_start, last_end, paint, reset)
 	}

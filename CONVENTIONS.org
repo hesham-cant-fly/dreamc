@@ -1,0 +1,11 @@
+#+TITLE: Conventions
+
+* Naming
+- Use =snake_case= for functions and variables.
+- Use =PascalCase= for types.
+
+* Formatting
+- Use tabs instead of spaces for indentation.
+
+* Control flow
+- Never use =if ... do= or =for ... do=. Always use braces: =if { }= and =for { }=.

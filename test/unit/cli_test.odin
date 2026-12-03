@@ -1,0 +1,47 @@
+package unit
+
+import "core:testing"
+import dreamc "dreamc:."
+
+@(test)
+test_cli_compile_files :: proc(t: ^testing.T) {
+	options, error := dreamc.cli_parse({"a.c", "b.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.mode, dreamc.Mode.Compile)
+	testing.expect_value(t, len(options.files), 2)
+	testing.expect_value(t, options.files[1], "b.c")
+}
+
+@(test)
+test_cli_tokens :: proc(t: ^testing.T) {
+	options, error := dreamc.cli_parse({"--tokens", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.mode, dreamc.Mode.Tokens)
+	testing.expect_value(t, options.files[0], "a.c")
+
+	// The option can come after the file.
+	options, error = dreamc.cli_parse({"a.c", "--tokens"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.mode, dreamc.Mode.Tokens)
+}
+
+@(test)
+test_cli_errors :: proc(t: ^testing.T) {
+	_, error := dreamc.cli_parse({})
+	testing.expect_value(t, error, "no input files")
+	_, error = dreamc.cli_parse({"--tokens"})
+	testing.expect_value(t, error, "--tokens takes exactly one file")
+	_, error = dreamc.cli_parse({"--tokens", "a.c", "b.c"})
+	testing.expect_value(t, error, "--tokens takes exactly one file")
+	_, error = dreamc.cli_parse({"--bogus", "a.c"})
+	testing.expect_value(t, error, "unknown option")
+	_, error = dreamc.cli_parse({"--tokens", "--tokens", "a.c"})
+	testing.expect_value(t, error, "--tokens can only be given once")
+}
+
+@(test)
+test_cli_help :: proc(t: ^testing.T) {
+	options, error := dreamc.cli_parse({"--help"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.mode, dreamc.Mode.Help)
+}

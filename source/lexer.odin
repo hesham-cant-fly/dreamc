@@ -435,16 +435,48 @@ lexer_scan :: proc(lexer: ^Lexer) -> Token {
 			continue
 		}
 
-		rest := lexer.source[start:]
-		for punctuator in PUNCTUATORS {
-			if strings.has_prefix(rest, punctuator.spelling) {
-				lexer.pos += len(punctuator.spelling)
-				return make_token(lexer, punctuator.kind, start, lexer.pos)
-			}
+		if punctuator, ok := match_punctuator(lexer.source[start:]); ok {
+			lexer.pos += len(punctuator.spelling)
+			return make_token(lexer, punctuator.kind, start, lexer.pos)
 		}
 
+		// A byte that starts nothing. A run of them is reported as one error.
 		lexer.pos += 1
+		for lexer.pos < len(lexer.source) && !starts_token(lexer) {
+			lexer.pos += 1
+		}
 		span := Span{source = lexer.id, start = start, end = lexer.pos}
-		diag_error(lexer.diags, span, "unexpected character %q", rune(c))
+		if lexer.pos - start == 1 {
+			diag_error(lexer.diags, span, "unexpected character %q", rune(c))
+		} else {
+			diag_error(lexer.diags, span, "unexpected characters '%s'", lexer.source[start:lexer.pos])
+		}
 	}
+}
+
+@(private = "file")
+match_punctuator :: proc(rest: string) -> (Punctuator, bool) {
+	for punctuator in PUNCTUATORS {
+		if strings.has_prefix(rest, punctuator.spelling) {
+			return punctuator, true
+		}
+	}
+	return {}, false
+}
+
+// starts_token reports whether a token, whitespace or a line splice begins at
+// the current position, that is, whether the run of stray bytes ends here.
+@(private = "file")
+starts_token :: proc(lexer: ^Lexer) -> bool {
+	c := at(lexer)
+	switch {
+	case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f':
+		return true
+	case c == '\\' && (at(lexer, 1) == '\n' || (at(lexer, 1) == '\r' && at(lexer, 2) == '\n')):
+		return true
+	case c == '"' || c == '\'' || is_ident_start(c) || is_digit(c):
+		return true
+	}
+	_, is_punctuator := match_punctuator(lexer.source[lexer.pos:])
+	return is_punctuator
 }

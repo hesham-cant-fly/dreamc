@@ -9,7 +9,7 @@ Unknown escapes, \x with no digits, and incomplete or invalid \u and \U names ar
 - TODO Produce the decoded value of a string or char (the parser needs it for CharLiteral and StringLiteral).
 ** DONE Digraphs
 <: :> <% %> %: %:%: were already in the punctuator table, with a test. The TODO was wrong.
-** TODO Merge runs of stray characters into one error
+** DONE Merge runs of stray characters into one error
 ** TODO Diagnostics: show the last line of multi-line spans
 The "the span continues to line N" note is off by one when the span ends at the end of the file.
 ** TODO Identifiers

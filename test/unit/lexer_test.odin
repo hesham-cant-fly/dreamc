@@ -269,6 +269,28 @@ test_stray_bytes_are_reported_and_lexing_continues :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_run_of_stray_bytes_is_one_error :: proc(t: ^testing.T) {
+	report, errors, tokens := report_of("x = @@@@ 1; `\\ y")
+	defer delete(tokens)
+	testing.expect_value(t, errors, 2)
+	testing.expect_value(t, len(tokens), 5) // x = 1 ; y
+	testing.expect(t, strings.contains(report, "test.c:1:5: Error: unexpected characters '@@@@'"))
+	testing.expect(t, strings.contains(report, "  |     ^^^^\n"))
+	testing.expect(t, strings.contains(report, "test.c:1:13: Error: unexpected characters '`\\'"))
+}
+
+@(test)
+test_stray_run_stops_at_real_tokens :: proc(t: ^testing.T) {
+	// The run ends at a punctuator, an identifier, a digit, a quote or a splice.
+	for source in ([?]string{"@+", "@x", "@1", "@\"s\"", "@'c'", "@\\\n", "@ @"}) {
+		report, errors, tokens := report_of(source)
+		defer delete(tokens)
+		testing.expectf(t, strings.contains(report, "unexpected character '@'"), "%q: %q", source, report)
+		testing.expectf(t, errors == (source == "@ @" ? 2 : 1), "%q: %d errors", source, errors)
+	}
+}
+
+@(test)
 test_report_looks_right :: proc(t: ^testing.T) {
 	report, _, tokens := report_of("int x;\n\tx = 3 @ 4;\n")
 	defer delete(tokens)

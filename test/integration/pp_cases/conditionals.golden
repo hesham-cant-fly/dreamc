@@ -1,8 +1,34 @@
+
+
+
 one
+
+
+
+
+
+
+
+
 two
+
+
+
+
+
+
+
 three
+/*# test/integration/pp_cases/conditionals.c:31 #*/
 four
+
+
+
+
 1
+
+
+
 SKIPPED
 # tokens
 4:1	Identifier	one

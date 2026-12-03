@@ -1,0 +1,13 @@
+
+
+
+
+
+SUM(6, 7)
+# tokens
+6:1	Identifier	SUM
+6:4	LParen	(
+6:5	Integer	6
+6:8	Comma	,
+6:10	Integer	7
+6:13	RParen	)

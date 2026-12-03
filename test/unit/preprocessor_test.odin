@@ -9,7 +9,7 @@ import dreamc "dreamc:."
 
 // pp_run preprocesses source and returns the text -E would print and the
 // diagnostics that were reported. Both live in the temp allocator.
-pp_run :: proc(source: string) -> (text: string, report: string) {
+pp_run_exact :: proc(source: string) -> (text: string, report: string) {
 	manager := new(dreamc.SourceManager, context.temp_allocator)
 	dreamc.source_manager_init(manager, context.temp_allocator)
 	id := dreamc.source_add(manager, "test.c", source)
@@ -29,6 +29,28 @@ pp_run :: proc(source: string) -> (text: string, report: string) {
 	strings.builder_init(result, context.temp_allocator)
 	dreamc.dump_preprocessed(result, &pp)
 	return strings.to_string(result^), strings.to_string(out^)
+}
+
+// pp_run is pp_run_exact without the empty lines and the indentation, for the
+// tests that look at the tokens and their spacing only. The layout has its own
+// tests (test_pp_layout_*).
+pp_run :: proc(source: string) -> (text: string, report: string) {
+	raw: string
+	raw, report = pp_run_exact(source)
+	return normalize_layout(raw), report
+}
+
+normalize_layout :: proc(raw: string) -> string {
+	kept := make([dynamic]string, context.temp_allocator)
+	for line in strings.split_lines(raw, context.temp_allocator) {
+		if trimmed := strings.trim_left(line, " \t"); len(trimmed) > 0 {
+			append(&kept, trimmed)
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return strings.concatenate({strings.join(kept[:], "\n", context.temp_allocator), "\n"}, context.temp_allocator)
 }
 
 expect_pp :: proc(t: ^testing.T, source, want: string, loc := #caller_location) {
@@ -413,7 +435,7 @@ pp_run_files :: proc(name: string, files: []Test_File, main: string, dirs: []str
 			append(&kept, line)
 		}
 	}
-	return strings.join(kept[:], "\n", context.temp_allocator), report
+	return normalize_layout(strings.join(kept[:], "\n", context.temp_allocator)), report
 }
 
 @(test)
@@ -571,5 +593,56 @@ test_include_file_comments_in_the_output :: proc(t: ^testing.T) {
 
 	// A macro defined in a header and used in the main file stays in the main file.
 	text, report = pp_run_files_raw("comments_macro", {{"main.c", "#include \"m.h\"\nv = M;\n"}, {"m.h", "#define M 5\n"}}, "main.c")
-	testing.expect_value(t, text, "v = 5;\n")
+	testing.expect_value(t, text, "\nv = 5;\n")
+}
+
+expect_pp_exact :: proc(t: ^testing.T, source, want: string, loc := #caller_location) {
+	text, report := pp_run_exact(source)
+	testing.expect_value(t, text, want, loc)
+	testing.expectf(t, report == "", "unexpected diagnostics for %q:\n%s", source, report, loc = loc)
+}
+
+@(test)
+test_pp_layout_keeps_lines_and_indentation :: proc(t: ^testing.T) {
+	// Text stays on its line. Directives and blank lines are empty lines.
+	expect_pp_exact(t, "a\n\n\nb\n", "a\n\n\nb\n")
+}
+
+@(test)
+test_pp_layout_directives_become_empty_lines :: proc(t: ^testing.T) {
+	expect_pp_exact(t, "#define X 1\n\n  x\n\tX\n", "\n\n  x\n\t1\n")
+	expect_pp_exact(t, "#if 0\nhidden\n#else\nshown\n#endif\nafter\n", "\n\n\nshown\n\nafter\n")
+	// The indentation is what the file has, tabs included, and a comment in
+	// front counts as spaces.
+	expect_pp_exact(t, "  a\n\t\tb\n/* c */ d\n", "  a\n\t\tb\n        d\n")
+	// Spacing inside a line is one space, as before.
+	expect_pp_exact(t, "a     b\t\tc\n", "a b c\n")
+}
+
+@(test)
+test_pp_layout_big_gaps_get_a_comment :: proc(t: ^testing.T) {
+	// Up to 8 empty lines are printed.
+	expect_pp_exact(t, "a\n\n\n\n\n\n\n\n\nb\n", "a\n\n\n\n\n\n\n\n\nb\n")
+	// More than that is a comment with the line of the next token.
+	expect_pp_exact(t, "a\n\n\n\n\n\n\n\n\n\nb\n", "a\n/*# test.c:11 #*/\nb\n")
+	// The same at the start of the file: 9 directives, then text on line 10.
+	source, _ := strings.concatenate({strings.repeat("#define A\n", 9), "x\n"}, context.temp_allocator)
+	expect_pp_exact(t, source, "/*# test.c:10 #*/\nx\n")
+	source, _ = strings.concatenate({strings.repeat("#define A\n", 8), "x\n"}, context.temp_allocator)
+	expect_pp_exact(t, source, "\n\n\n\n\n\n\n\nx\n")
+}
+
+@(test)
+test_pp_layout_joined_lines_catch_up :: proc(t: ^testing.T) {
+	// A line that continues, or a comment with a line break, makes one output
+	// line out of two. The next line gets an empty line so it keeps its number.
+	expect_pp_exact(t, "a \\\nb\nc\n", "a b\n\nc\n")
+	expect_pp_exact(t, "y /* a\nb */ z\nw\n", "y z\n\nw\n")
+}
+
+@(test)
+test_pp_layout_macro_output_stays_at_the_use :: proc(t: ^testing.T) {
+	// The tokens of a macro take the line and indentation of the name.
+	expect_pp_exact(t, "#define TWO a b\n\n  TWO\nz\n", "\n\n  a b\nz\n")
+	expect_pp_exact(t, "#define NOTHING\nx\n  NOTHING\ny\n", "\nx\n\ny\n")
 }

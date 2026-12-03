@@ -1,10 +1,13 @@
+
 int
 main(void)
 {
-return 0;
+	  return 0;
 }
+
 a b
-indented
+  indented
+
 1
 # tokens
 2:1	KwInt	int

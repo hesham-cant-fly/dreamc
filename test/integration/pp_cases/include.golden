@@ -1,6 +1,10 @@
+/*# test/integration/pp_cases/inc/guarded.h:4 #*/
 int guarded = 3;
+/*# test/integration/pp_cases/include.c:6 #*/
 int v = 3;
+/*# test/integration/pp_cases/inc/broken.h:1 #*/
 int before;
+/*# test/integration/pp_cases/include.c:14 #*/
 int after;
 # tokens
 test/integration/pp_cases/inc/guarded.h:4:1	KwInt	int

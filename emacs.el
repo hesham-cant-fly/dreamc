@@ -7,14 +7,11 @@
   `(let ((default-directory (current/-root)))
      ,@body))
 
-;; Runs a command under GNU time and prints the wall-clock time and the peak
-;; memory (maximum resident set size) in megabytes once it ends. The exit status
-;; of the command is kept.
 (defun current/-measured (command)
-  (concat "/usr/bin/time -f '%e %M' -o .build/measure.txt " command
-          "; status=$?; "
+  (concat "command time -f '%e %M' -o .build/measure.txt " command
+          "; rc=$?; "
           "awk '{ printf \"\\ntime: %.3f s, max memory: %.2f MB\\n\", $1, $2 / 1024 }' .build/measure.txt; "
-          "exit $status"))
+          "exit $rc"))
 
 (defun current/compile-release ()
   (interactive)

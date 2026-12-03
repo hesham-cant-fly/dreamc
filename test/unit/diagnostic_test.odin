@@ -35,8 +35,22 @@ test_diag_format_multi_line_and_no_source :: proc(t: ^testing.T) {
 	        "  |\n" +
 	        "1 | a /* open\n" +
 	        "  |   ^^^^^^^\n" +
-	        "  = the span continues to line 2\n\n"
+	        "2 | more\n" +
+	        "  | ^^^^\n\n"
 	testing.expect_value(t, text, want)
+
+	gap_id := dreamc.source_add(&manager, "b.c", "x /*\n\n\n\t  end */ y\n")
+	gap := dreamc.Diagnostic{severity = .Error, span = {source = gap_id, start = 2, end = 16}, message = "gap"}
+	gap_text := dreamc.diag_format(&manager, gap)
+	defer delete(gap_text)
+	gap_want := "b.c:1:3: Error: gap\n" +
+	            "  |\n" +
+	            "1 | x /*\n" +
+	            "  |   ^^\n" +
+	            "  | ...\n" +
+	            "4 | \t  end */ y\n" +
+	            "  | \t  ^^^^^^\n\n"
+	testing.expect_value(t, gap_text, gap_want)
 
 	bare := dreamc.Diagnostic{severity = .Error, span = {source = dreamc.NO_SOURCE}, message = "no file"}
 	bare_text := dreamc.diag_format(&manager, bare)

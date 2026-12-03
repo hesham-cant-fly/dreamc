@@ -114,8 +114,10 @@ diag_print :: proc(diags: ^Diagnostics, text: string) {
 }
 
 // diag_format renders one diagnostic, ending in a blank line. The source line
-// of the span's start is shown with carets under the span; when the span goes
-// on over several lines the carets run to the end of the first one. With color
+// of the span's start is shown with carets under the span. When the span goes
+// over several lines, the rest of the first line is marked and the last line is
+// shown too, marked up to the span's end, with "..." between them when lines
+// are left out. With color
 // on, the selected characters and the carets are printed in the severity's
 // color (ANSI escape codes).
 diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := false, allocator := context.allocator) -> string {
@@ -135,40 +137,55 @@ diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := fa
 	line_number := span_start_line(manager, span)
 	column := span_start_column(manager, span)
 	end_line := span_end_line(manager, span)
-	line := source_line_text(manager, span.source, line_number)
-
 	path := source_path(manager, span.source)
 	fmt.sbprintf(&b, "%s%s:%d:%d:%s %s%s%s: %s\n", bold, path, line_number, column, reset, paint, label, reset, diagnostic.message)
 
-	number := fmt.tprintf("%d", line_number)
-	gutter := strings.repeat(" ", len(number), context.temp_allocator)
+	// The gutter is as wide as the biggest line number shown.
+	width := len(fmt.tprintf("%d", end_line))
+	gutter := strings.repeat(" ", width, context.temp_allocator)
 	fmt.sbprintf(&b, "%s |\n", gutter)
 
-	// Columns are byte columns. Carets are counted in characters, and tabs
-	// before the span are copied so the carets line up under any tab width.
-	start_index := min(column - 1, len(line))
-	end_index := len(line)
+	first := source_line_text(manager, span.source, line_number)
+	start_index := min(column - 1, len(first))
 	if end_line == line_number {
-		end_index = min(span_end_column(manager, span) - 1, len(line))
-	}
-	fmt.sbprintf(&b, "%s | %s%s%s%s%s\n", number, line[:start_index], paint, line[start_index:end_index], reset, line[end_index:])
-
-	fmt.sbprintf(&b, "%s | ", gutter)
-	for c in line[:start_index] {
-		strings.write_byte(&b, c == '\t' ? '\t' : ' ')
-	}
-	carets := max(utf8.rune_count_in_string(line[start_index:end_index]), 1)
-	strings.write_string(&b, paint)
-	for _ in 0 ..< carets {
-		strings.write_byte(&b, '^')
-	}
-	strings.write_string(&b, reset)
-	strings.write_byte(&b, '\n')
-	if end_line != line_number {
-		fmt.sbprintf(&b, "%s = the span continues to line %d\n", gutter, end_line)
+		end_index := min(span_end_column(manager, span) - 1, len(first))
+		diag_write_line(&b, line_number, width, first, start_index, end_index, paint, reset)
+	} else {
+		diag_write_line(&b, line_number, width, first, start_index, len(first), paint, reset)
+		if end_line > line_number + 1 {
+			fmt.sbprintf(&b, "%s | ...\n", gutter)
+		}
+		last := source_line_text(manager, span.source, end_line)
+		// The marked part starts at the first non-blank character.
+		last_start := 0
+		for last_start < len(last) && (last[last_start] == ' ' || last[last_start] == '\t') {
+			last_start += 1
+		}
+		last_end := min(span_end_column(manager, span) - 1, len(last))
+		last_start = min(last_start, last_end)
+		diag_write_line(&b, end_line, width, last, last_start, last_end, paint, reset)
 	}
 	strings.write_byte(&b, '\n')
 	return strings.to_string(b)
+}
+
+// diag_write_line writes a numbered source line and, under it, carets for
+// line[start:end]. Columns are byte columns; carets are counted in characters,
+// and tabs before the span are copied so the carets line up under any tab width.
+@(private = "file")
+diag_write_line :: proc(b: ^strings.Builder, number: int, width: int, line: string, start, end: int, paint, reset: string) {
+	fmt.sbprintf(b, "%*d | %s%s%s%s%s\n", width, number, line[:start], paint, line[start:end], reset, line[end:])
+	fmt.sbprintf(b, "%s | ", strings.repeat(" ", width, context.temp_allocator))
+	for c in line[:start] {
+		strings.write_byte(b, c == '\t' ? '\t' : ' ')
+	}
+	carets := max(utf8.rune_count_in_string(line[start:end]), 1)
+	strings.write_string(b, paint)
+	for _ in 0 ..< carets {
+		strings.write_byte(b, '^')
+	}
+	strings.write_string(b, reset)
+	strings.write_byte(b, '\n')
 }
 
 ANSI_RESET :: "\x1b[0m"

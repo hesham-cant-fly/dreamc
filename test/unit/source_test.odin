@@ -55,9 +55,9 @@ test_slice_by_span :: proc(t: ^testing.T) {
 	defer dreamc.source_manager_destroy(&manager)
 
 	id := dreamc.source_add(&manager, "a.c", "int main(void)")
-	testing.expect_value(t, dreamc.source_slice(&manager, id, {4, 8}), "main")
-	testing.expect_value(t, dreamc.source_slice(&manager, id, {0, 0}), "")
-	testing.expect_value(t, dreamc.source_slice(&manager, id, {0, 14}), "int main(void)")
+	testing.expect_value(t, dreamc.span_string(&manager, {source = id, start = 4, end = 8}), "main")
+	testing.expect_value(t, dreamc.span_string(&manager, {source = id, start = 0, end = 0}), "")
+	testing.expect_value(t, dreamc.span_string(&manager, {source = id, start = 0, end = 14}), "int main(void)")
 }
 
 @(test)
@@ -168,4 +168,44 @@ test_load_missing_file :: proc(t: ^testing.T) {
 	testing.expect(t, err != nil)
 	testing.expect_value(t, id, dreamc.NO_SOURCE)
 	testing.expect(t, !dreamc.source_valid(&manager, dreamc.SourceId(0))) // nothing was registered
+}
+
+@(test)
+test_span_lines_and_columns :: proc(t: ^testing.T) {
+	manager: dreamc.SourceManager
+	dreamc.source_manager_init(&manager)
+	defer dreamc.source_manager_destroy(&manager)
+	id := dreamc.source_add(&manager, "a.c", "int a;\nchar *b;\n")
+
+	// "char" on line 2.
+	span := dreamc.Span{source = id, start = 7, end = 11}
+	testing.expect_value(t, dreamc.span_start_line(&manager, span), 1 + 1)
+	testing.expect_value(t, dreamc.span_start_column(&manager, span), 1)
+	testing.expect_value(t, dreamc.span_end_line(&manager, span), 2)
+	testing.expect_value(t, dreamc.span_end_column(&manager, span), 5)
+	testing.expect_value(t, dreamc.span_string(&manager, span), "char")
+
+	// From "a;" on line 1 to "char" on line 2.
+	multi := dreamc.Span{source = id, start = 4, end = 11}
+	testing.expect_value(t, dreamc.span_start_line(&manager, multi), 1)
+	testing.expect_value(t, dreamc.span_start_column(&manager, multi), 5)
+	testing.expect_value(t, dreamc.span_end_line(&manager, multi), 2)
+	testing.expect_value(t, dreamc.span_end_column(&manager, multi), 5)
+}
+
+@(test)
+test_span_valid_join_length :: proc(t: ^testing.T) {
+	manager: dreamc.SourceManager
+	dreamc.source_manager_init(&manager)
+	defer dreamc.source_manager_destroy(&manager)
+	id := dreamc.source_add(&manager, "a.c", "abcdef")
+
+	testing.expect(t, dreamc.span_valid(&manager, {source = id, start = 0, end = 6}))
+	testing.expect(t, !dreamc.span_valid(&manager, {source = id, start = 0, end = 7}))
+	testing.expect(t, !dreamc.span_valid(&manager, {source = id, start = 4, end = 2}))
+	testing.expect(t, !dreamc.span_valid(&manager, {source = dreamc.NO_SOURCE, start = 0, end = 0}))
+
+	joined := dreamc.span_join({source = id, start = 4, end = 5}, {source = id, start = 1, end = 2})
+	testing.expect_value(t, joined, dreamc.Span{source = id, start = 1, end = 5})
+	testing.expect_value(t, dreamc.span_length(joined), 4)
 }

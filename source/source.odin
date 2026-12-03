@@ -10,7 +10,7 @@ import "core:strings"
 // The manager owns a copy of every path and every file's text, so callers can
 // free what they pass in. Texts live until source_manager_destroy, which means
 // slices returned by source_text stay valid for the manager's lifetime.
-// Offsets in a Span are byte offsets into the text of one file.
+// Offsets in a Span are byte offsets into the text of the file the Span names.
 
 SourceId :: distinct u32
 
@@ -98,13 +98,6 @@ source_line_count :: proc(manager: ^SourceManager, id: SourceId) -> int {
 	return len(source_get(manager, id).line_starts)
 }
 
-// source_slice returns the text a span covers in the given file.
-source_slice :: proc(manager: ^SourceManager, id: SourceId, span: Span) -> string {
-	text := source_text(manager, id)
-	assert(0 <= span.start && span.start <= span.end && span.end <= len(text))
-	return text[span.start:span.end]
-}
-
 // source_position turns a byte offset into a line and column. An offset equal to
 // the length of the file (where Eof sits) is allowed.
 source_position :: proc(manager: ^SourceManager, id: SourceId, offset: int) -> Position {
@@ -139,4 +132,57 @@ source_line_text :: proc(manager: ^SourceManager, id: SourceId, line: int) -> st
 		text = text[:len(text) - 1]
 	}
 	return text
+}
+
+// Span is a half-open byte range [start, end) in one source file. It is the
+// location type used by tokens, AST nodes and diagnostics. A span with source
+// NO_SOURCE refers to no file and can not be resolved to lines or text.
+Span :: struct {
+	source: SourceId,
+	start:  int,
+	end:    int,
+}
+
+// span_valid reports whether the span names a known file and lies inside it.
+span_valid :: proc(manager: ^SourceManager, span: Span) -> bool {
+	if !source_valid(manager, span.source) {
+		return false
+	}
+	return 0 <= span.start && span.start <= span.end && span.end <= len(source_text(manager, span.source))
+}
+
+span_length :: proc(span: Span) -> int {
+	return span.end - span.start
+}
+
+// span_join returns the smallest span covering both a and b, which must be in
+// the same file.
+span_join :: proc(a, b: Span) -> Span {
+	assert(a.source == b.source)
+	return Span{source = a.source, start = min(a.start, b.start), end = max(a.end, b.end)}
+}
+
+// span_string returns the text a span covers.
+span_string :: proc(manager: ^SourceManager, span: Span) -> string {
+	assert(span_valid(manager, span))
+	return source_text(manager, span.source)[span.start:span.end]
+}
+
+// The 1-based line and column of the first byte of the span.
+span_start_line :: proc(manager: ^SourceManager, span: Span) -> int {
+	return source_position(manager, span.source, span.start).line
+}
+
+span_start_column :: proc(manager: ^SourceManager, span: Span) -> int {
+	return source_position(manager, span.source, span.start).column
+}
+
+// The line and column of the end of the span. The end is exclusive, so the
+// column is the one just after the last byte the span covers.
+span_end_line :: proc(manager: ^SourceManager, span: Span) -> int {
+	return source_position(manager, span.source, span.end).line
+}
+
+span_end_column :: proc(manager: ^SourceManager, span: Span) -> int {
+	return source_position(manager, span.source, span.end).column
 }

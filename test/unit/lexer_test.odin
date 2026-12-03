@@ -61,7 +61,7 @@ test_eof_is_sticky :: proc(t: ^testing.T) {
 	for _ in 0 ..< 5 {
 		token := dreamc.lexer_next(&lexer)
 		testing.expect_value(t, token.kind, Kind.Eof)
-		testing.expect_value(t, token.span, dreamc.Span{1, 1})
+		testing.expect_value(t, token.span, dreamc.Span{source = dreamc.NO_SOURCE, start = 1, end = 1})
 	}
 }
 
@@ -77,9 +77,9 @@ test_spans :: proc(t: ^testing.T) {
 	tokens := lex_all("  ab + 12")
 	defer delete(tokens)
 	testing.expect_value(t, len(tokens), 3)
-	testing.expect_value(t, tokens[0].span, dreamc.Span{2, 4})
-	testing.expect_value(t, tokens[1].span, dreamc.Span{5, 6})
-	testing.expect_value(t, tokens[2].span, dreamc.Span{7, 9})
+	testing.expect_value(t, tokens[0].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 2, end = 4})
+	testing.expect_value(t, tokens[1].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 5, end = 6})
+	testing.expect_value(t, tokens[2].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 7, end = 9})
 }
 
 @(test)
@@ -201,7 +201,7 @@ test_unterminated_comment_span :: proc(t: ^testing.T) {
 	defer delete(tokens)
 	testing.expect_value(t, len(tokens), 2)
 	testing.expect_value(t, tokens[1].kind, Kind.Invalid)
-	testing.expect_value(t, tokens[1].span, dreamc.Span{2, 9})
+	testing.expect_value(t, tokens[1].span, dreamc.Span{source = dreamc.NO_SOURCE, start = 2, end = 9})
 }
 
 @(test)

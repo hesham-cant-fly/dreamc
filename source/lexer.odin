@@ -19,6 +19,7 @@ LEXER_BUFFER_SIZE :: 64
 
 Lexer :: struct {
 	source: string,
+	id:     SourceId, // file the text came from, put into every Span
 	pos:    int,
 	done:   bool, // the Eof token has been scanned into the buffer
 	buffer: [LEXER_BUFFER_SIZE]Token,
@@ -26,9 +27,10 @@ Lexer :: struct {
 	count:  int, // number of buffered tokens
 }
 
-lexer_init :: proc(lexer: ^Lexer, source: string) {
+lexer_init :: proc(lexer: ^Lexer, source: string, id := NO_SOURCE) {
 	lexer^ = {}
 	lexer.source = source
+	lexer.id = id
 }
 
 // lexer_text returns the source text of a token.
@@ -86,7 +88,7 @@ lexer_fill :: proc(lexer: ^Lexer) {
 @(private = "file")
 lexer_eof_token :: proc(lexer: ^Lexer) -> Token {
 	end := len(lexer.source)
-	return Token{kind = .Eof, span = Span{end, end}}
+	return Token{kind = .Eof, span = Span{source = lexer.id, start = end, end = end}}
 }
 
 @(private = "file")
@@ -181,8 +183,8 @@ at :: proc(lexer: ^Lexer, offset := 0) -> u8 {
 }
 
 @(private = "file")
-make_token :: proc(kind: TokenKind, start, end: int) -> Token {
-	return Token{kind = kind, span = Span{start, end}}
+make_token :: proc(lexer: ^Lexer, kind: TokenKind, start, end: int) -> Token {
+	return Token{kind = kind, span = Span{source = lexer.id, start = start, end = end}}
 }
 
 // skip_trivia skips whitespace, comments and line continuations. It returns -1,
@@ -256,7 +258,7 @@ scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> Token {
 	lexer.pos += prefix + 1
 	for {
 		if lexer.pos >= len(lexer.source) || at(lexer) == '\n' {
-			return make_token(.Invalid, start, lexer.pos)
+			return make_token(lexer, .Invalid, start, lexer.pos)
 		}
 		c := at(lexer)
 		if c == '\\' && lexer.pos + 1 < len(lexer.source) {
@@ -268,7 +270,7 @@ scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> Token {
 			lexer.pos += 1
 		}
 	}
-	return make_token(quote == '"' ? .String : .Char, start, lexer.pos)
+	return make_token(lexer, quote == '"' ? .String : .Char, start, lexer.pos)
 }
 
 // scan_number scans a preprocessing number (6.4.8) and classifies it as Integer
@@ -298,18 +300,18 @@ scan_number :: proc(lexer: ^Lexer) -> Token {
 			break
 		}
 	}
-	return make_token(is_float ? .Float : .Integer, start, lexer.pos)
+	return make_token(lexer, is_float ? .Float : .Integer, start, lexer.pos)
 }
 
 @(private = "file")
 lexer_scan :: proc(lexer: ^Lexer) -> Token {
 	unterminated := skip_trivia(lexer)
 	if unterminated >= 0 {
-		return make_token(.Invalid, unterminated, lexer.pos)
+		return make_token(lexer, .Invalid, unterminated, lexer.pos)
 	}
 	start := lexer.pos
 	if start >= len(lexer.source) {
-		return make_token(.Eof, start, start)
+		return make_token(lexer, .Eof, start, start)
 	}
 
 	c := at(lexer)
@@ -321,7 +323,7 @@ lexer_scan :: proc(lexer: ^Lexer) -> Token {
 			lexer.pos += 1
 		}
 		text := lexer.source[start:lexer.pos]
-		return make_token(token_keyword(text), start, lexer.pos)
+		return make_token(lexer, token_keyword(text), start, lexer.pos)
 	}
 	if is_digit(c) || (c == '.' && is_digit(at(lexer, 1))) {
 		return scan_number(lexer)
@@ -331,10 +333,10 @@ lexer_scan :: proc(lexer: ^Lexer) -> Token {
 	for punctuator in PUNCTUATORS {
 		if strings.has_prefix(rest, punctuator.spelling) {
 			lexer.pos += len(punctuator.spelling)
-			return make_token(punctuator.kind, start, lexer.pos)
+			return make_token(lexer, punctuator.kind, start, lexer.pos)
 		}
 	}
 
 	lexer.pos += 1
-	return make_token(.Invalid, start, lexer.pos)
+	return make_token(lexer, .Invalid, start, lexer.pos)
 }

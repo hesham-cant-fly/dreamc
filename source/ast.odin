@@ -27,11 +27,6 @@ List :: struct {
 	count: u32,
 }
 
-Span :: struct {
-	start: int,
-	end:   int,
-}
-
 Node :: struct {
 	data: NodeData,
 	type: TypeId, // TYPE_NONE until semantic analysis assigns one

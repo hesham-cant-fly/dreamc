@@ -626,9 +626,9 @@ test_pp_layout_big_gaps_get_a_comment :: proc(t: ^testing.T) {
 	// More than that is a comment with the line of the next token.
 	expect_pp_exact(t, "a\n\n\n\n\n\n\n\n\n\nb\n", "a\n/*# test.c:11 #*/\nb\n")
 	// The same at the start of the file: 9 directives, then text on line 10.
-	source, _ := strings.concatenate({strings.repeat("#define A\n", 9), "x\n"}, context.temp_allocator)
+	source, _ := strings.concatenate({strings.repeat("#define A\n", 9, context.temp_allocator), "x\n"}, context.temp_allocator)
 	expect_pp_exact(t, source, "/*# test.c:10 #*/\nx\n")
-	source, _ = strings.concatenate({strings.repeat("#define A\n", 8), "x\n"}, context.temp_allocator)
+	source, _ = strings.concatenate({strings.repeat("#define A\n", 8, context.temp_allocator), "x\n"}, context.temp_allocator)
 	expect_pp_exact(t, source, "\n\n\n\n\n\n\n\nx\n")
 }
 

@@ -1,0 +1,13 @@
+unsigned_wraps
+signed_vs_unsigned
+shifts
+short_circuit
+constants
+identifiers_are_zero
+# tokens
+2:1	Identifier	unsigned_wraps
+5:1	Identifier	signed_vs_unsigned
+8:1	Identifier	shifts
+13:1	Identifier	short_circuit
+16:1	Identifier	constants
+21:1	Identifier	identifiers_are_zero

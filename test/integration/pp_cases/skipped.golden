@@ -1,0 +1,15 @@
+kept
+x =
+y
+# tokens
+6:1	Identifier	kept
+8:1	Identifier	x
+8:3	Assign	=
+10:1	Identifier	y
+# diagnostics
+test/integration/pp_cases/skipped.c:8:5: Error: unterminated character constant
+  |
+8 | x = 'a
+  |     ^^
+
+Error: aborting due to 1 error

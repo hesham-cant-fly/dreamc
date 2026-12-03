@@ -107,6 +107,11 @@ TokenKind :: enum u8 {
 	Comma,	// ,
 	Hash,	// #
 	HashHash,	// ##
+
+	// Only produced when the lexer is in line mode (see Lexer.line_only): a
+	// lexical error at the end of a line was skipped and nothing else is left on
+	// the line. The preprocessor drops it. It has no text.
+	LineEnd,
 }
 
 Token :: struct {
@@ -120,6 +125,17 @@ Token :: struct {
 	// Char: the value of the constant, as the two's complement bits of an i64.
 	// Every other kind: 0.
 	value: u64,
+	// The token is the first one on its line (a comment or a line splice before
+	// it does not change that). The preprocessor uses it to find directives.
+	at_line_start: bool,
+	// Whitespace or a comment came directly before the token. Tells a
+	// function-like macro definition from an object-like one.
+	space_before: bool,
+	// The token comes out of a macro expansion. Its span is the one of the macro
+	// body token (so the text is right) and `use` is the span of the macro name
+	// that was expanded in the file, for locations in diagnostics.
+	expanded: bool,
+	use: Span,
 }
 
 KEYWORDS :: [?]struct {

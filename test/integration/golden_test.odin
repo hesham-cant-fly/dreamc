@@ -21,6 +21,11 @@ UPDATE_GOLDEN :: #config(UPDATE_GOLDEN, false)
 
 CASES_DIR :: "test/integration/cases"
 
+// The preprocessor cases are in their own folder. Their golden file has the
+// text `dreamc -E` prints, the tokens `dreamc --tokens -E` prints under
+// "# tokens", and the diagnostics under "# diagnostics".
+PP_CASES_DIR :: "test/integration/pp_cases"
+
 // lex_to_text lexes source the way `dreamc --tokens` does.
 lex_to_text :: proc(path: string, source: string) -> string {
 	manager: dreamc.SourceManager
@@ -51,9 +56,47 @@ lex_to_text :: proc(path: string, source: string) -> string {
 	return strings.to_string(out)
 }
 
-@(test)
-test_golden_lexer_cases :: proc(t: ^testing.T) {
-	entries, dir_error := os.read_directory_by_path(CASES_DIR, -1, context.allocator)
+// pp_to_text preprocesses source the way `dreamc -E` and `dreamc --tokens -E`
+// do.
+pp_to_text :: proc(path: string, source: string) -> string {
+	out := strings.builder_make()
+	for mode in 0 ..< 2 {
+		manager: dreamc.SourceManager
+		dreamc.source_manager_init(&manager)
+		defer dreamc.source_manager_destroy(&manager)
+		id := dreamc.source_add(&manager, path, source)
+
+		report := strings.builder_make()
+		defer strings.builder_destroy(&report)
+		diags: dreamc.Diagnostics
+		dreamc.diagnostics_init(&diags, &manager)
+		defer dreamc.diagnostics_destroy(&diags)
+		diags.sink = &report
+		diags.panic_on_errors = false
+
+		pool: dreamc.Pool
+		dreamc.pool_init(&pool)
+		defer dreamc.pool_destroy(&pool)
+
+		pp: dreamc.Preprocessor
+		dreamc.pp_init(&pp, &diags, id, &pool)
+		defer dreamc.pp_destroy(&pp)
+		if mode == 0 {
+			dreamc.dump_preprocessed(&out, &pp)
+			strings.write_string(&out, "# tokens\n")
+		} else {
+			dreamc.dump_pp_tokens(&out, &pp)
+			if len(report.buf) > 0 {
+				strings.write_string(&out, "# diagnostics\n")
+				strings.write_string(&out, strings.to_string(report))
+			}
+		}
+	}
+	return strings.to_string(out)
+}
+
+run_golden_cases :: proc(t: ^testing.T, dir: string, convert: proc(path, source: string) -> string) {
+	entries, dir_error := os.read_directory_by_path(dir, -1, context.allocator)
 	testing.expect_value(t, dir_error, nil)
 	defer os.file_info_slice_delete(entries, context.allocator)
 
@@ -68,13 +111,13 @@ test_golden_lexer_cases :: proc(t: ^testing.T) {
 	testing.expect(t, len(names) > 0, "no cases found, is the test running from the repository root?")
 
 	for name in names {
-		source_path := fmt.tprintf("%s/%s.c", CASES_DIR, name)
-		golden_path := fmt.tprintf("%s/%s.golden", CASES_DIR, name)
+		source_path := fmt.tprintf("%s/%s.c", dir, name)
+		golden_path := fmt.tprintf("%s/%s.golden", dir, name)
 		source, source_error := os.read_entire_file(source_path, context.allocator)
 		testing.expectf(t, source_error == nil, "%s: %v", source_path, source_error)
 		defer delete(source)
 
-		got := lex_to_text(source_path, string(source))
+		got := convert(source_path, string(source))
 		defer delete(got)
 
 		when UPDATE_GOLDEN {
@@ -92,4 +135,14 @@ test_golden_lexer_cases :: proc(t: ^testing.T) {
 			}
 		}
 	}
+}
+
+@(test)
+test_golden_lexer_cases :: proc(t: ^testing.T) {
+	run_golden_cases(t, CASES_DIR, lex_to_text)
+}
+
+@(test)
+test_golden_preprocessor_cases :: proc(t: ^testing.T) {
+	run_golden_cases(t, PP_CASES_DIR, pp_to_text)
 }

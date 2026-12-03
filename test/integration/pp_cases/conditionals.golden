@@ -1,0 +1,13 @@
+one
+two
+three
+four
+1
+SKIPPED
+# tokens
+4:1	Identifier	one
+13:1	Identifier	two
+21:1	Identifier	three
+31:1	Identifier	four
+36:1	Integer	1
+40:1	Identifier	SKIPPED

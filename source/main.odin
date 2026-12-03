@@ -16,42 +16,88 @@ main :: proc() {
 	case .Help:
 		fmt.print(USAGE)
 	case .Tokens:
-		os.exit(command_tokens(options.files[0]))
+		os.exit(command_tokens(options.files[0], options.preprocess))
+	case .Preprocess:
+		os.exit(command_preprocess(options.files[0]))
 	case .Compile:
 		fmt.eprintln("Error: compiling is not implemented yet")
 		os.exit(1)
 	}
 }
 
-// command_tokens prints one line per token: line:column, kind and text. It
-// returns the exit code. Lexical errors are reported on stderr and make the
-// exit code 1 (the tokens that could be lexed are still printed).
-command_tokens :: proc(path: string) -> int {
-	manager: SourceManager
-	source_manager_init(&manager)
-	defer source_manager_destroy(&manager)
+// Front is what the commands that look at tokens need: the files, the
+// diagnostics and the pool.
+Front :: struct {
+	manager: SourceManager,
+	diags:   Diagnostics,
+	pool:    Pool,
+	id:      SourceId,
+}
 
-	id, load_error := source_load(&manager, path)
+// front_init loads the file. On failure it prints why and returns false.
+front_init :: proc(front: ^Front, path: string) -> bool {
+	source_manager_init(&front.manager)
+	id, load_error := source_load(&front.manager, path)
 	if load_error != nil {
 		fmt.eprintfln("Error: can't read '%s': %v", path, load_error)
+		source_manager_destroy(&front.manager)
+		return false
+	}
+	front.id = id
+	diagnostics_init(&front.diags, &front.manager)
+	front.diags.panic_on_errors = false // exit with a code instead of a stack trace
+	pool_init(&front.pool)
+	return true
+}
+
+front_destroy :: proc(front: ^Front) {
+	pool_destroy(&front.pool)
+	diagnostics_destroy(&front.diags)
+	source_manager_destroy(&front.manager)
+}
+
+// command_tokens prints one line per token: line:column, kind and text. With
+// `preprocess` the tokens are the ones after preprocessing. It returns the exit
+// code. Errors are reported on stderr and make the exit code 1 (the tokens that
+// could be read are still printed).
+command_tokens :: proc(path: string, preprocess: bool) -> int {
+	front: Front
+	if !front_init(&front, path) {
 		return 1
 	}
+	defer front_destroy(&front)
 
-	diags: Diagnostics
-	diagnostics_init(&diags, &manager)
-	defer diagnostics_destroy(&diags)
-	diags.panic_on_errors = false // exit with a code instead of a stack trace
-
-	pool: Pool
-	pool_init(&pool)
-	defer pool_destroy(&pool)
-
-	lexer: Lexer
-	lexer_init(&lexer, &diags, id, &pool)
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
-	dump_tokens(&out, &lexer)
+	if preprocess {
+		pp: Preprocessor
+		pp_init(&pp, &front.diags, front.id, &front.pool)
+		defer pp_destroy(&pp)
+		dump_pp_tokens(&out, &pp)
+	} else {
+		lexer: Lexer
+		lexer_init(&lexer, &front.diags, front.id, &front.pool)
+		dump_tokens(&out, &lexer)
+	}
 	fmt.print(strings.to_string(out))
-	// The lexer already printed the "aborting" summary when it reached Eof.
-	return diag_has_errors(&diags) ? 1 : 0
+	// The lexer or the preprocessor already printed the "aborting" summary.
+	return diag_has_errors(&front.diags) ? 1 : 0
+}
+
+// command_preprocess prints the file after preprocessing.
+command_preprocess :: proc(path: string) -> int {
+	front: Front
+	if !front_init(&front, path) {
+		return 1
+	}
+	defer front_destroy(&front)
+
+	pp: Preprocessor
+	pp_init(&pp, &front.diags, front.id, &front.pool)
+	defer pp_destroy(&pp)
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	dump_preprocessed(&out, &pp)
+	fmt.print(strings.to_string(out))
+	return diag_has_errors(&front.diags) ? 1 : 0
 }

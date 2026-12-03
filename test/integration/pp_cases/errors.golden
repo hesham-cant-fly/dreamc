@@ -1,0 +1,78 @@
+# tokens
+# diagnostics
+test/integration/pp_cases/errors.c:1:1: Error: #error don't do this
+  |
+1 | #error don't do this
+  | ^^^^^^
+
+test/integration/pp_cases/errors.c:2:1: Warning: #warning careful now
+  |
+2 | #warning careful now
+  | ^^^^^^^^
+
+test/integration/pp_cases/errors.c:3:2: Error: invalid preprocessing directive #bogus
+  |
+3 | #bogus
+  |  ^^^^^
+
+test/integration/pp_cases/errors.c:4:6: Error: division by zero in preprocessor expression
+  |
+4 | #if 1/0
+  |      ^
+
+test/integration/pp_cases/errors.c:6:1: Error: #if with no expression
+  |
+6 | #if
+  | ^^^
+
+test/integration/pp_cases/errors.c:8:5: Error: floating constant in preprocessor expression
+  |
+8 | #if 1.5
+  |     ^^^
+
+test/integration/pp_cases/errors.c:10:1: Error: #else without #if
+   |
+10 | #else
+   | ^^^^^
+
+test/integration/pp_cases/errors.c:11:1: Error: #endif without #if
+   |
+11 | #endif
+   | ^^^^^^
+
+test/integration/pp_cases/errors.c:12:9: Error: "defined" cannot be used as a macro name
+   |
+12 | #define defined 1
+   |         ^^^^^^^
+
+test/integration/pp_cases/errors.c:13:9: Error: function-like macros are not implemented yet
+   |
+13 | #define f(x) x
+   |         ^
+
+test/integration/pp_cases/errors.c:14:1: Error: #include is not implemented yet
+   |
+14 | #include <stdio.h>
+   | ^^^^^^^^
+
+test/integration/pp_cases/errors.c:16:9: Warning: 'A' redefined
+   |
+16 | #define A 2
+   |         ^
+
+test/integration/pp_cases/errors.c:17:10: Warning: extra tokens at end of #ifdef directive
+   |
+17 | #ifdef A junk
+   |          ^^^^
+
+test/integration/pp_cases/errors.c:21:1: Error: #elif after #else
+   |
+21 | #elif 1
+   | ^^^^^
+
+test/integration/pp_cases/errors.c:23:1: Error: unterminated conditional directive
+   |
+23 | #if 1
+   | ^^^
+
+Error: aborting due to 12 errors

@@ -1,0 +1,23 @@
+int
+main(void)
+{
+return 0;
+}
+a b
+indented
+1
+# tokens
+2:1	KwInt	int
+3:1	Identifier	main
+3:5	LParen	(
+3:6	KwVoid	void
+3:10	RParen	)
+4:1	LBrace	{
+5:4	KwReturn	return
+5:11	Integer	0
+5:12	Semicolon	;
+6:1	RBrace	}
+8:1	Identifier	a
+8:5	Identifier	b
+9:3	Identifier	indented
+11:1	Integer	1

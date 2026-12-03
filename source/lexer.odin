@@ -32,6 +32,20 @@ Lexer :: struct {
 	buffer: [LEXER_BUFFER_SIZE]Token,
 	head:   int, // index of the oldest buffered token
 	count:  int, // number of buffered tokens
+	// How many tokens lexer_fill may buffer. The preprocessor sets it to 1 so
+	// that nothing is scanned before it knows how to treat it.
+	fill_limit:     int,
+	// Report the Eof summary (diag_abort_if_errors). The preprocessor does it
+	// itself, after its own errors.
+	abort_at_eof:   bool,
+	// Drop every diagnostic while scanning (text in a skipped #if group).
+	quiet:          bool,
+	// Never read past the end of a line while recovering from an error: return
+	// a LineEnd token instead, so that a # on the next line is still seen.
+	line_only:      bool,
+	// Trivia seen since the last token: a line break, any whitespace or comment.
+	newline:        bool,
+	space:          bool,
 }
 
 // lexer_init lexes the file `id` of diags.manager. Names and string values go
@@ -43,6 +57,9 @@ lexer_init :: proc(lexer: ^Lexer, diags: ^Diagnostics, id: SourceId, pool: ^Pool
 	lexer.pool = pool
 	lexer.source = source_text(diags.manager, id)
 	lexer.id = id
+	lexer.fill_limit = LEXER_BUFFER_SIZE
+	lexer.abort_at_eof = true
+	lexer.newline = true // the start of the file is the start of a line
 }
 
 // lexer_text returns the source text of a token.
@@ -87,13 +104,15 @@ lexer_ended :: proc(lexer: ^Lexer) -> bool {
 
 // lexer_fill scans tokens into the buffer until it is full or Eof was scanned.
 lexer_fill :: proc(lexer: ^Lexer) {
-	for lexer.count < LEXER_BUFFER_SIZE && !lexer.done {
+	for lexer.count < lexer.fill_limit && !lexer.done {
 		token := lexer_scan(lexer)
 		lexer.buffer[(lexer.head + lexer.count) % LEXER_BUFFER_SIZE] = token
 		lexer.count += 1
 		if token.kind == .Eof {
 			lexer.done = true
-			diag_abort_if_errors(lexer.diags)
+			if lexer.abort_at_eof {
+				diag_abort_if_errors(lexer.diags)
+			}
 		}
 	}
 }
@@ -101,7 +120,7 @@ lexer_fill :: proc(lexer: ^Lexer) {
 @(private = "file")
 lexer_eof_token :: proc(lexer: ^Lexer) -> Token {
 	end := len(lexer.source)
-	return Token{kind = .Eof, span = Span{source = lexer.id, start = end, end = end}, name = NULL_STRING}
+	return Token{kind = .Eof, span = Span{source = lexer.id, start = end, end = end}, name = NULL_STRING, at_line_start = true}
 }
 
 @(private = "file")
@@ -181,7 +200,6 @@ is_ident_start :: proc(c: u8) -> bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$' || c >= 0x80
 }
 
-@(private = "file")
 is_ident_char :: proc(c: u8) -> bool {
 	return is_ident_start(c) || is_digit(c)
 }
@@ -209,12 +227,17 @@ skip_trivia :: proc(lexer: ^Lexer) -> int {
 		c := at(lexer)
 		switch {
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f':
+			lexer.space = true
+			if c == '\n' {
+				lexer.newline = true
+			}
 			lexer.pos += 1
 		case c == '\\' && at(lexer, 1) == '\n':
 			lexer.pos += 2
 		case c == '\\' && at(lexer, 1) == '\r' && at(lexer, 2) == '\n':
 			lexer.pos += 3
 		case c == '/' && at(lexer, 1) == '/':
+			lexer.space = true
 			// A backslash-newline continues the comment onto the next line.
 			for lexer.pos < len(lexer.source) && at(lexer) != '\n' {
 				if at(lexer) == '\\' && at(lexer, 1) == '\n' {
@@ -226,6 +249,7 @@ skip_trivia :: proc(lexer: ^Lexer) -> int {
 				}
 			}
 		case c == '/' && at(lexer, 1) == '*':
+			lexer.space = true
 			start := lexer.pos
 			lexer.pos += 2
 			closed := false
@@ -732,9 +756,61 @@ scan_number :: proc(lexer: ^Lexer) -> (Token, bool) {
 	return make_token(lexer, number.kind == .Float ? .Float : .Integer, start, lexer.pos), true
 }
 
+// lexer_scan scans one token and tells it about the trivia before it.
 @(private = "file")
 lexer_scan :: proc(lexer: ^Lexer) -> Token {
+	if lexer.quiet {
+		lexer.diags.suppress += 1
+	}
+	token := lexer_scan_token(lexer)
+	if lexer.quiet {
+		lexer.diags.suppress -= 1
+	}
+	token.at_line_start = lexer.newline
+	token.space_before = lexer.space
+	if token.kind != .LineEnd {
+		lexer.newline = false
+		lexer.space = false
+	}
+	return token
+}
+
+// lexer_line_ends reports whether the next token is on another line (or the
+// source is used up), without scanning it. The buffer must be empty, which it
+// is when fill_limit is 1 and tokens are only taken with lexer_next. This is
+// what lets the preprocessor read a directive line by line.
+lexer_line_ends :: proc(lexer: ^Lexer) -> bool {
+	assert(lexer.count == 0)
+	if lexer.quiet {
+		lexer.diags.suppress += 1
+	}
+	unterminated := skip_trivia(lexer)
+	if unterminated >= 0 {
+		span := Span{source = lexer.id, start = unterminated, end = lexer.pos}
+		diag_error(lexer.diags, span, "unterminated block comment")
+	}
+	if lexer.quiet {
+		lexer.diags.suppress -= 1
+	}
+	return lexer.newline || lexer.pos >= len(lexer.source)
+}
+
+@(private = "file")
+lexer_scan_token :: proc(lexer: ^Lexer) -> Token {
+	recovering := false
 	for {
+		if recovering && lexer.line_only {
+			// An error was skipped. If a line break follows, stop here.
+			unterminated := skip_trivia(lexer)
+			if unterminated >= 0 {
+				span := Span{source = lexer.id, start = unterminated, end = lexer.pos}
+				diag_error(lexer.diags, span, "unterminated block comment")
+			}
+			if lexer.newline || lexer.pos >= len(lexer.source) {
+				return make_token(lexer, .LineEnd, lexer.pos, lexer.pos)
+			}
+		}
+		recovering = true
 		unterminated := skip_trivia(lexer)
 		if unterminated >= 0 {
 			span := Span{source = lexer.id, start = unterminated, end = lexer.pos}

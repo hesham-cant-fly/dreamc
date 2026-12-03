@@ -46,6 +46,9 @@ Diagnostics :: struct {
 	// is a terminal that takes colors. Only used for stderr, never for a sink.
 	color:           bool,
 	allocator:       mem.Allocator,
+	// While above zero, reports are dropped. The lexer uses it to scan text that
+	// the preprocessor skips (an #if 0 group) without complaints.
+	suppress:        int,
 }
 
 diagnostics_init :: proc(diags: ^Diagnostics, manager: ^SourceManager, allocator := context.allocator) {
@@ -74,6 +77,9 @@ diag_warning :: proc(diags: ^Diagnostics, span: Span, format: string, args: ..an
 }
 
 diag_report :: proc(diags: ^Diagnostics, severity: Severity, span: Span, format: string, args: ..any) {
+	if diags.suppress > 0 {
+		return
+	}
 	message := fmt.aprintf(format, ..args, allocator = diags.allocator)
 	diagnostic := Diagnostic{severity = severity, span = span, message = message}
 	append(&diags.items, diagnostic)

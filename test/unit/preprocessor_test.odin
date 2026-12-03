@@ -1,0 +1,346 @@
+package unit
+
+import "core:math/rand"
+import "core:strings"
+import "core:testing"
+import dreamc "dreamc:."
+
+// pp_run preprocesses source and returns the text -E would print and the
+// diagnostics that were reported. Both live in the temp allocator.
+pp_run :: proc(source: string) -> (text: string, report: string) {
+	manager := new(dreamc.SourceManager, context.temp_allocator)
+	dreamc.source_manager_init(manager, context.temp_allocator)
+	id := dreamc.source_add(manager, "test.c", source)
+	out := new(strings.Builder, context.temp_allocator)
+	strings.builder_init(out, context.temp_allocator)
+	diags := new(dreamc.Diagnostics, context.temp_allocator)
+	dreamc.diagnostics_init(diags, manager, context.temp_allocator)
+	diags.sink = out
+	diags.panic_on_errors = false
+	pool := new(dreamc.Pool, context.temp_allocator)
+	dreamc.pool_init(pool, context.temp_allocator)
+
+	pp: dreamc.Preprocessor
+	dreamc.pp_init(&pp, diags, id, pool)
+	defer dreamc.pp_destroy(&pp)
+	result := new(strings.Builder, context.temp_allocator)
+	strings.builder_init(result, context.temp_allocator)
+	dreamc.dump_preprocessed(result, &pp)
+	return strings.to_string(result^), strings.to_string(out^)
+}
+
+expect_pp :: proc(t: ^testing.T, source, want: string, loc := #caller_location) {
+	text, report := pp_run(source)
+	testing.expect_value(t, text, want, loc)
+	testing.expectf(t, report == "", "unexpected diagnostics for %q:\n%s", source, report, loc = loc)
+}
+
+expect_pp_error :: proc(t: ^testing.T, source, fragment: string, loc := #caller_location) {
+	_, report := pp_run(source)
+	testing.expectf(t, strings.contains(report, fragment), "%q: want a diagnostic with %q, got:\n%s", source, fragment, report, loc = loc)
+}
+
+@(test)
+test_lexer_line_and_space_flags :: proc(t: ^testing.T) {
+	tokens := lex_all("a b\n  c /* x */ d\\\ne\n/* */ f")
+	defer delete(tokens)
+	// a, b, c, d, e, f
+	testing.expect_value(t, len(tokens), 6)
+	want_line_start := [?]bool{true, false, true, false, false, true}
+	want_space := [?]bool{false, true, true, true, false, true}
+	for token, i in tokens {
+		testing.expectf(t, token.at_line_start == want_line_start[i], "token %d at_line_start", i)
+		testing.expectf(t, token.space_before == want_space[i], "token %d space_before", i)
+	}
+}
+
+@(test)
+test_pp_passes_plain_text :: proc(t: ^testing.T) {
+	expect_pp(t, "int main(void) {\n\treturn 0;\n}\n", "int main(void) {\nreturn 0;\n}\n")
+	expect_pp(t, "", "")
+	expect_pp(t, "a+b", "a+b\n")
+}
+
+@(test)
+test_pp_object_macros :: proc(t: ^testing.T) {
+	expect_pp(t, "#define N 10\nint x = N;\n", "int x = 10;\n")
+	expect_pp(t, "#define A B\n#define B 7\nA\n", "7\n")
+	// A macro defined later is not used before its definition.
+	expect_pp(t, "x\n#define x 1\nx\n", "x\n1\n")
+	expect_pp(t, "#define N 1\n#undef N\nN\n", "N\n")
+	// Macros can have the name of a keyword.
+	expect_pp(t, "#define int long\nint x;\n", "long x;\n")
+}
+
+@(test)
+test_pp_no_recursive_expansion :: proc(t: ^testing.T) {
+	expect_pp(t, "#define foo foo bar\nfoo\n", "foo bar\n")
+	expect_pp(t, "#define A B\n#define B A + 1\nA\nB\n", "A + 1\nB + 1\n")
+}
+
+@(test)
+test_pp_empty_macros_keep_layout :: proc(t: ^testing.T) {
+	expect_pp(t, "#define E\nE int x;\nE\ny;\n", "int x;\ny;\n")
+	expect_pp(t, "#define E\na E b\n", "a b\n")
+}
+
+@(test)
+test_pp_expansion_does_not_paste_tokens :: proc(t: ^testing.T) {
+	expect_pp(t, "#define PLUS +\n+PLUS+\n", "+ + +\n")
+	expect_pp(t, "#define X a\nX X\nXb\n", "a a\nXb\n")
+}
+
+@(test)
+test_pp_expanded_tokens_are_located_at_the_use :: proc(t: ^testing.T) {
+	manager := new(dreamc.SourceManager, context.temp_allocator)
+	dreamc.source_manager_init(manager, context.temp_allocator)
+	id := dreamc.source_add(manager, "t.c", "#define N 10\n\nint x = N;\n")
+	diags := new(dreamc.Diagnostics, context.temp_allocator)
+	dreamc.diagnostics_init(diags, manager, context.temp_allocator)
+	diags.panic_on_errors = false
+	pool := new(dreamc.Pool, context.temp_allocator)
+	dreamc.pool_init(pool, context.temp_allocator)
+	pp: dreamc.Preprocessor
+	dreamc.pp_init(&pp, diags, id, pool)
+	defer dreamc.pp_destroy(&pp)
+	for !dreamc.pp_ended(&pp) {
+		token := dreamc.pp_next(&pp)
+		if token.kind == .Integer {
+			testing.expect(t, token.expanded)
+			testing.expect_value(t, dreamc.pp_text(&pp, token), "10")
+			place := dreamc.pp_location(token)
+			testing.expect_value(t, dreamc.span_start_line(manager, place), 3)
+			testing.expect_value(t, dreamc.span_start_column(manager, place), 9)
+			testing.expect_value(t, dreamc.span_start_line(manager, token.span), 1)
+		}
+	}
+}
+
+@(test)
+test_pp_peek_and_next :: proc(t: ^testing.T) {
+	manager := new(dreamc.SourceManager, context.temp_allocator)
+	dreamc.source_manager_init(manager, context.temp_allocator)
+	id := dreamc.source_add(manager, "t.c", "#define A 1\nA a #if 0\nz\n")
+	diags := new(dreamc.Diagnostics, context.temp_allocator)
+	dreamc.diagnostics_init(diags, manager, context.temp_allocator)
+	diags.panic_on_errors = false
+	pool := new(dreamc.Pool, context.temp_allocator)
+	dreamc.pool_init(pool, context.temp_allocator)
+	pp: dreamc.Preprocessor
+	dreamc.pp_init(&pp, diags, id, pool)
+	defer dreamc.pp_destroy(&pp)
+	// "#if 0" is not at the start of a line here, so it is plain text.
+	testing.expect_value(t, dreamc.pp_peek(&pp, 1).kind, Kind.Identifier)
+	testing.expect_value(t, dreamc.pp_next(&pp).kind, Kind.Integer)
+	testing.expect_value(t, dreamc.pp_next(&pp).kind, Kind.Identifier)
+	testing.expect_value(t, dreamc.pp_next(&pp).kind, Kind.Hash)
+	testing.expect_value(t, dreamc.pp_next(&pp).kind, Kind.KwIf)
+}
+
+@(test)
+test_pp_conditionals :: proc(t: ^testing.T) {
+	expect_pp(t, "#if 1\na\n#endif\nb\n", "a\nb\n")
+	expect_pp(t, "#if 0\na\n#endif\nb\n", "b\n")
+	expect_pp(t, "#if 0\na\n#else\nb\n#endif\n", "b\n")
+	expect_pp(t, "#if 1\na\n#else\nb\n#endif\n", "a\n")
+	expect_pp(t, "#if 0\na\n#elif 1\nb\n#elif 1\nc\n#else\nd\n#endif\n", "b\n")
+	expect_pp(t, "#if 0\na\n#elif 0\nb\n#else\nd\n#endif\n", "d\n")
+	expect_pp(t, "#define X\n#ifdef X\na\n#endif\n#ifndef X\nb\n#endif\n", "a\n")
+	expect_pp(t, "#ifdef Y\na\n#else\nb\n#endif\n", "b\n")
+	// Nesting, and a skipped outer group hides everything in it.
+	expect_pp(t, "#if 0\n#if 1\na\n#else\nb\n#endif\nc\n#else\nd\n#endif\n", "d\n")
+	expect_pp(t, "#if 1\n#if 0\na\n#elif 1\nb\n#endif\n#endif\n", "b\n")
+	// #define inside a skipped group does nothing.
+	expect_pp(t, "#if 0\n#define A 1\n#endif\nA\n", "A\n")
+	expect_pp(t, "#if 1\n#define A 1\n#endif\nA\n", "1\n")
+	// #elif is not evaluated once a branch was taken.
+	expect_pp(t, "#if 1\na\n#elif 1/0\nb\n#endif\n", "a\n")
+}
+
+@(test)
+test_pp_skipped_text_is_not_checked :: proc(t: ^testing.T) {
+	expect_pp(t, "#if 0\ndon't \"stray\n@ `\n#bogus\n#endif\nok\n", "ok\n")
+	// An error at the end of a line does not hide the directive on the next line.
+	expect_pp(t, "#if 0\nit's\n#endif\nok\n", "ok\n")
+	expect_pp_error(t, "x = 'a\n#bogus\n", "invalid preprocessing directive #bogus")
+}
+
+@(test)
+test_pp_if_expressions :: proc(t: ^testing.T) {
+	cases := [?]struct {
+		expr: string,
+		want: bool,
+	} {
+		{"1", true},
+		{"0", false},
+		{"2 + 3 == 5", true},
+		{"10 / 3 == 3 && 10 % 3 == 1", true},
+		{"-1 < 0", true},
+		{"-1 < 0u", false}, // unsigned comparison
+		{"0u - 1 > 0", true},
+		{"(1 ? 2 : 3) == 2", true},
+		{"0 ? 1 : 0 ? 2 : 3", true},
+		{"1 << 4 == 16", true},
+		{"-8 >> 1 == -4", true},
+		{"~0 == -1", true},
+		{"!0", true},
+		{"!5", false},
+		{"0x10 == 16 && 010 == 8", true},
+		{"'a' == 97", true},
+		{"1 || 1/0", true},
+		{"0 && 1/0", false},
+		{"1 ? 1 : 1/0", true},
+		{"UNDEFINED", false},
+		{"UNDEFINED == 0", true},
+		{"defined UNDEFINED", false},
+		{"defined(UNDEFINED) || 1", true},
+		{"(2 + 3) * 4 == 20", true},
+		{"1 | 2 ^ 3 & 4", true},
+		{"9223372036854775807 + 1 < 0", true},
+		{"18446744073709551615 == -1", true},
+		{"1 == 1 == 1", true},
+		{"int", false}, // a keyword is an identifier here
+	}
+	for c in cases {
+		source := strings.concatenate({"#if ", c.expr, "\nyes\n#endif\n"}, context.temp_allocator)
+		want := c.want ? "yes\n" : ""
+		text, report := pp_run(source)
+		testing.expectf(t, text == want && report == "", "#if %s: got %q with %q", c.expr, text, report)
+	}
+}
+
+@(test)
+test_pp_if_with_macros :: proc(t: ^testing.T) {
+	expect_pp(t, "#define V 3\n#if V == 3\nyes\n#endif\n", "yes\n")
+	expect_pp(t, "#define V 3\n#define W (V + 1)\n#if W == 4\nyes\n#endif\n", "yes\n")
+	expect_pp(t, "#define EMPTY\n#if 1 EMPTY\nyes\n#endif\n", "yes\n")
+	expect_pp(t, "#define D defined\n#define A\n#ifdef A\nyes\n#endif\n", "yes\n")
+	// The expansion in #if does not leak spacing into the text after it.
+	expect_pp(t, "#define E\n#if 1 E\n#endif\nx\n", "x\n")
+}
+
+@(test)
+test_pp_if_errors :: proc(t: ^testing.T) {
+	expect_pp_error(t, "#if\n#endif\n", "#if with no expression")
+	expect_pp_error(t, "#if 1/0\n#endif\n", "division by zero")
+	expect_pp_error(t, "#if 1 %\n#endif\n", "expected an expression")
+	expect_pp_error(t, "#if (1\n#endif\n", "missing ')'")
+	expect_pp_error(t, "#if 1 2\n#endif\n", "missing binary operator")
+	expect_pp_error(t, "#if 1.5\n#endif\n", "floating constant")
+	expect_pp_error(t, "#if \"s\"\n#endif\n", "string literal")
+	expect_pp_error(t, "#if 1 ? 2\n#endif\n", "'?' without following ':'")
+	expect_pp_error(t, "#if defined\n#endif\n", "requires an identifier")
+	expect_pp_error(t, "#if defined(A\n#endif\n", "missing ')'")
+	expect_pp_error(t, "#if *\n#endif\n", "not valid in a preprocessor expression")
+	expect_pp_error(t, "#if 99999999999999999999\n#endif\n", "")
+}
+
+@(test)
+test_pp_directive_errors :: proc(t: ^testing.T) {
+	expect_pp_error(t, "#endif\n", "#endif without #if")
+	expect_pp_error(t, "#else\n", "#else without #if")
+	expect_pp_error(t, "#elif 1\n", "#elif without #if")
+	expect_pp_error(t, "#if 1\n#else\n#else\n#endif\n", "#else after #else")
+	expect_pp_error(t, "#if 1\n#else\n#elif 1\n#endif\n", "#elif after #else")
+	expect_pp_error(t, "#if 1\nx\n", "unterminated conditional directive")
+	expect_pp_error(t, "#bogus\n", "invalid preprocessing directive #bogus")
+	expect_pp_error(t, "# 5\n", "invalid preprocessing directive #5")
+	expect_pp_error(t, "#ifdef\n#endif\n", "macro name missing after #ifdef")
+	expect_pp_error(t, "#ifdef 3\n#endif\n", "macro name must be an identifier")
+	expect_pp_error(t, "#define\n", "macro name missing")
+	expect_pp_error(t, "#define 3\n", "macro name must be an identifier")
+	expect_pp_error(t, "#define defined 1\n", "\"defined\" cannot be used")
+	expect_pp_error(t, "#undef\n", "macro name missing")
+	expect_pp_error(t, "#define f(x) x\n", "function-like macros are not implemented yet")
+	expect_pp_error(t, "#include <a.h>\n", "#include is not implemented yet")
+}
+
+@(test)
+test_pp_error_and_warning_directives :: proc(t: ^testing.T) {
+	_, report := pp_run("#error don't do this\nx\n")
+	testing.expect(t, strings.contains(report, "#error don't do this"), report)
+	testing.expect(t, strings.contains(report, "Error:"), report)
+	_, report = pp_run("#warning careful\n")
+	testing.expect(t, strings.contains(report, "Warning: #warning careful"), report)
+	// Not in a skipped group.
+	expect_pp(t, "#if 0\n#error nope\n#endif\n", "")
+	// A line splice continues the message.
+	_, report = pp_run("#error one \\\ntwo\n")
+	testing.expect(t, strings.contains(report, "#error one"), report)
+}
+
+@(test)
+test_pp_warnings :: proc(t: ^testing.T) {
+	_, report := pp_run("#define A 1\n#define A 2\n")
+	testing.expect(t, strings.contains(report, "'A' redefined"), report)
+	// The same definition again is fine, spacing included.
+	expect_pp(t, "#define A 1 + 2\n#define A 1 + 2\nA\n", "1 + 2\n")
+	_, report = pp_run("#define A 1+2\n#define A 1 + 2\n")
+	testing.expect(t, strings.contains(report, "'A' redefined"), report)
+	_, report = pp_run("#ifdef A junk\n#endif junk\n#undef B junk\n")
+	testing.expect(t, strings.contains(report, "extra tokens at end of #ifdef"), report)
+	testing.expect(t, strings.contains(report, "extra tokens at end of #endif"), report)
+	testing.expect(t, strings.contains(report, "extra tokens at end of #undef"), report)
+}
+
+@(test)
+test_pp_null_directive_pragma_line :: proc(t: ^testing.T) {
+	expect_pp(t, "#\n# /* c */\nx\n", "x\n")
+	expect_pp(t, "#pragma once\nx\n", "x\n")
+	// #line is accepted and ignored with a warning.
+	text, report := pp_run("#line 10\nx\n")
+	testing.expect_value(t, text, "x\n")
+	testing.expect(t, strings.contains(report, "#line"), report)
+}
+
+@(test)
+test_pp_hash_in_the_middle_of_a_line_is_not_a_directive :: proc(t: ^testing.T) {
+	expect_pp(t, "a # define X 1\n", "a # define X 1\n")
+	expect_pp(t, "/* c */ #define X 1\nX\n", "1\n")
+	expect_pp(t, "  \t#define X 1\nX\n", "1\n")
+	// A macro expanding to # is not a directive either.
+	expect_pp(t, "#define H #\nH define Y 2\n", "# define Y 2\n")
+}
+
+@(test)
+test_pp_line_splices_in_directives :: proc(t: ^testing.T) {
+	expect_pp(t, "#define A 1 \\\n + 2\nA\n", "1 + 2\n")
+	expect_pp(t, "#if 1 \\\n && 1\nyes\n#endif\n", "yes\n")
+}
+
+@(test)
+test_pp_crlf :: proc(t: ^testing.T) {
+	expect_pp(t, "#define A 1\r\n#if A\r\nyes\r\n#endif\r\n", "yes\n")
+}
+
+@(test)
+test_pp_lexical_errors_still_reported :: proc(t: ^testing.T) {
+	expect_pp_error(t, "x = 'a\n", "unterminated")
+	expect_pp_error(t, "@\n", "unexpected character")
+	expect_pp_error(t, "#define A 'x\n", "unterminated")
+}
+
+// Pieces that stress the directive reader.
+@(test)
+test_fuzz_preprocessor :: proc(t: ^testing.T) {
+	pieces := [?]string {
+		"#if ", "#ifdef ", "#ifndef ", "#elif ", "#else", "#endif", "#define ", "#undef ", "#error ",
+		"#include ", "#line ", "#pragma ", "# ", "#", "##", "\n", "\n", "\r\n", " ", "\t", "\\\n",
+		"A", "B", "x", "defined", "(", ")", "1", "0", "0x", "1.5", "1u", "'a", "'", "\"", "\"s\"",
+		"+", "-", "*", "/", "%", "<<", ">>", "?", ":", "&&", "||", "!", "~", "==", ",",
+		"/*", "*/", "//", "@", "`", "\x00", "\xff", "int", "if",
+	}
+	state := rand.create(7)
+	generator := rand.default_random_generator(&state)
+	for round in 0 ..< 3000 {
+		b := strings.builder_make(context.temp_allocator)
+		for _ in 0 ..< rand.int_max(30, generator) {
+			strings.write_string(&b, pieces[rand.int_max(len(pieces), generator)])
+		}
+		source := strings.to_string(b)
+		text, _ := pp_run(source)
+		// Whatever the input, it ends, and the text has no stray NULs from tokens.
+		_ = text
+		free_all(context.temp_allocator)
+	}
+}

@@ -2,7 +2,17 @@
 
 * Lexer
 ** TODO Preprocessor support
-#include, #define and #if are missing and are needed before a real C parser.
-- A "first token on its line" flag on tokens.
-- A "preceded by whitespace" flag, to tell function-like macros apart.
-- Header names like <stdio.h>.
+source/preprocessor.odin sits between the lexer and the parser (same ring buffer shape: pp_peek, pp_next). `dreamc -E` prints the preprocessed text, `dreamc --tokens -E` the tokens after preprocessing.
+*** DONE Token flags
+Token has at_line_start and space_before. A lexical error at the end of a line no longer reads into the next line (LineEnd token, only in line mode), so a directive after it is still seen.
+*** DONE Directives, #define/#undef (object-like), conditionals
+- #if #ifdef #ifndef #elif #else #endif with a constant expression evaluator (pp_expr.odin): intmax/uintmax rules, defined, short circuit.
+- Macro expansion with rescanning and no expansion inside the macro's own expansion. Expanded tokens keep the spelling of the body and carry `use`, the span of the macro name, for locations.
+- #error, #warning. #pragma is ignored for now. #line is accepted and ignored with a warning.
+- Text in a skipped group is lexed quietly.
+*** TODO Review point: #include and function-like macros come next
+*** TODO #include with search paths, include guards, #pragma once, header names like <stdio.h>
+*** TODO Function-like macros: arguments, # and ##, __VA_ARGS__, __VA_OPT__ (wanted)
+*** TODO Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
+*** TODO #line, #pragma (keep them in the -E output), _Pragma
+*** TODO Notes in diagnostics for tokens from macros ("in expansion of macro X")

@@ -45,3 +45,32 @@ test_cli_help :: proc(t: ^testing.T) {
 	testing.expect_value(t, error, "")
 	testing.expect_value(t, options.mode, dreamc.Mode.Help)
 }
+
+@(test)
+test_cli_preprocess :: proc(t: ^testing.T) {
+	options, error := dreamc.cli_parse({"-E", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.mode, dreamc.Mode.Preprocess)
+	testing.expect_value(t, options.preprocess, true)
+	testing.expect_value(t, options.files[0], "a.c")
+
+	// --tokens -E dumps the tokens after preprocessing, in either order.
+	options, error = dreamc.cli_parse({"--tokens", "-E", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.mode, dreamc.Mode.Tokens)
+	testing.expect_value(t, options.preprocess, true)
+	options, error = dreamc.cli_parse({"-E", "a.c", "--tokens"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.mode, dreamc.Mode.Tokens)
+	testing.expect_value(t, options.preprocess, true)
+
+	options, error = dreamc.cli_parse({"--tokens", "a.c"})
+	testing.expect_value(t, options.preprocess, false)
+
+	_, error = dreamc.cli_parse({"-E"})
+	testing.expect_value(t, error, "-E takes exactly one file")
+	_, error = dreamc.cli_parse({"-E", "a.c", "b.c"})
+	testing.expect_value(t, error, "-E takes exactly one file")
+	_, error = dreamc.cli_parse({"-E", "-E", "a.c"})
+	testing.expect_value(t, error, "-E can only be given once")
+}

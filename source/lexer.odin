@@ -11,7 +11,8 @@ import "core:unicode/utf8"
 // refill happens only once the buffer is empty again (lexer_peek tops it up
 // when the lookahead it was asked for is not buffered yet).
 //
-// Tokens carry only a kind and a span. Whitespace and comments are skipped.
+// Tokens carry a kind and a span, plus an interned name (identifiers, strings)
+// or a value (character constants). Whitespace and comments are skipped.
 // Anything that is not a valid token (stray byte, unterminated string, char
 // constant or block comment) is reported through the Diagnostics right away and
 // skipped, so one run finds every lexical error in the file. When the end of

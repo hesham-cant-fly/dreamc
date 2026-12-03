@@ -97,8 +97,10 @@ command_preprocess :: proc(path: string, include_dirs: []string) -> int {
 	pp_init(&pp, &front.diags, front.id, &front.pool)
 	pp.include_dirs = include_dirs
 	defer pp_destroy(&pp)
+
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
+
 	dump_preprocessed(&out, &pp)
 	fmt.print(strings.to_string(out))
 	return diag_has_errors(&front.diags) ? 1 : 0

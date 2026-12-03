@@ -222,13 +222,13 @@ test_unterminated_things_are_errors :: proc(t: ^testing.T) {
 		source:  string,
 		message: string,
 	}{
-		{"\"abc", "error: unterminated string literal"},
-		{"\"abc\nx", "error: unterminated string literal"},
-		{"'a", "error: unterminated character constant"},
-		{"a /* never closed", "error: unterminated block comment"},
-		{"\"abc\\", "error: unterminated string literal"},
-		{"u8\"abc", "error: unterminated string literal"},
-		{"''", "error: empty character constant"},
+		{"\"abc", "Error: unterminated string literal"},
+		{"\"abc\nx", "Error: unterminated string literal"},
+		{"'a", "Error: unterminated character constant"},
+		{"a /* never closed", "Error: unterminated block comment"},
+		{"\"abc\\", "Error: unterminated string literal"},
+		{"u8\"abc", "Error: unterminated string literal"},
+		{"''", "Error: empty character constant"},
 	}
 	for c in cases {
 		report, errors, tokens := report_of(c.source)
@@ -244,8 +244,8 @@ test_errors_do_not_produce_tokens_and_lexing_continues :: proc(t: ^testing.T) {
 	defer delete(tokens)
 	testing.expect_value(t, errors, 2)
 	testing.expect_value(t, len(tokens), 2) // x and y
-	testing.expect(t, strings.contains(report, "--> test.c:1:1"))
-	testing.expect(t, strings.contains(report, "--> test.c:2:3"))
+	testing.expect(t, strings.contains(report, "test.c:1:1"))
+	testing.expect(t, strings.contains(report, "test.c:2:3"))
 }
 
 @(test)
@@ -263,22 +263,21 @@ test_stray_bytes_are_reported_and_lexing_continues :: proc(t: ^testing.T) {
 	defer delete(tokens)
 	testing.expect_value(t, errors, 3)
 	testing.expect_value(t, len(tokens), 4)
-	testing.expect(t, strings.contains(report, "error: unexpected character '@'"))
-	testing.expect(t, strings.contains(report, "error: unexpected character '`'"))
-	testing.expect(t, strings.contains(report, "error: unexpected character '\\\\'"))
+	testing.expect(t, strings.contains(report, "Error: unexpected character '@'"))
+	testing.expect(t, strings.contains(report, "Error: unexpected character '`'"))
+	testing.expect(t, strings.contains(report, "Error: unexpected character '\\\\'"))
 }
 
 @(test)
 test_report_looks_right :: proc(t: ^testing.T) {
 	report, _, tokens := report_of("int x;\n\tx = 3 @ 4;\n")
 	defer delete(tokens)
-	want := "error: unexpected character '@'\n" +
-	        " --> test.c:2:8\n" +
+	want := "test.c:2:8: Error: unexpected character '@'\n" +
 	        "  |\n" +
 	        "2 | \tx = 3 @ 4;\n" +
 	        "  | \t      ^\n\n"
 	testing.expect(t, strings.has_prefix(report, want))
-	testing.expect(t, strings.has_suffix(report, "error: aborting due to 1 error\n"))
+	testing.expect(t, strings.has_suffix(report, "Error: aborting due to 1 error\n"))
 }
 
 @(test)

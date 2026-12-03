@@ -14,8 +14,7 @@ test_diag_format_single_line :: proc(t: ^testing.T) {
 	diagnostic := dreamc.Diagnostic{severity = .Error, span = {source = id, start = 12, end = 16}, message = "unterminated string literal"}
 	text := dreamc.diag_format(&manager, diagnostic)
 	defer delete(text)
-	want := "error: unterminated string literal\n" +
-	        " --> main.c:2:6\n" +
+	want := "main.c:2:6: Error: unterminated string literal\n" +
 	        "  |\n" +
 	        "2 | \tx = \"abc\n" +
 	        "  | \t    ^^^^\n\n"
@@ -32,8 +31,7 @@ test_diag_format_multi_line_and_no_source :: proc(t: ^testing.T) {
 	diagnostic := dreamc.Diagnostic{severity = .Warning, span = {source = id, start = 2, end = 14}, message = "odd"}
 	text := dreamc.diag_format(&manager, diagnostic)
 	defer delete(text)
-	want := "warning: odd\n" +
-	        " --> a.c:1:3\n" +
+	want := "a.c:1:3: Warning: odd\n" +
 	        "  |\n" +
 	        "1 | a /* open\n" +
 	        "  |   ^^^^^^^\n" +
@@ -43,7 +41,7 @@ test_diag_format_multi_line_and_no_source :: proc(t: ^testing.T) {
 	bare := dreamc.Diagnostic{severity = .Error, span = {source = dreamc.NO_SOURCE}, message = "no file"}
 	bare_text := dreamc.diag_format(&manager, bare)
 	defer delete(bare_text)
-	testing.expect_value(t, bare_text, "error: no file\n\n")
+	testing.expect_value(t, bare_text, "Error: no file\n\n")
 }
 
 @(test)
@@ -71,7 +69,22 @@ test_diagnostics_collect_count_and_print :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(diags.items), 2)
 	testing.expect_value(t, diags.items[0].message, "bad thing 7")
 	text := strings.to_string(out)
-	testing.expect(t, strings.contains(text, "error: bad thing 7\n --> a.c:1:1"))
-	testing.expect(t, strings.contains(text, "warning: meh"))
-	testing.expect(t, strings.has_suffix(text, "error: aborting due to 1 error\n"))
+	testing.expect(t, strings.contains(text, "a.c:1:1: Error: bad thing 7\n"))
+	testing.expect(t, strings.contains(text, "Warning: meh"))
+	testing.expect(t, strings.has_suffix(text, "Error: aborting due to 1 error\n"))
+}
+
+@(test)
+test_diag_format_color :: proc(t: ^testing.T) {
+	manager: dreamc.SourceManager
+	dreamc.source_manager_init(&manager)
+	defer dreamc.source_manager_destroy(&manager)
+	id := dreamc.source_add(&manager, "a.c", "x @ y")
+
+	diagnostic := dreamc.Diagnostic{severity = .Error, span = {source = id, start = 2, end = 3}, message = "bad"}
+	text := dreamc.diag_format(&manager, diagnostic, color = true)
+	defer delete(text)
+	testing.expect(t, strings.contains(text, "1 | x \x1b[1;31m@\x1b[0m y\n"))
+	testing.expect(t, strings.contains(text, "  |   \x1b[1;31m^\x1b[0m\n"))
+	testing.expect(t, strings.contains(text, "\x1b[1;31mError\x1b[0m: bad"))
 }

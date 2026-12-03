@@ -1,0 +1,5 @@
+#+title: DreamC Compiler
+
+*IMPORTANT NOTE*: Heavy AI Usage! If you think this is slop. then simply ignore it! all of the C11 compiler parts are done via AI. The DreamC extensions are going to be implemented by me.
+
+A C11 Compiler, with my dream extensions!

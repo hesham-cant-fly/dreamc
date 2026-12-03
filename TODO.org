@@ -1,31 +1,11 @@
 #+TITLE: dreamc TODO
 
 * Lexer
-** DONE Validate numbers
-scan_number accepted anything number-shaped, so 08, 0x, 1.2.3, 12abc and 1e+ all lexed as valid tokens.
-number_parse (source/number.odin) now reports bad digits, bad suffixes, missing exponent digits, hex floats without an exponent and integers over 64 bits. It also gives the base, suffix and value of an integer, for the parser to use. Floats keep their text. 0b101 is not C11, so it is an invalid suffix.
-** DONE Validate escape sequences
-Unknown escapes, \x with no digits, and incomplete or invalid \u and \U names are reported, and every bad escape in a literal is reported. A multi-character constant like 'ab' is a warning and keeps its token.
-- DONE The decoded value of a string or char, see Intern identifiers and strings.
-** DONE Digraphs
-<: :> <% %> %: %:%: were already in the punctuator table, with a test. The TODO was wrong.
-** DONE Merge runs of stray characters into one error
-** DONE Diagnostics: show the last line of multi-line spans
-The "the span continues to line N" note is off by one when the span ends at the end of the file.
-** DONE Identifiers
-scan_identifier checks every non-ASCII part: invalid UTF-8 bytes, characters outside C11 Annex D (combining marks may not start an identifier), and \uXXXX / \UXXXXXXXX universal character names. A bad identifier is reported and skipped, like other lexer errors.
 ** TODO Preprocessor support
 #include, #define and #if are missing and are needed before a real C parser.
 - A "first token on its line" flag on tokens.
 - A "preceded by whitespace" flag, to tell function-like macros apart.
 - Header names like <stdio.h>.
-** DONE Intern identifiers and strings
-lexer_init takes a ^Pool. Token has two new fields: name (a StringId, NULL_STRING for other kinds) and value (u64, for Char).
-- Identifier: the name, with universal character names written as UTF-8, so the escaped and the written form are one StringId.
-- String: the bytes of the literal after escapes, without the terminating zero. u8 and plain strings are bytes; \u names are UTF-8; \x and octal escapes are raw bytes. u strings are UTF-16 and U and L strings UTF-32, little endian (wchar_t is assumed to be 32 bits).
-- Char: the value as gcc computes it. A single plain char is a signed char, more are shifted into an int, a prefixed one is the last character in its unit.
-- TODO Take the size of wchar_t and the signedness of char from a target description instead of assuming them.
-- TODO Join adjacent string literals (translation phase 6) in the parser.
 ** TODO Tests
 - Golden tests for --tokens output on real C files in test/integration (the folder is empty).
 - A fuzz test that feeds random bytes and checks the lexer never crashes or loops.

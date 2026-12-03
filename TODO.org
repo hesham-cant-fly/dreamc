@@ -1,0 +1,33 @@
+#+TITLE: dreamc TODO
+
+* Lexer
+** TODO Validate numbers
+scan_number accepts anything number-shaped, so 08, 0x, 1.2.3, 12abc and 1e+ all lex as valid tokens.
+- Report errors for bad digits, bad suffixes and missing exponent digits.
+- Convert the value (IntLiteral already has value, base and suffix).
+** TODO Validate escape sequences
+Strings and chars are not checked: \q, \x with no digits and octal over 3 digits all pass.
+- Flag multi-character constants like 'ab'.
+- Produce the decoded value of a string or char.
+** TODO Digraphs
+<: :> <% %> %: %:%: are in C11 and are not in the punctuator table.
+** TODO Merge runs of stray characters into one error
+** TODO Diagnostics: show the last line of multi-line spans
+The "the span continues to line N" note is off by one when the span ends at the end of the file.
+** TODO Identifiers
+- Validate UTF-8 (a bad byte is currently taken as an identifier character).
+- Handle \uXXXX universal character names.
+** TODO Preprocessor support
+#include, #define and #if are missing and are needed before a real C parser.
+- A "first token on its line" flag on tokens.
+- A "preceded by whitespace" flag, to tell function-like macros apart.
+- Header names like <stdio.h>.
+** TODO Performance
+- token_keyword is a linear scan over about 44 keywords for every identifier.
+- The punctuator match is a linear has_prefix scan.
+- Use a switch on the first byte, and a perfect hash or map for keywords.
+** TODO Intern identifiers
+Tokens only hold spans. Give identifier tokens a StringId from the pool so the parser does not re-read the text.
+** TODO Tests
+- Golden tests for --tokens output on real C files in test/integration (the folder is empty).
+- A fuzz test that feeds random bytes and checks the lexer never crashes or loops.

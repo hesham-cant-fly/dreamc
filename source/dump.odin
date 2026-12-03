@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import "core:os"
 import "core:strings"
 
 // dump_tokens writes one line per token until Eof: line:column, kind and the
@@ -36,13 +37,40 @@ dump_pp_tokens :: proc(b: ^strings.Builder, pp: ^Preprocessor) {
 // token that began a line in the file begins a line here, and a token that had
 // whitespace before it has a space. A space is also put where tokens that come
 // out of a macro would otherwise run together into another token.
+//
+// When the text switches to another file than the one before (an #include was
+// entered, or left again) a comment line says where the next token is:
+//
+//   /*# <absolute-file-path>:<line> #*/
+//
+// The text starts in the main file, so a file without #include has no comment.
+// A token that comes out of a macro counts for the file of the macro use.
 dump_preprocessed :: proc(b: ^strings.Builder, pp: ^Preprocessor) {
+	manager := pp.diags.manager
 	previous: string
 	previous_was_expanded := false
 	first := true
+	current := pp.main
 	for !pp_ended(pp) {
 		token := pp_next(pp)
 		text := pp_text(pp, token)
+		place := pp_location(token)
+		if place.source != current {
+			current = place.source
+			if !first {
+				strings.write_byte(b, '\n')
+			}
+			path := source_path(manager, current)
+			if absolute, error := os.get_absolute_path(path, context.temp_allocator); error == nil {
+				path = absolute
+			}
+			fmt.sbprintf(b, "/*# %s:%d #*/\n", path, span_start_line(manager, place))
+			strings.write_string(b, text)
+			previous = text
+			previous_was_expanded = token.expanded
+			first = false
+			continue
+		}
 		if token.at_line_start && !first {
 			strings.write_byte(b, '\n')
 		} else if !first && (token.space_before || ((token.expanded || previous_was_expanded) && would_paste(previous, text))) {

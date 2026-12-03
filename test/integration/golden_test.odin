@@ -92,6 +92,14 @@ pp_to_text :: proc(path: string, source: string) -> string {
 			}
 		}
 	}
+	// The comments of -E carry absolute paths. The golden files have them
+	// relative to the root of the repository.
+	if root, error := os.get_current_directory(context.allocator); error == nil {
+		defer delete(root)
+		replaced, _ := strings.replace_all(strings.to_string(out), fmt.tprintf("%s/", root), "")
+		strings.builder_destroy(&out)
+		return replaced
+	}
 	return strings.to_string(out)
 }
 

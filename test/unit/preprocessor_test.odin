@@ -359,7 +359,7 @@ Test_File :: struct {
 // (one of them) with the -I directories `dirs` (relative to that directory too)
 // and returns the -E text and the diagnostics, with the directory name taken
 // out of the diagnostics.
-pp_run_files :: proc(name: string, files: []Test_File, main: string, dirs: []string = {}) -> (text: string, report: string) {
+pp_run_files_raw :: proc(name: string, files: []Test_File, main: string, dirs: []string = {}) -> (text: string, report: string) {
 	root := fmt.tprintf("/tmp/dreamc_pp_test_%s_%d", name, os.get_pid())
 	_ = os.remove_all(root)
 	defer os.remove_all(root)
@@ -396,7 +396,24 @@ pp_run_files :: proc(name: string, files: []Test_File, main: string, dirs: []str
 	strings.builder_init(result, context.temp_allocator)
 	dreamc.dump_preprocessed(result, &pp)
 	report, _ = strings.replace_all(strings.to_string(out^), fmt.tprintf("%s/", root), "", context.temp_allocator)
-	return strings.to_string(result^), report
+	// The comments of -E have absolute paths, shown here as ROOT/...
+	text, _ = strings.replace_all(strings.to_string(result^), root, "ROOT", context.temp_allocator)
+	return text, report
+}
+
+// pp_run_files is pp_run_files_raw without the /*# file:line #*/ comment lines,
+// for the tests that look at the text only.
+pp_run_files :: proc(name: string, files: []Test_File, main: string, dirs: []string = {}) -> (text: string, report: string) {
+	raw: string
+	raw, report = pp_run_files_raw(name, files, main, dirs)
+	lines := strings.split_lines(raw, context.temp_allocator)
+	kept := make([dynamic]string, context.temp_allocator)
+	for line in lines {
+		if !strings.has_prefix(line, "/*# ") {
+			append(&kept, line)
+		}
+	}
+	return strings.join(kept[:], "\n", context.temp_allocator), report
 }
 
 @(test)
@@ -520,4 +537,39 @@ test_include_text_after_the_name :: proc(t: ^testing.T) {
 	text, report := pp_run_files("trailing", {{"main.c", "#include \"h.h\" // c\nafter\n"}, {"h.h", "h"}}, "main.c")
 	testing.expect_value(t, report, "")
 	testing.expect_value(t, text, "h\nafter\n")
+}
+
+@(test)
+test_include_file_comments_in_the_output :: proc(t: ^testing.T) {
+	// A comment names the file and the line of the next token whenever the text
+	// switches file, going in and coming back. Nothing for the main file alone.
+	text, report := pp_run_files_raw(
+		"comments_out",
+		{
+			{"main.c", "a\n\n#include \"sub/x.h\"\nb\n#include \"sub/x.h\"\n#include \"only_directives.h\"\nc\n"},
+			{"sub/x.h", "\n\nx\n#include \"../y.h\"\nx2\n"},
+			{"y.h", "#define Y\ny\n"},
+			{"only_directives.h", "#define NOTHING\n"},
+		},
+		"main.c",
+	)
+	testing.expect_value(t, report, "")
+	want := "a\n" +
+		"/*# ROOT/sub/x.h:3 #*/\nx\n" +
+		"/*# ROOT/y.h:2 #*/\ny\n" +
+		"/*# ROOT/sub/x.h:5 #*/\nx2\n" +
+		"/*# ROOT/main.c:4 #*/\nb\n" +
+		"/*# ROOT/sub/x.h:3 #*/\nx\n" +
+		"/*# ROOT/y.h:2 #*/\ny\n" +
+		"/*# ROOT/sub/x.h:5 #*/\nx2\n" +
+		"/*# ROOT/main.c:7 #*/\nc\n"
+	testing.expect_value(t, text, want)
+
+	// The output starts in a header: the comment comes first.
+	text, report = pp_run_files_raw("comments_first", {{"main.c", "#include \"h.h\"\n"}, {"h.h", "h\n"}}, "main.c")
+	testing.expect_value(t, text, "/*# ROOT/h.h:1 #*/\nh\n")
+
+	// A macro defined in a header and used in the main file stays in the main file.
+	text, report = pp_run_files_raw("comments_macro", {{"main.c", "#include \"m.h\"\nv = M;\n"}, {"m.h", "#define M 5\n"}}, "main.c")
+	testing.expect_value(t, text, "v = 5;\n")
 }

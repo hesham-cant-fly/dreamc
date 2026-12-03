@@ -646,3 +646,30 @@ test_pp_layout_macro_output_stays_at_the_use :: proc(t: ^testing.T) {
 	expect_pp_exact(t, "#define TWO a b\n\n  TWO\nz\n", "\n\n  a b\nz\n")
 	expect_pp_exact(t, "#define NOTHING\nx\n  NOTHING\ny\n", "\nx\n\ny\n")
 }
+
+@(test)
+test_diag_include_chain_is_printed_outermost_first :: proc(t: ^testing.T) {
+	_, report := pp_run_files(
+		"chain",
+		{{"main.c", "a\n#include \"a.h\"\n"}, {"a.h", "\n\n#include \"b.h\"\n"}, {"b.h", "x\n#error boom\n"}},
+		"main.c",
+	)
+	// The directory name is already taken out of `report`.
+	want := "In file included from main.c:2:\nIn file included from a.h:3:\nb.h:2:1: Error: #error boom\n"
+	testing.expect(t, strings.has_prefix(report, want), report)
+}
+
+@(test)
+test_diag_include_chain_follows_each_include :: proc(t: ^testing.T) {
+	// The same header, reached from two places, shows the way it was reached
+	// each time. The main file's own errors have no chain.
+	_, report := pp_run_files(
+		"chain_twice",
+		{{"main.c", "#include \"h.h\"\n#include \"m.h\"\n#error top\n"}, {"m.h", "#include \"h.h\"\n"}, {"h.h", "#error in_h\n"}},
+		"main.c",
+	)
+	testing.expect(t, strings.contains(report, "In file included from main.c:1:\nh.h:1:"), report)
+	testing.expect(t, strings.contains(report, "In file included from main.c:2:\nIn file included from m.h:1:\nh.h:1:"), report)
+	testing.expect(t, strings.contains(report, "\nmain.c:3:"), report)
+	testing.expect(t, !strings.contains(report, "In file included from main.c:3"), report)
+}

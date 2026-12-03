@@ -31,6 +31,9 @@ Diagnostic :: struct {
 	severity: Severity,
 	span:     Span,
 	message:  string, // owned by the Diagnostics that holds it
+	// The #include directives that led to span's file, outermost first. Empty
+	// for the main file. Owned by the Diagnostics that holds it.
+	includes: []Span,
 }
 
 Diagnostics :: struct {
@@ -49,6 +52,9 @@ Diagnostics :: struct {
 	// While above zero, reports are dropped. The lexer uses it to scan text that
 	// the preprocessor skips (an #if 0 group) without complaints.
 	suppress:        int,
+	// The #include directives being read right now, outermost first. The
+	// preprocessor pushes and pops them; every report copies the list.
+	includes:        [dynamic]Span,
 }
 
 diagnostics_init :: proc(diags: ^Diagnostics, manager: ^SourceManager, allocator := context.allocator) {
@@ -58,13 +64,16 @@ diagnostics_init :: proc(diags: ^Diagnostics, manager: ^SourceManager, allocator
 	diags.color = terminal.is_terminal(os.stderr) && terminal.color_enabled
 	diags.allocator = allocator
 	diags.items = make([dynamic]Diagnostic, allocator)
+	diags.includes = make([dynamic]Span, allocator)
 }
 
 diagnostics_destroy :: proc(diags: ^Diagnostics) {
 	for item in diags.items {
 		delete(item.message, diags.allocator)
+		delete(item.includes, diags.allocator)
 	}
 	delete(diags.items)
+	delete(diags.includes)
 	diags^ = {}
 }
 
@@ -82,6 +91,10 @@ diag_report :: proc(diags: ^Diagnostics, severity: Severity, span: Span, format:
 	}
 	message := fmt.aprintf(format, ..args, allocator = diags.allocator)
 	diagnostic := Diagnostic{severity = severity, span = span, message = message}
+	if len(diags.includes) > 0 {
+		diagnostic.includes = make([]Span, len(diags.includes), diags.allocator)
+		copy(diagnostic.includes, diags.includes[:])
+	}
 	append(&diags.items, diagnostic)
 	switch severity {
 	case .Error:
@@ -133,6 +146,12 @@ diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := fa
 	bold := color ? ANSI_BOLD : ""
 	paint := color ? hue : ""
 	reset := color ? ANSI_RESET : ""
+
+	for include in diagnostic.includes {
+		if manager != nil && span_valid(manager, include) {
+			fmt.sbprintf(&b, "%sIn file included from %s:%d:%s\n", bold, source_path(manager, include.source), span_start_line(manager, include), reset)
+		}
+	}
 
 	span := diagnostic.span
 	if manager == nil || !span_valid(manager, span) {

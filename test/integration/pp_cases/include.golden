@@ -29,11 +29,13 @@ test/integration/pp_cases/include.c:12:10: Error: 'not_found.h' file not found
 12 | #include <not_found.h>
    |          ^^^^^^^^^^^^^
 
+In file included from test/integration/pp_cases/include.c:13:
 test/integration/pp_cases/inc/broken.h:3:1: Error: #error from the header
   |
 3 | #error from the header
   | ^^^^^^
 
+In file included from test/integration/pp_cases/include.c:13:
 test/integration/pp_cases/inc/broken.h:2:1: Error: unterminated conditional directive
   |
 2 | #if 1

@@ -233,6 +233,9 @@ pp_scan :: proc(pp: ^Preprocessor) -> Token {
 			}
 			free(file.lexer)
 			pop(&pp.files)
+			if len(pp.diags.includes) > 0 {
+				pop(&pp.diags.includes)
+			}
 			pp.lexer = pp.files[len(pp.files) - 1].lexer
 			continue
 		}
@@ -763,5 +766,6 @@ do_include :: proc(pp: ^Preprocessor, include: Include) {
 			return
 		}
 	}
+	append(&pp.diags.includes, include.span)
 	push_file(pp, id)
 }

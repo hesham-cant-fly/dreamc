@@ -256,7 +256,11 @@ types_intern :: proc(types: ^Types, data: TypeData, qualifiers: TypeQualifiers =
 	}
 	id := TypeId(len(types.types))
 	append(&types.types, t)
-	bucket := types.lookup[hash]
+	bucket, found := types.lookup[hash]
+	if !found {
+		// Not a zero dynamic array: that would allocate with context.allocator.
+		bucket = make([dynamic]TypeId, types.types.allocator)
+	}
 	append(&bucket, id)
 	types.lookup[hash] = bucket
 	return id

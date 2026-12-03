@@ -1,0 +1,9 @@
+1:1	Identifier	café
+1:7	Identifier	名前
+1:14	Identifier	x😀
+1:20	Identifier	a\u00e9b
+1:29	Identifier	\u00e9
+1:36	Identifier	\U000000E9x
+2:1	Identifier	$dollar
+2:9	Identifier	_under
+2:16	Identifier	x9

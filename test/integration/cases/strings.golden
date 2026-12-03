@@ -1,0 +1,72 @@
+1:1	String	""
+1:4	String	"abc"
+1:10	String	"tab\there"
+1:22	String	"quote\"s"
+1:33	String	"\x41\102\0"
+1:46	String	"\u00e9\U0001F600"
+2:1	String	L"wide"
+2:9	String	u"utf16"
+2:18	String	U"utf32"
+2:27	String	u8"utf8"
+3:1	Char	'a'
+3:5	Char	'\n'
+3:10	Char	'\\'
+3:15	Char	'\''
+3:20	Char	'\x41'
+3:27	Char	'\101'
+3:34	Char	'ab'
+3:39	Char	L'a'
+3:44	Char	u'a'
+3:49	Char	U'a'
+3:54	Char	u8'a'
+4:1	String	"continued \
+line"
+6:1	String	"adjacent"
+6:12	String	"strings"
+# diagnostics
+test/integration/cases/strings.c:3:34: Warning: multi-character character constant
+  |
+3 | 'a' '\n' '\\' '\'' '\x41' '\101' 'ab' L'a' u'a' U'a' u8'a'
+  |                                  ^^^^
+
+test/integration/cases/strings.c:7:6: Error: unknown escape sequence '\q'
+  |
+7 | "bad \q escape" "\x" "\u12" "\UFFFFFFFF" "\ud800"
+  |      ^^
+
+test/integration/cases/strings.c:7:18: Error: \x used with no following hex digits
+  |
+7 | "bad \q escape" "\x" "\u12" "\UFFFFFFFF" "\ud800"
+  |                  ^^
+
+test/integration/cases/strings.c:7:23: Error: incomplete universal character name '\u12'
+  |
+7 | "bad \q escape" "\x" "\u12" "\UFFFFFFFF" "\ud800"
+  |                       ^^^^
+
+test/integration/cases/strings.c:7:30: Error: invalid universal character name '\UFFFFFFFF'
+  |
+7 | "bad \q escape" "\x" "\u12" "\UFFFFFFFF" "\ud800"
+  |                              ^^^^^^^^^^
+
+test/integration/cases/strings.c:7:43: Error: invalid universal character name '\ud800'
+  |
+7 | "bad \q escape" "\x" "\u12" "\UFFFFFFFF" "\ud800"
+  |                                           ^^^^^^
+
+test/integration/cases/strings.c:8:1: Error: empty character constant
+  |
+8 | '' 'unterminated
+  | ^^
+
+test/integration/cases/strings.c:8:4: Error: unterminated character constant
+  |
+8 | '' 'unterminated
+  |    ^^^^^^^^^^^^^
+
+test/integration/cases/strings.c:9:1: Error: unterminated string literal
+  |
+9 | "unterminated
+  | ^^^^^^^^^^^^^
+
+Error: aborting due to 8 errors

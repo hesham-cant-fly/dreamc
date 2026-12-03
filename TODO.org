@@ -12,9 +12,9 @@ Unknown escapes, \x with no digits, and incomplete or invalid \u and \U names ar
 ** DONE Merge runs of stray characters into one error
 ** DONE Diagnostics: show the last line of multi-line spans
 The "the span continues to line N" note is off by one when the span ends at the end of the file.
-** TODO Identifiers
-- Validate UTF-8 (a bad byte is currently taken as an identifier character).
-- Handle \uXXXX universal character names.
+** DONE Identifiers
+scan_identifier checks every non-ASCII part: invalid UTF-8 bytes, characters outside C11 Annex D (combining marks may not start an identifier), and \uXXXX / \UXXXXXXXX universal character names. A bad identifier is reported and skipped, like other lexer errors.
+- TODO Compare identifiers that spell a character differently (\u00e9 and the UTF-8 é) as the same name. That belongs with interning.
 ** TODO Preprocessor support
 #include, #define and #if are missing and are needed before a real C parser.
 - A "first token on its line" flag on tokens.

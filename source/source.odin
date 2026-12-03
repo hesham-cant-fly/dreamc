@@ -4,7 +4,8 @@ import "core:mem"
 import "core:os"
 import "core:strings"
 
-// Source files, referred to by SourceId. Index 0 is reserved: NO_SOURCE.
+// Source files, referred to by SourceId. NO_SOURCE, the largest SourceId, means
+// "no file"; every other value is a real index, starting at 0.
 //
 // The manager owns a copy of every path and every file's text, so callers can
 // free what they pass in. Texts live until source_manager_destroy, which means
@@ -13,7 +14,7 @@ import "core:strings"
 
 SourceId :: distinct u32
 
-NO_SOURCE :: SourceId(0)
+NO_SOURCE :: SourceId(max(u32))
 
 SourceFile :: struct {
 	path:        string,
@@ -22,7 +23,7 @@ SourceFile :: struct {
 }
 
 SourceManager :: struct {
-	files:     [dynamic]SourceFile, // files[0] is the reserved NO_SOURCE slot
+	files:     [dynamic]SourceFile,
 	allocator: mem.Allocator,
 }
 
@@ -36,7 +37,6 @@ source_manager_init :: proc(manager: ^SourceManager, allocator := context.alloca
 	manager^ = {}
 	manager.allocator = allocator
 	manager.files = make([dynamic]SourceFile, allocator)
-	append(&manager.files, SourceFile{})
 }
 
 source_manager_destroy :: proc(manager: ^SourceManager) {

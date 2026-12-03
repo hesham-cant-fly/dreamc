@@ -5,8 +5,8 @@ package main
 // a type was written, this records what it is.
 //
 // Same layout as the AST: every type lives in one flat array (Types.types) and
-// is referred to by a TypeId, a 32 bit index. Index 0 is reserved: TYPE_NONE
-// means "no type". Variable length parts (function parameters, struct fields,
+// is referred to by a TypeId, a 32 bit index. TYPE_NONE, the largest TypeId,
+// means "no type"; every other value is a real index, starting at 0. Variable length parts (function parameters, struct fields,
 // enumerators) are ranges (List) into flat side arrays.
 //
 // Types are interned: building the same type twice returns the same TypeId, so
@@ -21,7 +21,7 @@ package main
 
 TypeId :: distinct u32
 
-TYPE_NONE :: TypeId(0)
+TYPE_NONE :: TypeId(max(u32))
 
 IntKind :: enum {
 	Char, // plain char, signedness is implementation defined
@@ -179,25 +179,25 @@ Types :: struct {
 
 // The builtin types are created by types_init at fixed indices, so they can be
 // used without a lookup.
-TYPE_VOID :: TypeId(1)
-TYPE_BOOL :: TypeId(2)
-TYPE_CHAR :: TypeId(3) // plain char
-TYPE_SCHAR :: TypeId(4)
-TYPE_UCHAR :: TypeId(5)
-TYPE_SHORT :: TypeId(6)
-TYPE_USHORT :: TypeId(7)
-TYPE_INT :: TypeId(8)
-TYPE_UINT :: TypeId(9)
-TYPE_LONG :: TypeId(10)
-TYPE_ULONG :: TypeId(11)
-TYPE_LLONG :: TypeId(12)
-TYPE_ULLONG :: TypeId(13)
-TYPE_FLOAT :: TypeId(14)
-TYPE_DOUBLE :: TypeId(15)
-TYPE_LDOUBLE :: TypeId(16)
-TYPE_COMPLEX_FLOAT :: TypeId(17)
-TYPE_COMPLEX_DOUBLE :: TypeId(18)
-TYPE_COMPLEX_LDOUBLE :: TypeId(19)
+TYPE_VOID :: TypeId(0)
+TYPE_BOOL :: TypeId(1)
+TYPE_CHAR :: TypeId(2) // plain char
+TYPE_SCHAR :: TypeId(3)
+TYPE_UCHAR :: TypeId(4)
+TYPE_SHORT :: TypeId(5)
+TYPE_USHORT :: TypeId(6)
+TYPE_INT :: TypeId(7)
+TYPE_UINT :: TypeId(8)
+TYPE_LONG :: TypeId(9)
+TYPE_ULONG :: TypeId(10)
+TYPE_LLONG :: TypeId(11)
+TYPE_ULLONG :: TypeId(12)
+TYPE_FLOAT :: TypeId(13)
+TYPE_DOUBLE :: TypeId(14)
+TYPE_LDOUBLE :: TypeId(15)
+TYPE_COMPLEX_FLOAT :: TypeId(16)
+TYPE_COMPLEX_DOUBLE :: TypeId(17)
+TYPE_COMPLEX_LDOUBLE :: TypeId(18)
 
 types_init :: proc(types: ^Types, allocator := context.allocator) {
 	types.types = make([dynamic]Type, allocator)
@@ -207,8 +207,6 @@ types_init :: proc(types: ^Types, allocator := context.allocator) {
 	types.fields = make([dynamic]RecordField, allocator)
 	types.enumerators = make([dynamic]EnumConstant, allocator)
 	types.lookup = make(map[u64][dynamic]TypeId, allocator)
-	// Index 0 is TYPE_NONE.
-	append(&types.types, Type{})
 	// The order here must match the TYPE_* constants above.
 	types_intern(types, VoidType{})
 	types_intern(types, BoolType{})

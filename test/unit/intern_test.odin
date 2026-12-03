@@ -33,13 +33,19 @@ string_different_text_different_id :: proc(t: ^testing.T) {
 }
 
 @(test)
-string_empty_is_null :: proc(t: ^testing.T) {
+string_null_is_the_largest_id_and_reads_as_empty :: proc(t: ^testing.T) {
 	pool: dreamc.Pool
 	dreamc.pool_init(&pool)
 	defer dreamc.pool_destroy(&pool)
 
-	testing.expect_value(t, dreamc.pool_intern_string(&pool, ""), dreamc.NULL_STRING)
+	testing.expect_value(t, dreamc.NULL_STRING, dreamc.StringId(max(u32)))
+	testing.expect_value(t, dreamc.NULL_CONST, dreamc.ConstId(max(u32)))
 	testing.expect_value(t, dreamc.pool_string(&pool, dreamc.NULL_STRING), "")
+	// The empty string is a normal string with its own id, not NULL_STRING.
+	empty := dreamc.pool_intern_string(&pool, "")
+	testing.expect(t, empty != dreamc.NULL_STRING)
+	testing.expect_value(t, dreamc.pool_intern_string(&pool, ""), empty)
+	testing.expect_value(t, dreamc.pool_string(&pool, empty), "")
 }
 
 @(test)

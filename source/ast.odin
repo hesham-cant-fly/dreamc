@@ -5,14 +5,15 @@ package main
 // All nodes live in one flat array (Ast.nodes) and refer to each other by
 // NodeId, a 32 bit unsigned index. Variable length children (statements in a
 // block, call arguments, ...) are stored as a List, a range inside a second flat
-// array (Ast.lists) of NodeIds. Index 0 is reserved: NULL_NODE means "absent".
+// array (Ast.lists) of NodeIds. NULL_NODE, the largest NodeId, means "absent"; every
+// other value is a real index, starting at 0.
 //
 // Fields documented as "one of" hold a NodeId whose node is one of the listed
 // kinds. Check it with a type switch on ast_get(ast, id).data.
 
 NodeId :: distinct u32
 
-NULL_NODE :: NodeId(0)
+NULL_NODE :: NodeId(max(u32))
 
 // Semantic aliases. They are the same type as NodeId and only document intent.
 Expr :: NodeId
@@ -49,10 +50,6 @@ ast_init :: proc(ast: ^Ast, allocator := context.allocator) {
 	ast.nodes = make([dynamic]Node, allocator)
 	ast.spans = make([dynamic]Span, allocator)
 	ast.lists = make([dynamic]NodeId, allocator)
-	// Reserve index 0 for NULL_NODE.
-	append(&ast.nodes, Node{})
-	append(&ast.spans, Span{})
-	append(&ast.lists, NULL_NODE)
 	ast.root = NULL_NODE
 }
 

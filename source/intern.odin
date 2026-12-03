@@ -7,20 +7,21 @@ import "core:strings"
 // asking for the same value again returns the same 32 bit id, so equality of
 // ids is equality of values.
 //
-//   StringId   a string. NULL_STRING (0) is the empty string.
+//   StringId   a string. NULL_STRING (the largest StringId) means "no string",
+//              for example an anonymous struct. The empty string is a normal string.
 //   ConstId    a constant: an integer, a float or a string literal, together
-//              with its type. NULL_CONST (0) means "no constant".
+//              with its type. NULL_CONST (the largest ConstId) means "no constant".
 //   TypeId     a C type, see types.odin. Lives in Pool.types.
 //
 // Ids from one Pool mean nothing in another.
 
 StringId :: distinct u32
 
-NULL_STRING :: StringId(0)
+NULL_STRING :: StringId(max(u32))
 
 ConstId :: distinct u32
 
-NULL_CONST :: ConstId(0)
+NULL_CONST :: ConstId(max(u32))
 
 ConstKind :: enum u32 {
 	Int,
@@ -57,14 +58,11 @@ pool_init :: proc(pool: ^Pool, allocator := context.allocator) {
 	pool.string_ids = make(map[string]StringId, allocator)
 	pool.constants = make([dynamic]Constant, allocator)
 	pool.const_ids = make(map[Constant]ConstId, allocator)
-	// Index 0 is the empty string and NULL_CONST.
-	append(&pool.strings, "")
-	append(&pool.constants, Constant{})
 	types_init(&pool.types, allocator)
 }
 
 pool_destroy :: proc(pool: ^Pool) {
-	for s in pool.strings[1:] {
+	for s in pool.strings {
 		delete(s, pool.allocator)
 	}
 	delete(pool.strings)
@@ -82,9 +80,6 @@ pool_destroy :: proc(pool: ^Pool) {
 // Returns the id of this string, copying it into the pool the first time. The
 // caller keeps ownership of s.
 pool_intern_string :: proc(pool: ^Pool, s: string) -> StringId {
-	if len(s) == 0 {
-		return NULL_STRING
-	}
 	if id, ok := pool.string_ids[s]; ok {
 		return id
 	}
@@ -95,8 +90,12 @@ pool_intern_string :: proc(pool: ^Pool, s: string) -> StringId {
 	return id
 }
 
-// The string for an id. It stays valid until the pool is destroyed.
+// The string for an id. It stays valid until the pool is destroyed. NULL_STRING
+// gives the empty string.
 pool_string :: proc(pool: ^Pool, id: StringId) -> string {
+	if id == NULL_STRING {
+		return ""
+	}
 	assert(int(id) < len(pool.strings))
 	return pool.strings[id]
 }

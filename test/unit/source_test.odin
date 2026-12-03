@@ -5,20 +5,21 @@ import "core:testing"
 import dreamc "dreamc:."
 
 @(test)
-test_ids_start_at_one_and_are_distinct :: proc(t: ^testing.T) {
+test_ids_start_at_zero_and_are_distinct :: proc(t: ^testing.T) {
 	manager: dreamc.SourceManager
 	dreamc.source_manager_init(&manager)
 	defer dreamc.source_manager_destroy(&manager)
 
 	a := dreamc.source_add(&manager, "a.c", "int a;")
 	b := dreamc.source_add(&manager, "b.c", "int b;")
-	testing.expect_value(t, a, dreamc.SourceId(1))
-	testing.expect_value(t, b, dreamc.SourceId(2))
+	testing.expect_value(t, a, dreamc.SourceId(0))
+	testing.expect_value(t, b, dreamc.SourceId(1))
+	testing.expect_value(t, dreamc.NO_SOURCE, dreamc.SourceId(max(u32)))
 	testing.expect(t, a != dreamc.NO_SOURCE)
 	testing.expect(t, dreamc.source_valid(&manager, a))
 	testing.expect(t, dreamc.source_valid(&manager, b))
 	testing.expect(t, !dreamc.source_valid(&manager, dreamc.NO_SOURCE))
-	testing.expect(t, !dreamc.source_valid(&manager, dreamc.SourceId(3)))
+	testing.expect(t, !dreamc.source_valid(&manager, dreamc.SourceId(2)))
 }
 
 @(test)
@@ -166,5 +167,5 @@ test_load_missing_file :: proc(t: ^testing.T) {
 	id, err := dreamc.source_load(&manager, ".build/does_not_exist.c")
 	testing.expect(t, err != nil)
 	testing.expect_value(t, id, dreamc.NO_SOURCE)
-	testing.expect(t, !dreamc.source_valid(&manager, dreamc.SourceId(1))) // nothing was registered
+	testing.expect(t, !dreamc.source_valid(&manager, dreamc.SourceId(0))) // nothing was registered
 }

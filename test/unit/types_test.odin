@@ -76,8 +76,9 @@ interning_a_builtin_returns_its_id :: proc(t: ^testing.T) {
 
 @(test)
 null_type_is_not_a_real_type :: proc(t: ^testing.T) {
-	testing.expect_value(t, dreamc.TYPE_NONE, dreamc.TypeId(0))
-	testing.expect(t, dreamc.TYPE_VOID != dreamc.TYPE_NONE)
+	testing.expect_value(t, dreamc.TYPE_NONE, dreamc.TypeId(max(u32)))
+	testing.expect_value(t, dreamc.TYPE_VOID, dreamc.TypeId(0)) // ids are real indices from 0
+	testing.expect(t, dreamc.TYPE_COMPLEX_LDOUBLE != dreamc.TYPE_NONE)
 }
 
 @(test)

@@ -683,3 +683,17 @@ test_diag_include_chain_follows_each_include :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(report, "\nmain.c:3:"), report)
 	testing.expect(t, !strings.contains(report, "In file included from main.c:3"), report)
 }
+
+@(test)
+test_include_of_a_file_on_the_include_stack_is_an_error :: proc(t: ^testing.T) {
+	_, report := pp_run_files("self", {{"main.c", "a\n#include \"main.c\"\nb\n"}}, "main.c")
+	testing.expect(t, strings.contains(report, "main.c:2:"), report)
+	testing.expect(t, strings.contains(report, "'main.c' includes itself"), report)
+	// Through another file too.
+	_, report = pp_run_files("cycle", {{"main.c", "#include \"a.h\"\n"}, {"a.h", "#include \"b.h\"\n"}, {"b.h", "#include \"a.h\"\n"}}, "main.c")
+	testing.expect(t, strings.contains(report, "'a.h' includes itself"), report)
+	// The same header twice in a row is not on the stack the second time.
+	text, report2 := pp_run_files("twice", {{"main.c", "#include \"h.h\"\n#include \"h.h\"\n"}, {"h.h", "x\n"}}, "main.c")
+	testing.expect_value(t, report2, "")
+	testing.expect_value(t, text, "x\nx\n")
+}

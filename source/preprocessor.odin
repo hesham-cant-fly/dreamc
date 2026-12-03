@@ -752,6 +752,14 @@ do_include :: proc(pp: ^Preprocessor, include: Include) {
 		id = loaded_id
 		pp.loaded[strings.clone(absolute)] = id
 	}
+	// A file can not include itself, directly or through other files: it would
+	// never stop.
+	for file in pp.files {
+		if file.lexer.id == id {
+			diag_error(pp.diags, include.span, "'%s' includes itself", include.name)
+			return
+		}
+	}
 	if pp.once[id] {
 		return
 	}

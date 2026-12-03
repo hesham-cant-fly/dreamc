@@ -377,6 +377,107 @@ scan_escape :: proc(lexer: ^Lexer) -> bool {
 	return false
 }
 
+// ident_starts_here reports whether an identifier begins at the current
+// position: a letter, _, $, any non-ASCII byte (checked by scan_identifier) or
+// a universal character name (\u or \U).
+@(private = "file")
+ident_starts_here :: proc(lexer: ^Lexer) -> bool {
+	c := at(lexer)
+	return is_ident_start(c) || (c == '\\' && (at(lexer, 1) == 'u' || at(lexer, 1) == 'U'))
+}
+
+// ucn_allowed_in_identifier follows C11 Annex D. Characters in the second
+// table (combining marks) may not start an identifier.
+ucn_allowed_in_identifier :: proc(value: rune, first: bool) -> bool {
+	@(static) ranges := [?][2]rune {
+		{0x00A8, 0x00A8}, {0x00AA, 0x00AA}, {0x00AD, 0x00AD}, {0x00AF, 0x00AF},
+		{0x00B2, 0x00B5}, {0x00B7, 0x00BA}, {0x00BC, 0x00BE}, {0x00C0, 0x00D6},
+		{0x00D8, 0x00F6}, {0x00F8, 0x00FF}, {0x0100, 0x167F}, {0x1681, 0x180D},
+		{0x180F, 0x1FFF}, {0x200B, 0x200D}, {0x202A, 0x202E}, {0x203F, 0x2040},
+		{0x2054, 0x2054}, {0x2060, 0x206F}, {0x2070, 0x218F}, {0x2460, 0x24FF},
+		{0x2776, 0x2793}, {0x2C00, 0x2DFF}, {0x2E80, 0x2FFF}, {0x3004, 0x3007},
+		{0x3021, 0x302F}, {0x3031, 0x303F}, {0x3040, 0xD7FF}, {0xF900, 0xFD3D},
+		{0xFD40, 0xFDCF}, {0xFDF0, 0xFE44}, {0xFE47, 0xFFFD},
+	}
+	@(static) not_first := [?][2]rune{{0x0300, 0x036F}, {0x1DC0, 0x1DFF}, {0x20D0, 0x20FF}, {0xFE20, 0xFE2F}}
+	allowed := false
+	for r in ranges {
+		if value >= r[0] && value <= r[1] {
+			allowed = true
+			break
+		}
+	}
+	// Planes 1 to 14, except the last two code points of each plane.
+	if value >= 0x10000 && value <= 0xEFFFD && (value & 0xFFFF) < 0xFFFE {
+		allowed = true
+	}
+	if allowed && first {
+		for r in not_first {
+			if value >= r[0] && value <= r[1] {
+				return false
+			}
+		}
+	}
+	return allowed
+}
+
+// scan_identifier scans an identifier, checking every non-ASCII part: bytes
+// that are not valid UTF-8, characters Annex D does not allow, and universal
+// character names (\uXXXX, \UXXXXXXXX). Each bad part is reported. When there
+// was one, the identifier is skipped and false returned.
+@(private = "file")
+scan_identifier :: proc(lexer: ^Lexer, start: int) -> (Token, bool) {
+	valid := true
+	span :: proc(lexer: ^Lexer, from, to: int) -> Span {
+		return Span{source = lexer.id, start = from, end = to}
+	}
+	for lexer.pos < len(lexer.source) {
+		c := at(lexer)
+		first := lexer.pos == start
+		if c < 0x80 && is_ident_char(c) {
+			lexer.pos += 1
+		} else if c >= 0x80 {
+			value, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
+			if value == utf8.RUNE_ERROR && size <= 1 {
+				diag_error(lexer.diags, span(lexer, lexer.pos, lexer.pos + 1), "invalid UTF-8 byte 0x%02X in identifier", c)
+				lexer.pos += 1
+				valid = false
+			} else {
+				if !ucn_allowed_in_identifier(value, first) {
+					diag_error(lexer.diags, span(lexer, lexer.pos, lexer.pos + size), "character U+%04X is not allowed %s an identifier", value, first ? "at the start of" : "in")
+					valid = false
+				}
+				lexer.pos += size
+			}
+		} else if c == '\\' && (at(lexer, 1) == 'u' || at(lexer, 1) == 'U') {
+			from := lexer.pos
+			length := at(lexer, 1) == 'u' ? 4 : 8
+			lexer.pos += 2
+			count: int
+			value: u32
+			for count < length && lexer.pos < len(lexer.source) && is_hex_digit(at(lexer)) {
+				value = value * 16 + u32(hex_digit_value(at(lexer)))
+				lexer.pos += 1
+				count += 1
+			}
+			name := lexer.source[from:lexer.pos]
+			if count < length {
+				diag_error(lexer.diags, span(lexer, from, lexer.pos), "incomplete universal character name '%s'", name)
+				valid = false
+			} else if value > 0x10FFFF || !ucn_allowed_in_identifier(rune(value), first) {
+				diag_error(lexer.diags, span(lexer, from, lexer.pos), "universal character name '%s' is not allowed %s an identifier", name, first ? "at the start of" : "in")
+				valid = false
+			}
+		} else {
+			break
+		}
+	}
+	if !valid {
+		return {}, false
+	}
+	return make_token(lexer, token_keyword(lexer.source[start:lexer.pos]), start, lexer.pos), true
+}
+
 // scan_number scans a preprocessing number (6.4.8) and checks it with
 // number_parse. An invalid number is reported and skipped, and false returned.
 @(private = "file")
@@ -421,12 +522,11 @@ lexer_scan :: proc(lexer: ^Lexer) -> Token {
 			}
 			continue
 		}
-		if is_ident_start(c) {
-			for is_ident_char(at(lexer)) {
-				lexer.pos += 1
+		if ident_starts_here(lexer) {
+			if token, ok := scan_identifier(lexer, start); ok {
+				return token
 			}
-			text := lexer.source[start:lexer.pos]
-			return make_token(lexer, token_keyword(text), start, lexer.pos)
+			continue
 		}
 		if is_digit(c) || (c == '.' && is_digit(at(lexer, 1))) {
 			if token, ok := scan_number(lexer); ok {
@@ -474,7 +574,7 @@ starts_token :: proc(lexer: ^Lexer) -> bool {
 		return true
 	case c == '\\' && (at(lexer, 1) == '\n' || (at(lexer, 1) == '\r' && at(lexer, 2) == '\n')):
 		return true
-	case c == '"' || c == '\'' || is_ident_start(c) || is_digit(c):
+	case c == '"' || c == '\'' || ident_starts_here(lexer) || is_digit(c):
 		return true
 	}
 	_, is_punctuator := match_punctuator(lexer.source[lexer.pos:])

@@ -537,3 +537,51 @@ test_multi_character_constant_is_a_warning :: proc(t: ^testing.T) {
 	testing.expect_value(t, diags.warning_count, 1)
 	testing.expect_value(t, diags.items[0].message, "multi-character character constant")
 }
+
+@(test)
+test_valid_non_ascii_identifiers :: proc(t: ^testing.T) {
+	// é, a CJK name, a character outside the BMP, and universal character names.
+	for source in ([?]string{"caf\u00e9", "\u540d\u524d", "x\U0001F600", "a\\u00e9b", "\\u00e9", "\\U000000e9x", "x\\u0301"}) {
+		tokens, diags := lex_with_diagnostics(source)
+		defer delete(tokens)
+		testing.expectf(t, diags.error_count == 0, "%q has errors", source)
+		testing.expectf(t, len(tokens) == 1 && tokens[0].kind == .Identifier, "%q: %d tokens", source, len(tokens))
+		if len(tokens) == 1 {
+			testing.expect_value(t, tokens[0].span.end - tokens[0].span.start, len(source))
+		}
+	}
+}
+
+@(test)
+test_invalid_utf8_in_identifier_is_an_error :: proc(t: ^testing.T) {
+	report, errors, tokens := report_of("ab\xffcd \xc3 y")
+	defer delete(tokens)
+	testing.expect_value(t, errors, 2)
+	testing.expect_value(t, len(tokens), 1) // only y
+	testing.expect(t, strings.contains(report, "invalid UTF-8 byte 0xFF in identifier"))
+	testing.expect(t, strings.contains(report, "invalid UTF-8 byte 0xC3 in identifier"))
+}
+
+@(test)
+test_characters_annex_d_does_not_allow :: proc(t: ^testing.T) {
+	// U+00D7 (multiplication sign), a combining mark first, and U+FFFE.
+	report, errors, tokens := report_of("a\u00d7b \u0301x \uFFFE")
+	defer delete(tokens)
+	testing.expect_value(t, errors, 3)
+	testing.expect_value(t, len(tokens), 0)
+	testing.expect(t, strings.contains(report, "character U+00D7 is not allowed in an identifier"))
+	testing.expect(t, strings.contains(report, "character U+0301 is not allowed at the start of an identifier"))
+	testing.expect(t, strings.contains(report, "character U+FFFE is not allowed at the start of an identifier"))
+}
+
+@(test)
+test_bad_universal_character_names_in_identifiers :: proc(t: ^testing.T) {
+	report, errors, tokens := report_of("a\\u12 b\\u0041 \\u0301 c\\UFFFFFFFF d")
+	defer delete(tokens)
+	testing.expect_value(t, errors, 4)
+	testing.expect_value(t, len(tokens), 1) // only d
+	testing.expect(t, strings.contains(report, "incomplete universal character name '\\u12'"))
+	testing.expect(t, strings.contains(report, "universal character name '\\u0041' is not allowed in an identifier"))
+	testing.expect(t, strings.contains(report, "universal character name '\\u0301' is not allowed at the start of an identifier"))
+	testing.expect(t, strings.contains(report, "universal character name '\\UFFFFFFFF' is not allowed in an identifier"))
+}

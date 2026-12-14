@@ -671,10 +671,13 @@ x86_allocate_statements :: proc(f: ^X86, stmt: NodeId) {
 	case DoWhileStmt:
 		x86_allocate_statements(f, data.body)
 	case ForStmt:
-		// The init of a for is a declaration or an expression.
-		#partial switch init in f.c.ast.nodes[data.init].data {
-		case Declaration:
-			x86_allocate_declaration(f, init)
+		// The init of a for is a declaration or an expression, and "for (;;)" has
+		// none at all.
+		if data.init != NULL_NODE {
+			#partial switch init in f.c.ast.nodes[data.init].data {
+			case Declaration:
+				x86_allocate_declaration(f, init)
+			}
 		}
 		x86_allocate_statements(f, data.body)
 	case LabeledStmt:

@@ -377,6 +377,22 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE A call before the definition is allowed, and a definition whose type
    disagrees with an earlier declaration is reported
 
+* Audit of 6.8 statements, against the text
+** DONE A for with no header at all, "for (;;)": the frame walk read the absent
+   init as a node and the x86 backend crashed on it, which a run of the statement
+   checks turned up. It is a compiler crash no more, and
+   test/integration/programs/statements.c runs the statement rules on both targets
+** DONE A switch inside a switch with its own break, a case label inside a block
+   that belongs to the switch around it, labels that share one body, continue
+   inside a switch inside a loop, a do that runs once, and a for whose declaration
+   ends with the loop (6.8.1 to 6.8.6), probed against gcc
+** DONE The statements the rules forbid are reported: a duplicate case value, two
+   defaults in one switch, a case outside any switch, a label declared twice, a
+   goto to a label that is not there, break and continue outside a loop, an if or
+   a loop with a struct condition, a switch on a floating value, "return 1" in a
+   void function, "return;" in one that returns a value, and a label with no
+   statement after it (6.8.1p2, which C23 changes)
+
 * Audit of 6.5 expressions and 6.6 constant expressions, against the text
 ** DONE Array subscripting in either order (2[a] is a[2]), the arrow and the dot
    chained, a member of a struct a call returns, and a compound literal

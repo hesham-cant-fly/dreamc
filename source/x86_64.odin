@@ -877,14 +877,21 @@ x86_reserve_complex :: proc(f: ^X86, node: NodeId) {
 }
 
 // x86_reserve_complex_operand gives a real value that stands in for a complex one
-// a slot of its own: building its two halves needs somewhere to put them.
+// a slot of its own: building its two halves needs somewhere to put them. The
+// value is converted when the expression is complex, or when the value it is
+// combined with is: the type of a comparison is int, so the sides of one are the
+// only place that says whether a real is being turned into a complex value.
 @(private = "file")
-x86_reserve_complex_operand :: proc(f: ^X86, owner: NodeId, value: NodeId) {
+x86_reserve_complex_operand :: proc(f: ^X86, owner: NodeId, value: NodeId, other: NodeId) {
 	types := &f.c.pool.types
-	if value == NULL_NODE || !x86_is_complex(types, f.c.ast.nodes[owner].type) {
+	if value == NULL_NODE || x86_is_complex(types, f.c.ast.nodes[value].type) {
 		return
 	}
-	if !x86_is_complex(types, f.c.ast.nodes[value].type) {
+	if x86_is_complex(types, f.c.ast.nodes[owner].type) {
+		x86_reserve_temp(f, value, 2 * X86_SLOT)
+		return
+	}
+	if other != NULL_NODE && x86_is_complex(types, f.c.ast.nodes[other].type) {
 		x86_reserve_temp(f, value, 2 * X86_SLOT)
 	}
 }
@@ -940,13 +947,13 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 		x86_scan_expression(f, data.left)
 		x86_scan_expression(f, data.right)
 		x86_reserve_complex(f, node)
-		x86_reserve_complex_operand(f, node, data.left)
-		x86_reserve_complex_operand(f, node, data.right)
+		x86_reserve_complex_operand(f, node, data.left, data.right)
+		x86_reserve_complex_operand(f, node, data.right, data.left)
 	case AssignExpr:
 		x86_scan_expression(f, data.target)
 		x86_scan_expression(f, data.value)
 		x86_reserve_complex(f, node)
-		x86_reserve_complex_operand(f, node, data.value)
+		x86_reserve_complex_operand(f, node, data.value, NULL_NODE)
 	case CondExpr:
 		x86_scan_expression(f, data.cond)
 		x86_scan_expression(f, data.then_expr)

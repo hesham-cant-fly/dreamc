@@ -135,7 +135,12 @@ x86_complex_to_real :: proc(f: ^X86, operand: NodeId, to: TypeId) {
 // of its two reals in %rax, and the result is built in the node's frame slot.
 x86_complex_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	types := &f.c.pool.types
-	type_id := f.c.ast.nodes[node].type
+	// A comparison has the type int, so the kind of complex value being compared
+	// comes from its sides, which the checker has brought to one type.
+	type_id := x86_complex_operand_type(f, expression)
+	if type_id == TYPE_NONE {
+		type_id = f.c.ast.nodes[node].type
+	}
 	half := x86_complex_half(types, type_id)
 	x86_complex_address(f, expression.left, type_id)
 	x86_emit(f, "pushq %%rax")
@@ -156,6 +161,20 @@ x86_complex_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	case:
 		codegen_error(f.c, node, "this operator is not supported on a complex value")
 	}
+}
+
+// x86_complex_operand_type is the complex type the two sides of an expression are
+// brought to: the type of the expression itself, or, for a comparison, the type of
+// the side that is complex.
+x86_complex_operand_type :: proc(f: ^X86, expression: BinaryExpr) -> TypeId {
+	types := &f.c.pool.types
+	if x86_is_complex(types, f.c.ast.nodes[expression.left].type) {
+		return f.c.ast.nodes[expression.left].type
+	}
+	if x86_is_complex(types, f.c.ast.nodes[expression.right].type) {
+		return f.c.ast.nodes[expression.right].type
+	}
+	return TYPE_NONE
 }
 
 // x86_complex_sum adds or subtracts two complex values a half at a time.

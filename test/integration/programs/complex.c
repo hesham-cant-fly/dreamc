@@ -35,6 +35,38 @@ int complex_long_double(void) {
 	return 0;
 }
 
+// A complex value compared with a real one: the real is the real half and the
+// imaginary half is zero, so the two are equal when the imaginary half is zero and
+// the real halves agree (6.5.9).
+int complex_against_real(void) {
+	_Complex double z;
+	_Complex float f;
+	z = 5.0;
+	if (z != 5.0) return 1;
+	if (!(z == 5.0)) return 2;
+	if (z != 5) return 3;
+	if (5.0 != z) return 4;
+	// With a non zero imaginary half it is not equal to the real, and the value is
+	// true.
+	z = 1.0;
+	*(double *)((char *)&z + 8) = 2.0;
+	if (z == 1.0) return 5;
+	if (!z) return 6;
+	f = 3.5f;
+	if (f != 3.5f) return 8;
+	if (f == 4.5f) return 9;
+	return 0;
+}
+
+// The same comparison inside a function that is handed the value in the caller's
+// area, which is where a complex argument that does not fit in the registers goes.
+int complex_argument_compared(int a, int b, int c, int d, int e, int f, _Complex double z) {
+	if (a + b + c + d + e + f != 21) return 1;
+	if (z != 5.0) return 2;
+	if (!(z == 5.0)) return 3;
+	return 0;
+}
+
 int main(void) {
 	_Complex double a, b, c;
 	double re, im;
@@ -97,5 +129,8 @@ int main(void) {
 	if (*(double *)&c != 1.0) return 29;
 	if (complex_float() != 0) return 30;
 	if (complex_long_double() != 0) return 31;
+	if (complex_against_real() != 0) return 32;
+	a = 5.0;
+	if (complex_argument_compared(1, 2, 3, 4, 5, 6, a) != 0) return 33;
 	return 0;
 }

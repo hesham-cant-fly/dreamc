@@ -17,13 +17,18 @@
    to be worked out at run time, the stack lowered by it at the declaration, and
    the base pointer and the byte size kept in frame slots so indexing and sizeof
    can use them. Restoring the stack at the end of the block is the other half.
-   A first attempt at this crashed in the frame path with the types_get assertion
-   (TYPE_NONE) even for "int a[n]; a[0] = 1;" in main, before any VLA code ran, so
-   the next attempt should first check what type sema gives the symbol of a VLA
-   declarator at allocation time: x86_is_vla asks for an ArrayType of kind
-   Variable, and if the symbol is not typed that way the slot is allocated as a
-   normal object and the assertion comes from somewhere else. That attempt was
-   thrown away rather than committed, so the tree is green at 49edb67.
+   Two attempts have been thrown away rather than committed; the tree is green.
+   The diagnostic asked for is done: at frame layout the VLA symbol's type prints
+   as "int[]" (an ArrayType of kind Variable, a real type id), so the symbol is
+   typed correctly and x86_is_vla is right about it. The TYPE_NONE that asserts
+   comes later, from a node the checker left untyped: type_decay is called with
+   TYPE_NONE (types.odin:573, via type_strip_atomic) when the body uses the array,
+   which points at the identifier node of "a" in "a[0]" having no type rather than
+   at the frame. So the next step is in sema: make sure the identifier of a VLA
+   object gets the array type on its node, the way any other object does, and only
+   then re-apply the frame side (which is written and was building: a pointer slot,
+   a size slot, the stack lowered at the declaration, the address read from the
+   slot, sizeof from the size slot).
 ** DONE Braced initializers of global objects (x86_global_list).
 ** DONE Hex float values, #line, _Pragma, #pragma (an unknown one is ignored)
 ** NEXT -isystem: a directory searched like -I but after the -I ones, which is the

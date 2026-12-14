@@ -19,10 +19,10 @@
    generation generates the association whose value has a type.
 ** DONE Anonymous struct members: a member with no name gives its members to the
    enclosing struct, which is how the flat field list lays them out.
-** NEXT An anonymous union member needs member lookup to descend into an unnamed
-   member, since its members share one offset: a path of field indices in sema's
-   member check and in x86_member_addr, with the offsets added up along it. It is
-   laid out right today and its members are simply not reachable by name.
+** DONE Anonymous members of both kinds: record_field_path in types_layout.odin
+   walks into a member with no name, and member lookup in sema and in code
+   generation both use it, so an anonymous union's members share one offset and
+   are still reachable by name.
 ** NEXT Then _Atomic and _Thread_local, which need real work in the backend (lock
    instructions, and a thread pointer) and are the only two PART lines left.
 ** NEXT Small thing noticed: a _Thread_local global emits ".space 0" and the

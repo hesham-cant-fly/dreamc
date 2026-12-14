@@ -236,3 +236,59 @@ align_up :: proc(value, alignment: u64) -> u64 {
 	}
 	return (value + alignment - 1) / alignment * alignment
 }
+
+// record_field_path finds a member by name, descending into the members that have
+// no name of their own, whose members are members of the record that holds them
+// (6.7.2.1). It fills path with the index walked through at each level, and says
+// whether the name was found.
+record_field_path :: proc(types: ^Types, record: RecordType, name: StringId, path: ^[dynamic]int) -> bool {
+	for field, index in types_fields(types, record) {
+		if field.name == name {
+			append(path, index)
+			return true
+		}
+		inner, is_record := types_get(types, type_strip_atomic(types, field.type)).data.(RecordType)
+		if field.name != NULL_STRING || !is_record {
+			continue
+		}
+		append(path, index)
+		if record_field_path(types, inner, name, path) {
+			return true
+		}
+		pop(path)
+	}
+	return false
+}
+
+// record_field_offset is the distance from the start of a record to the member a
+// path names, with the offset of every member walked through added up.
+record_field_offset :: proc(types: ^Types, record: RecordType, path: []int) -> u64 {
+	offset: u64 = 0
+	current := record
+	for index in path {
+		offset += field_offset(types, current, index)
+		field := types_fields(types, current)[index]
+		if inner, is_record := types_get(types, type_strip_atomic(types, field.type)).data.(RecordType); is_record {
+			current = inner
+		}
+	}
+	return offset
+}
+
+// record_member is the member a name reaches, descending into the members that
+// have no name of their own.
+record_member :: proc(types: ^Types, record: RecordType, name: StringId) -> (field: RecordField, ok: bool) {
+	for member in types_fields(types, record) {
+		if member.name == name {
+			return member, true
+		}
+		inner, is_record := types_get(types, type_strip_atomic(types, member.type)).data.(RecordType)
+		if member.name != NULL_STRING || !is_record {
+			continue
+		}
+		if found, found_ok := record_member(types, inner, name); found_ok {
+			return found, true
+		}
+	}
+	return {}, false
+}

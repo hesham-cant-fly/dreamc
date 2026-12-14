@@ -259,10 +259,8 @@ sema_member_expr :: proc(s: ^Sema, node: NodeId, expression: MemberExpr) -> Type
 		return TYPE_INT
 	}
 	name := pool_intern_string(s.pool, expression.name)
-	for field in types_fields(types, record) {
-		if field.name == name {
-			return field.type
-		}
+	if field, found := record_member(types, record, name); found {
+		return field.type
 	}
 	sema_error(s, node, "%s has no member named '%s'", type_string(s, object), expression.name)
 	return TYPE_INT

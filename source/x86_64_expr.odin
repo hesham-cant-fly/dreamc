@@ -201,14 +201,13 @@ x86_member_addr :: proc(f: ^X86, node: NodeId, expression: MemberExpr) {
 		return
 	}
 	name := pool_intern_string(f.c.pool, expression.name)
-	for field, index in types_fields(types, record) {
-		if field.name == name {
-			offset := field_offset(types, record, index)
-			if offset > 0 {
-				x86_emit(f, "addq $%d, %%rax", offset)
-			}
-			return
+	path := make([dynamic]int, context.temp_allocator)
+	if record_field_path(types, record, name, &path) {
+		offset := record_field_offset(types, record, path[:])
+		if offset > 0 {
+			x86_emit(f, "addq $%d, %%rax", offset)
 		}
+		return
 	}
 	codegen_error(f.c, node, "there is no member named '%s'", expression.name)
 }

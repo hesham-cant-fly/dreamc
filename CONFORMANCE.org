@@ -159,11 +159,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    every thread would share it; there is no <threads.h>
 ** DONE _Generic: the checker picks the association and types only that one, and
    code generation generates it
-** PART Anonymous members: a struct member with no name of its own gives its
-   members to the struct that holds it, which is what the flat layout says. An
-   anonymous union member keeps its own place, because its members share one
-   offset and a flat list can not say so, so its members are not reachable by
-   name yet
+** DONE Anonymous members: a member with no name of its own gives its members to
+   the record that holds it, and member lookup descends into it, so a name
+   reaches them with the offsets of the members walked through added up
 ** DONE The standard library is not there at all: this is a freestanding
    implementation, so <stdalign.h>, <stdatomic.h> and <threads.h> are not
    provided

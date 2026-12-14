@@ -16,6 +16,10 @@ struct point {
 		int x;
 		int y;
 	};
+	union {
+		int as_int;
+		unsigned as_bits;
+	};
 };
 
 int main(void) {
@@ -27,8 +31,11 @@ int main(void) {
 	struct point p;
 	p.x = 3;
 	p.y = 4;
-	if (sizeof p != 12) return 3;
+	if (sizeof p != 16) return 3;
 	if (p.x + p.y != 7) return 4;
 	if (&p.y != (int *)((char *)&p + 8)) return 5;
+	p.as_int = 7;
+	if (p.as_bits != 7u) return 6;
+	if (&p.as_bits != (int *)((char *)&p + 12)) return 7;
 	return 0;
 }

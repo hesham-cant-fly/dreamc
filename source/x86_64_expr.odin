@@ -257,6 +257,8 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 		x86_comma_expr(f, data)
 	case CallExpr:
 		x86_call(f, node, data)
+	case GenericExpr:
+		x86_generic_expr(f, node, data)
 	case SizeofExpr:
 		x86_sizeof_expr(f, data)
 	case SizeofTypeExpr:
@@ -273,6 +275,20 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	case:
 		codegen_error(f.c, node, "this expression is not supported by this backend yet")
 	}
+}
+
+// x86_generic_expr generates the association of a _Generic that the checker
+// chose: it typed that one and left the others untyped.
+@(private = "file")
+x86_generic_expr :: proc(f: ^X86, node: NodeId, expression: GenericExpr) {
+	for association in ast_list(f.c.ast, expression.associations) {
+		data := f.c.ast.nodes[association].data.(GenericAssoc)
+		if f.c.ast.nodes[data.value].type != TYPE_NONE {
+			x86_expr(f, data.value)
+			return
+		}
+	}
+	codegen_error(f.c, node, "this _Generic has no association to generate")
 }
 
 @(private = "file")

@@ -157,8 +157,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    is no <stdatomic.h>
 ** PART _Thread_local: parsed and laid out, but the object is an ordinary one, so
    every thread would share it; there is no <threads.h>
-** TODO _Generic: parsed and typed, but nothing records which association was
-   chosen, so code generation can not use it
+** DONE _Generic: the checker picks the association and types only that one, and
+   code generation generates it
 ** TODO Anonymous structure and union members
 ** DONE The standard library is not there at all: this is a freestanding
    implementation, so <stdalign.h>, <stdatomic.h> and <threads.h> are not

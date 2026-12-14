@@ -15,11 +15,11 @@
    every keyword C11 added rejected in c99 mode with a diagnostic that names it,
    and a C11 section at the end of CONFORMANCE.org. _Static_assert, _Alignas,
    _Alignof and _Noreturn are DONE there.
-** NEXT The C11 section's open lines, in this order: _Generic (record which
-   association won in sema and generate that one expression), anonymous struct
-   and union members, then _Atomic and _Thread_local, which need real work in the
-   backend (lock instructions, and a thread pointer) and are the only two PART
-   lines.
+** DONE _Generic: the checker types only the chosen association, and code
+   generation generates the association whose value has a type.
+** NEXT The C11 section's open lines: anonymous struct and union members, then
+   _Atomic and _Thread_local, which need real work in the backend (lock
+   instructions, and a thread pointer) and are the only two PART lines.
 ** NEXT Small thing noticed: a _Thread_local global emits ".space 0" and the
    assembler warns about it. The object works; the warning should not be there.
 ** NEXT After C99 is all DONE, C11 behind --std=c99 and --std=c11 with a second

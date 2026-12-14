@@ -1114,10 +1114,12 @@ x86_declare_vla :: proc(f: ^X86, symbol: SymbolId, declarator: NodeId) {
 		x86_emit(f, "movq $1, %%rax")
 	}
 	x86_emit(f, "imulq $%d, %%rax", element_size)
+	// The size the object really has is what sizeof reports (6.5.3.4); the room
+	// taken from the stack is that size rounded up, which keeps later calls aligned.
+	x86_emit(f, "movq %%rax, -%d(%%rbp)", f.vla_sizes[symbol])
 	x86_emit(f, "addq $15, %%rax")
 	x86_emit(f, "andq $-16, %%rax")
 	x86_emit(f, "subq %%rax, %%rsp")
-	x86_emit(f, "movq %%rax, -%d(%%rbp)", f.vla_sizes[symbol])
 	x86_emit(f, "movq %%rsp, -%d(%%rbp)", f.frame[symbol])
 }
 

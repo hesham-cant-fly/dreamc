@@ -43,6 +43,18 @@
 ** NEXT A thread-local object is a plain object in this backend, since the
    program has one thread; the other backend gives it a real thread pointer.
 
+* Variable length arrays
+** DONE sizeof of a VLA of five ints said thirty two on the x86-64 backend: the size
+   slot held the room the stack was lowered by, rounded up to sixteen bytes, where
+   sizeof asks for the size of the object (6.5.3.4). The rounded size is now only
+   what the stack pointer moves by.
+** TODO A variable length array with more than one dimension does not work, in
+   either backend: "int a[3][n]" with sizeof asks for zero bytes, and indexing one
+   reads the wrong element. The row stride comes from n at run time, so the address
+   of a[i] is a multiplication that neither backend does; the inner array's size is
+   known only through the declaration's slot. This is the same missing piece as the
+   two dimensional parameter, which is why that is still an error.
+
 * The x86_64 backend
 ** DONE A _Complex value compared with a real one read the imaginary half at the
    distance of the type of the comparison, which is int, and a real side of the

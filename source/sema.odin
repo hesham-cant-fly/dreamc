@@ -517,15 +517,31 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 		sema_error(s, function.declarator, "'%s' is defined as a function but has type %s", sema_name(s, name), type_string(s, type_id))
 		return
 	}
+	sema_function_definition_specs(s, function)
+	type_id = sema_function_definition_type(s, function, type_id)
+	sema_function_body(s, function, name, type_id)
+}
+
+// sema_function_definition_specs checks what a function definition may say about
+// itself: it cannot ask for an alignment, and its storage is only extern or static
+// (6.9.1p2).
+@(private = "file")
+sema_function_definition_specs :: proc(s: ^Sema, function: FunctionDef) {
 	if alignments := ast_list(s.ast, function.specs.alignments); len(alignments) > 0 {
 		sema_error(s, alignments[0], "a function cannot ask for an alignment")
 	}
-	// A definition may only be extern or static (6.9.1p2).
 	if function.specs.storage == .Typedef || function.specs.storage == .Auto || function.specs.storage == .Register {
 		sema_error(s, function.declarator, "a function definition may only be 'extern' or 'static'")
 	}
-	// The return type has to be void or a complete object type, and so has every
-	// parameter, which the definition is where C asks about (6.9.1p3, 6.7.5.3p4).
+}
+
+// sema_function_definition_type checks that the return type and every parameter are
+// complete, which a definition is where C asks about it (6.9.1p3, 6.7.5.3p4), and
+// hands back the type of the function. An old style parameter arrives as the type
+// it is promoted to (6.5.2.2), so the type of the definition says that even though
+// the parameter itself keeps the type it was declared with.
+@(private = "file")
+sema_function_definition_type :: proc(s: ^Sema, function: FunctionDef, type_id: TypeId) -> TypeId {
 	function_type := s.pool.types.types[type_id].data.(FunctionType)
 	if result := type_strip_atomic(&s.pool.types, function_type.result); !type_is_complete(&s.pool.types, result) && !type_is_void(&s.pool.types, result) {
 		sema_error(s, function.declarator, "the return type of a definition must be complete, and %s is not", type_string(s, function_type.result))
@@ -535,14 +551,18 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 			sema_error(s, function.declarator, "a parameter of a definition must be complete, and %s is not", type_string(s, param))
 		}
 	}
-	// An old style parameter arrives as the type it is promoted to (6.5.2.2), so
-	// the type of the definition says that even though the parameter itself keeps
-	// the type it was declared with.
 	if declarator := sema_function_declarator(s, function.declarator); declarator != NULL_NODE {
 		if old := s.ast.nodes[declarator].data.(FuncDeclarator); len(ast_list(s.ast, old.old_names)) > 0 {
-			type_id = sema_promote_old_parameters(s, function_type)
+			return sema_promote_old_parameters(s, function_type)
 		}
 	}
+	return type_id
+}
+
+// sema_function_body declares the function, then its parameters, and checks the
+// body in the scope they are declared in.
+@(private = "file")
+sema_function_body :: proc(s: ^Sema, function: FunctionDef, name: StringId, type_id: TypeId) {
 	id := sema_declare_function(s, name, type_id, function.declarator)
 	if id == NO_SYMBOL {
 		return

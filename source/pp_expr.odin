@@ -240,7 +240,6 @@ apply_binary :: proc(eval: ^Eval, kind: TokenKind, a, b: Value, span: Span, eval
 	// arithmetic conversions: unsigned if either side is.
 	unsigned := a.unsigned || b.unsigned
 	x, y := a.bits, b.bits
-	sx, sy := i64(x), i64(y)
 	#partial switch kind {
 	case .Plus:
 		return Value{bits = x + y, unsigned = unsigned}
@@ -249,42 +248,73 @@ apply_binary :: proc(eval: ^Eval, kind: TokenKind, a, b: Value, span: Span, eval
 	case .Star:
 		return Value{bits = x * y, unsigned = unsigned}
 	case .Slash, .Percent:
-		if y == 0 {
-			if evaluated {
-				fail(eval, span, "division by zero in preprocessor expression")
-			}
-			return {}
-		}
-		if unsigned {
-			return Value{bits = kind == .Slash ? x / y : x % y, unsigned = true}
-		}
-		if sy == -1 {
-			return Value{bits = kind == .Slash ? -x : 0}
-		}
-		return Value{bits = u64(kind == .Slash ? sx / sy : sx % sy)}
+		return apply_division(eval, kind, a, b, span, evaluated)
 	case .Shl, .Shr:
-		left := kind == .Shl
-		count := sy
-		if !b.unsigned && count < 0 {
-			left = !left
-			count = -count
+		return apply_shift(kind, a, b)
+	case .Lt, .Gt, .Le, .Ge, .EqEq, .NotEq:
+		return apply_comparison(kind, a, b, unsigned)
+	case .Amp:
+		return Value{bits = x & y, unsigned = unsigned}
+	case .Caret:
+		return Value{bits = x ~ y, unsigned = unsigned}
+	case .Pipe:
+		return Value{bits = x | y, unsigned = unsigned}
+	}
+	return {}
+}
+
+// apply_division writes / and %, with the rules the preprocessor needs: a
+// division by zero is an error, and -1 divides without overflowing.
+apply_division :: proc(eval: ^Eval, kind: TokenKind, a, b: Value, span: Span, evaluated: bool) -> Value {
+	x, y := a.bits, b.bits
+	if y == 0 {
+		if evaluated {
+			fail(eval, span, "division by zero in preprocessor expression")
 		}
-		if b.unsigned && y > 64 {
-			count = 64
+		return {}
+	}
+	if a.unsigned || b.unsigned {
+		return Value{bits = kind == .Slash ? x / y : x % y, unsigned = true}
+	}
+	sx, sy := i64(x), i64(y)
+	if sy == -1 {
+		return Value{bits = kind == .Slash ? -x : 0}
+	}
+	return Value{bits = u64(kind == .Slash ? sx / sy : sx % sy)}
+}
+
+// apply_shift writes << and >>, where a negative count shifts the other way and
+// a count of 64 or more empties the value.
+apply_shift :: proc(kind: TokenKind, a, b: Value) -> Value {
+	left := kind == .Shl
+	count := i64(b.bits)
+	if !b.unsigned && count < 0 {
+		left = !left
+		count = -count
+	}
+	if b.unsigned && b.bits > 64 {
+		count = 64
+	}
+	if count >= 64 {
+		if !left && !a.unsigned && i64(a.bits) < 0 {
+			return Value{bits = max(u64)}
 		}
-		if count >= 64 {
-			if !left && !a.unsigned && sx < 0 {
-				return Value{bits = max(u64)}
-			}
-			return Value{unsigned = a.unsigned}
-		}
-		if left {
-			return Value{bits = x << u64(count), unsigned = a.unsigned}
-		}
-		if a.unsigned {
-			return Value{bits = x >> u64(count), unsigned = true}
-		}
-		return Value{bits = u64(sx >> u64(count))}
+		return Value{unsigned = a.unsigned}
+	}
+	if left {
+		return Value{bits = a.bits << u64(count), unsigned = a.unsigned}
+	}
+	if a.unsigned {
+		return Value{bits = a.bits >> u64(count), unsigned = true}
+	}
+	return Value{bits = u64(i64(a.bits) >> u64(count))}
+}
+
+// apply_comparison writes the comparisons, which give 1 or 0.
+apply_comparison :: proc(kind: TokenKind, a, b: Value, unsigned: bool) -> Value {
+	x, y := a.bits, b.bits
+	sx, sy := i64(x), i64(y)
+	#partial switch kind {
 	case .Lt:
 		return boolean(unsigned ? x < y : sx < sy)
 	case .Gt:
@@ -297,12 +327,6 @@ apply_binary :: proc(eval: ^Eval, kind: TokenKind, a, b: Value, span: Span, eval
 		return boolean(x == y)
 	case .NotEq:
 		return boolean(x != y)
-	case .Amp:
-		return Value{bits = x & y, unsigned = unsigned}
-	case .Caret:
-		return Value{bits = x ~ y, unsigned = unsigned}
-	case .Pipe:
-		return Value{bits = x | y, unsigned = unsigned}
 	}
 	return {}
 }

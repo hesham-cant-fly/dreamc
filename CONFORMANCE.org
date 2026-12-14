@@ -97,7 +97,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    compiled by this compiler, so the two sides agree)
 ** DONE long double holds and computes like a double (its own 16 byte layout is
    kept, only the low 8 bytes are used), so it is not the x87 extended type
-** TODO hex float literals are parsed and typed but not turned into a value
+** DONE Hexadecimal floating constants are turned into their value: the
+   significand is read in hex and the exponent after 'p' scales it
 ** DONE structs passed and returned by value: an aggregate of two eightbytes or
    less goes in integer registers (and comes back in %rax and %rdx), a bigger one
    goes on the stack (and comes back in an object the caller names, its address

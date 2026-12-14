@@ -123,9 +123,70 @@ x86_float_literal :: proc(f: ^X86, node: NodeId, literal: FloatLiteral) {
 number_parse_float :: proc(text: string) -> (value: f64, ok: bool) {
 	digits := strings.trim_right(text, "fFlL")
 	if strings.has_prefix(digits, "0x") || strings.has_prefix(digits, "0X") {
-		return 0, false
+		return number_parse_hex_float(digits)
 	}
 	return strconv.parse_f64(digits)
+}
+
+// number_parse_hex_float reads a hexadecimal floating constant (6.4.4.2): a
+// hexadecimal significand with a binary exponent after 'p', as in 0x1.8p3, which
+// is 1.5 times two to the third, or 12.
+number_parse_hex_float :: proc(text: string) -> (value: f64, ok: bool) {
+	rest := text[2:]
+	mantissa := 0.0
+	scale := 1.0
+	digits := 0
+	fraction := false
+	i := 0
+	for i < len(rest) {
+		c := rest[i]
+		if c == '.' {
+			if fraction {
+				return 0, false
+			}
+			fraction = true
+			i += 1
+			continue
+		}
+		if !is_hex_digit(c) {
+			break
+		}
+		if fraction {
+			scale /= 16
+			mantissa += f64(hex_digit_value(c)) * scale
+		} else {
+			mantissa = mantissa * 16 + f64(hex_digit_value(c))
+		}
+		digits += 1
+		i += 1
+	}
+	if digits == 0 || i >= len(rest) || (rest[i] != 'p' && rest[i] != 'P') {
+		return 0, false
+	}
+	exponent, exp_ok := strconv.parse_int(rest[i + 1:])
+	if !exp_ok {
+		return 0, false
+	}
+	return mantissa * pow2(exponent), true
+}
+
+// pow2 is two to an integer power, built by squaring so that a large exponent
+// costs a handful of multiplications.
+pow2 :: proc(exponent: int) -> f64 {
+	if exponent < 0 {
+		return 1 / pow2(-exponent)
+	}
+	result := 1.0
+	base := 2.0
+	power := exponent
+	for power > 0 {
+		if power & 1 == 1 {
+			result *= base
+		}
+		base *= base
+		power >>= 1
+	}
+	return result
 }
 
 // x86_float_binary writes an arithmetic or comparison operator with at least

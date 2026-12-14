@@ -1086,8 +1086,61 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 		strings_write_line(f.b, "\t.data")
 		strings_write_line(f.b, "\t.align 8")
 		fmt.sbprintf(f.b, "%s:\n", label)
+		if list, is_list := f.c.ast.nodes[init_declarator.init].data.(InitList); is_list {
+			x86_global_list(f, list, type_id)
+			continue
+		}
 		x86_global_value(f, init_declarator.init, type_id)
 	}
+}
+
+// x86_global_list writes a braced initializer for a global variable. The object
+// has to be written out byte for byte, padding included, because .data holds it
+// as it will be in memory; the walk is the same one a local initializer uses.
+x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
+	types := &f.c.pool.types
+	written := u64(0)
+	index := u64(0)
+	#partial switch data in types_get(types, type_id).data {
+	case ArrayType:
+		element_size := type_size(types, data.element)
+		for item in ast_list(f.c.ast, init.items) {
+			written += x86_global_pad(f, written, index * element_size)
+			written += x86_global_item(f, f.c.ast.nodes[item].data.(InitItem).value, data.element)
+			index += 1
+		}
+	case RecordType:
+		fields := types_fields(types, data)
+		for item in ast_list(f.c.ast, init.items) {
+			if index >= u64(len(fields)) {
+				break
+			}
+			written += x86_global_pad(f, written, field_offset(types, data, int(index)))
+			written += x86_global_item(f, f.c.ast.nodes[item].data.(InitItem).value, fields[index].type)
+			index += 1
+		}
+	}
+	return written + x86_global_pad(f, written, type_size(types, type_id))
+}
+
+// x86_global_item writes one value of a braced initializer, which may be a braced
+// initializer of its own.
+x86_global_item :: proc(f: ^X86, value: NodeId, type_id: TypeId) -> u64 {
+	if list, is_list := f.c.ast.nodes[value].data.(InitList); is_list {
+		return x86_global_list(f, list, type_id)
+	}
+	x86_global_value(f, value, type_id)
+	return type_size(&f.c.pool.types, type_id)
+}
+
+// x86_global_pad writes the zeroes that separate what is already written from the
+// place the next value goes, and says how many it wrote.
+x86_global_pad :: proc(f: ^X86, written, at: u64) -> u64 {
+	if at <= written {
+		return 0
+	}
+	fmt.sbprintf(f.b, "\t.zero %d\n", at - written)
+	return at - written
 }
 
 // x86_global_address is the label of the object a pointer initializer points at,

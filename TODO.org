@@ -17,10 +17,7 @@
    to be worked out at run time, the stack lowered by it at the declaration, and
    the base pointer and the byte size kept in frame slots so indexing and sizeof
    can use them. Restoring the stack at the end of the block is the other half.
-** NEXT Found while doing address constants: a global with a braced initializer
-   ("int a[3] = {1, 2, 3};" or a struct initializer) is still an error, because
-   x86_global_value only writes one scalar constant. The .data emission needs the
-   same walk a local initializer uses (x86_init_list) writing bytes instead.
+** DONE Braced initializers of global objects (x86_global_list).
 ** NEXT After that, in the order main gave: long double and _Complex, hex float
    values, K&R definitions, then #line, _Pragma, #pragma, -isystem. After C99 is
    all DONE, C11 behind --std=c99 and --std=c11 with a second section in

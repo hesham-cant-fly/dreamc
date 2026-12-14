@@ -88,7 +88,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Integer and pointer arithmetic, bitwise and shift operators, comparisons
 ** DONE if, while, do, for, switch, break, continue, goto, labels, return
 ** DONE Arrays, struct and union members, pointer dereference, the address of an object
-** DONE Global variables with constant initializers, string literals
+** DONE Global variables with constant initializers, braced initializers of
+   arrays and structs, and string literals
 ** DONE Local initializers, braced initializers of arrays and structs
 ** DONE Floating point: float and double arithmetic, comparisons, conversions to
    and from integers, float parameters and float returns (held as a double

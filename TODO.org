@@ -25,10 +25,17 @@
    normal object and the assertion comes from somewhere else. That attempt was
    thrown away rather than committed, so the tree is green at 49edb67.
 ** DONE Braced initializers of global objects (x86_global_list).
-** NEXT After that, in the order main gave: long double and _Complex, hex float
-   values, K&R definitions, then #line, _Pragma, #pragma, -isystem. After C99 is
-   all DONE, C11 behind --std=c99 and --std=c11 with a second section in
-   CONFORMANCE.org.
+** DONE Hex float values, #line, _Pragma, #pragma (an unknown one is ignored)
+** NEXT -isystem: a directory searched like -I but after the -I ones, which is the
+   last preprocessor line in CONFORMANCE.org. Then K&R definitions (parsed, not
+   typed: the old style parameter list needs its own pass that gives the
+   parameters the types of the declarations before the body), then long double
+   and _Complex in the backend.
+** NEXT VLAs, with a diagnostic first: print the symbol's type and its kind at
+   frame layout for "int a[n]" before changing anything, so the TYPE_NONE that
+   crashed the first attempt is located rather than guessed at.
+** NEXT After C99 is all DONE, C11 behind --std=c99 and --std=c11 with a second
+   section in CONFORMANCE.org.
 
 * Lexer
 ** TODO Preprocessor support

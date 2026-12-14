@@ -123,6 +123,13 @@ sema_for :: proc(s: ^Sema, loop: ForStmt) {
 	sema_pop_scope(s)
 }
 
+// SwitchLabels is what one switch has already used: the values of its cases and
+// whether it has a default.
+SwitchLabels :: struct {
+	values:      map[i64]bool,
+	has_default: bool,
+}
+
 sema_switch :: proc(s: ^Sema, statement: SwitchStmt) {
 	type_id := sema_expr(s, statement.cond)
 	integer := type_strip_atomic(&s.pool.types, type_id)
@@ -130,7 +137,10 @@ sema_switch :: proc(s: ^Sema, statement: SwitchStmt) {
 		sema_error(s, statement.cond, "the condition of 'switch' must be an integer, not %s", type_string(s, type_id))
 	}
 	s.switches += 1
+	append(&s.switch_labels, SwitchLabels{})
 	sema_statement(s, statement.body)
+	state := pop(&s.switch_labels)
+	delete(state.values)
 	s.switches -= 1
 }
 
@@ -161,14 +171,25 @@ sema_case :: proc(s: ^Sema, node: NodeId, statement: CaseStmt) {
 	value, ok := sema_constant(s, statement.value)
 	if !ok {
 		sema_error(s, statement.value, "a case label must be an integer constant")
+	} else if len(s.switch_labels) > 0 {
+		state := &s.switch_labels[len(s.switch_labels) - 1]
+		if _, seen := state.values[value]; seen {
+			sema_error(s, node, "another case of this switch already has the value %d", value)
+		}
+		state.values[value] = true
 	}
-	_ = value
 	sema_statement(s, statement.body)
 }
 
 sema_default :: proc(s: ^Sema, node: NodeId, statement: DefaultStmt) {
 	if s.switches == 0 {
 		sema_error(s, node, "'default' outside of a switch")
+	} else if len(s.switch_labels) > 0 {
+		state := &s.switch_labels[len(s.switch_labels) - 1]
+		if state.has_default {
+			sema_error(s, node, "a switch may have only one 'default'")
+		}
+		state.has_default = true
 	}
 	sema_statement(s, statement.body)
 }

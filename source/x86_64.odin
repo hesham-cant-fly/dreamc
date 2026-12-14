@@ -1232,8 +1232,6 @@ x86_collect_cases :: proc(f: ^X86, stmt: NodeId, cases: ^SwitchCases) {
 		x86_collect_cases(f, data.body, cases)
 	case ForStmt:
 		x86_collect_cases(f, data.body, cases)
-	case SwitchStmt:
-		x86_collect_cases(f, data.body, cases)
 	case LabeledStmt:
 		x86_collect_cases(f, data.body, cases)
 	}

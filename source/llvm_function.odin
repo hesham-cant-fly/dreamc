@@ -198,6 +198,17 @@ llvm_terminate :: proc(l: ^Llvm, next: LLVMBasicBlockRef) {
 	LLVMBuildBr(l.builder, next)
 }
 
+// llvm_statement_block puts the builder where the next statement goes. A
+// statement that follows one which ended its block, such as a goto or a return,
+// starts a block of its own: nothing jumps to it, and the next label or the end
+// of the enclosing statement ends it.
+llvm_statement_block :: proc(l: ^Llvm) {
+	block := LLVMGetInsertBlock(l.builder)
+	if block != nil && LLVMGetBasicBlockTerminator(block) != nil {
+		LLVMPositionBuilderAtEnd(l.builder, llvm_new_block(l, "unreachable"))
+	}
+}
+
 // llvm_statement builds the code of one statement.
 llvm_statement :: proc(l: ^Llvm, stmt: NodeId) {
 	if stmt == NULL_NODE {
@@ -206,6 +217,7 @@ llvm_statement :: proc(l: ^Llvm, stmt: NodeId) {
 	#partial switch data in l.c.ast.nodes[stmt].data {
 	case CompoundStmt:
 		for item in ast_list(l.c.ast, data.items) {
+			llvm_statement_block(l)
 			llvm_statement(l, item)
 		}
 	case ExprStmt:

@@ -176,10 +176,48 @@ llvm_switch :: proc(l: ^Llvm, statement: SwitchStmt) {
 		LLVMAddCase(instruction, LLVMConstInt(value_type, u64(constant), 1), l.case_blocks[case_node])
 	}
 	append(&l.breaks, after)
-	llvm_statement(l, statement.body)
+	llvm_switch_body(l, statement.body)
 	resize(&l.breaks, len(l.breaks) - 1)
 	llvm_terminate(l, after)
 	LLVMPositionBuilderAtEnd(l.builder, after)
+}
+
+// llvm_switch_body builds the statements of a switch body. A label opens the
+// block the switch branches to, the code that follows it runs in that block,
+// and running out of it falls through to the next label: the fallthrough is
+// emitted when the next label is reached, so a break in between ends the block
+// first and wins.
+llvm_switch_body :: proc(l: ^Llvm, stmt: NodeId) {
+	if stmt == NULL_NODE {
+		return
+	}
+	#partial switch data in l.c.ast.nodes[stmt].data {
+	case CaseStmt:
+		llvm_switch_label(l, stmt, data.body)
+	case DefaultStmt:
+		llvm_switch_label(l, stmt, data.body)
+	case CompoundStmt:
+		for item in ast_list(l.c.ast, data.items) {
+			llvm_statement_block(l)
+			llvm_switch_body(l, item)
+		}
+	case:
+		llvm_statement(l, stmt)
+	}
+}
+
+// llvm_switch_label opens the block of one label of the switch being built and
+// fills it. A label the switch does not know, because it belongs to a switch
+// nested in this one, keeps the plain statement path.
+llvm_switch_label :: proc(l: ^Llvm, stmt: NodeId, body: Stmt) {
+	block, known := l.case_blocks[stmt]
+	if !known {
+		llvm_statement(l, body)
+		return
+	}
+	llvm_terminate(l, block)
+	LLVMPositionBuilderAtEnd(l.builder, block)
+	llvm_switch_body(l, body)
 }
 
 // llvm_collect_cases lists the cases and the default of a switch body, in order,

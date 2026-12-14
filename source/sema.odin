@@ -68,6 +68,9 @@ Sema :: struct {
 	// matched once the whole body was seen.
 	labels: map[StringId]NodeId,
 	gotos:  [dynamic]Goto,
+	// The case values and the default of every switch being checked, innermost
+	// last: one switch may not repeat a value and may have only one default.
+	switch_labels: [dynamic]SwitchLabels,
 }
 
 sema_init :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) {
@@ -92,6 +95,10 @@ sema_destroy :: proc(s: ^Sema) {
 	delete(s.tags)
 	delete(s.labels)
 	delete(s.gotos)
+	for state in s.switch_labels {
+		delete(state.values)
+	}
+	delete(s.switch_labels)
 	s^ = {}
 }
 

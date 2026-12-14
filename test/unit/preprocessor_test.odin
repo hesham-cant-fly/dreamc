@@ -311,10 +311,12 @@ test_pp_warnings :: proc(t: ^testing.T) {
 test_pp_null_directive_pragma_line :: proc(t: ^testing.T) {
 	expect_pp(t, "#\n# /* c */\nx\n", "x\n")
 	expect_pp(t, "#pragma once\nx\n", "x\n")
-	// #line is accepted and ignored with a warning.
+	// #line renumbers the lines after it, which the dump shows as a change of
+	// place, and it is no longer a warning.
 	text, report := pp_run("#line 10\nx\n")
-	testing.expect_value(t, text, "x\n")
-	testing.expect(t, strings.contains(report, "#line"), report)
+	testing.expect(t, strings.contains(text, "x"), text)
+	testing.expect(t, strings.contains(text, "test.c:10"), text)
+	testing.expect(t, !strings.contains(report, "#line"), report)
 }
 
 @(test)

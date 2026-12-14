@@ -192,7 +192,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    mode with a diagnostic that names the feature. __STDC_VERSION__ is 201112L
    under C11 and 199901L under C99
 ** DONE _Static_assert, at file scope and in a block
-** DONE _Alignas and _Alignof, on an object and on a type
+** PART _Alignof is done, on a type and on an object. _Alignas is parsed and then
+   ignored: the object keeps its natural alignment, so a global declared
+   "_Alignas(16) int n;" is written with .align 8 and the LLVM backend gives it no
+   alignment at all. What is missing is an alignment override on the symbol that
+   both backends read when they place the object, and the composite rule of
+   6.7.2.1 with its errors (an alignment weaker than the type's, a requested
+   alignment that is not a power of two). See TODO.org.
 ** DONE _Noreturn, which is a promise about control flow and changes no code
 ** DONE _Atomic: an object of an atomic type is read and written as one
    operation. A compound assignment and ++ or -- are a locked compare-and-exchange

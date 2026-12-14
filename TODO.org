@@ -151,3 +151,9 @@
    come from the parameter "cols" at run time. Making the types compatible alone
    turns a clear error into wrong code, which is why the error is still there. A
    one dimensional parameter works.
+** TODO _Alignas does nothing: the declaration's alignment is parsed into
+   DeclSpecs.alignment and then never used. It needs a per-symbol alignment that
+   both backends apply to globals and locals, the composite rule of 6.7.2.1 (the
+   stricter of the requested and the natural alignment), and the two errors: an
+   alignment weaker than the type's, and one that is not a power of two. The
+   CONFORMANCE line for it is PART until then.

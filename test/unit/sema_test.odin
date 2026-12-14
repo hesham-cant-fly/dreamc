@@ -283,3 +283,32 @@ sema_reports_two_definitions :: proc(t: ^testing.T) {
 	testing.expect(t, !ok)
 	testing.expect(t, strings.contains(report, "is defined twice"))
 }
+
+@(test)
+sema_reports_a_repeated_case_value :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { switch (1) { case 1: break; case 1: break; } return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "another case of this switch already has the value"))
+}
+
+@(test)
+sema_reports_a_second_default :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { switch (1) { default: break; default: break; } return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a switch may have only one 'default'"))
+}
+
+@(test)
+sema_allows_one_value_in_two_switches :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { switch (1) { case 1: break; } switch (2) { case 1: break; } return 0; }\n")
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}

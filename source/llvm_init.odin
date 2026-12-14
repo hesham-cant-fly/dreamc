@@ -58,11 +58,13 @@ llvm_block_static :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, init: Nod
 // while the function runs. The count is kept as well, since sizeof of the array
 // needs it (6.5.3.4).
 llvm_declare_vla :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, bound: NodeId) {
-	element := llvm_element_type(&l.c.pool.types, type_id)
-	count := llvm_convert(l, llvm_value(l, bound), l.c.ast.nodes[bound].type, TYPE_LLONG)
-	slot := LLVMBuildArrayAlloca(l.builder, llvm_type(l, element), count, "")
+	// The object takes as many bytes as its type works out to, which for an array
+	// of arrays is every bound multiplied together.
+	_ = bound
+	size := llvm_type_size(l, type_id)
+	slot := LLVMBuildArrayAlloca(l.builder, llvm_int_type(l, 1), size, "")
 	l.values[symbol] = slot
-	l.vla_sizes[symbol] = count
+	l.vla_sizes[symbol] = size
 }
 
 // llvm_compound_literal makes a compound literal an object of its own, in a slot

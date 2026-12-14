@@ -20,16 +20,45 @@ llvm_index_address :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> LLV
 		indices := [2]LLVMValueRef{zero, index_64}
 		return LLVMBuildGEP2(l.builder, llvm_type(l, array_type), base, raw_data(indices[:]), 2, "")
 	}
-	base := type_is_array(types, array_type) ? llvm_value(l, expression.array) : llvm_value(l, expression.array)
+	base := llvm_value(l, expression.array)
+	if llvm_is_vla_type(types, element) {
+		// The size of an element is a value, so the step is one too.
+		offset := LLVMBuildMul(l.builder, index_64, llvm_type_size(l, element), "")
+		indices := [1]LLVMValueRef{offset}
+		return LLVMBuildGEP2(l.builder, llvm_int_type(l, 1), base, raw_data(indices[:]), 1, "")
+	}
 	indices := [1]LLVMValueRef{index_64}
 	return LLVMBuildGEP2(l.builder, llvm_type(l, element), base, raw_data(indices[:]), 1, "")
 }
 
 // llvm_is_vla_type reports whether a type is an array whose length is only known
-// while the program runs.
+// while the program runs, or an array of one: the size of either is a value, not a
+// number.
 llvm_is_vla_type :: proc(types: ^Types, type_id: TypeId) -> bool {
 	data, is_array := types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data.(ArrayType)
-	return is_array && data.kind == .Variable
+	if !is_array {
+		return false
+	}
+	return data.kind == .Variable || llvm_is_vla_type(types, data.element)
+}
+
+// llvm_type_size is the byte size of a type as a value: a number when the type is
+// one the compiler knows the size of, and the product of the bounds the
+// declaration gave when it is a variable length array (6.5.3.4).
+llvm_type_size :: proc(l: ^Llvm, type_id: TypeId) -> LLVMValueRef {
+	types := &l.c.pool.types
+	value := types_unqualified(types, type_strip_atomic(types, type_id))
+	integer_type := llvm_type(l, TYPE_LLONG)
+	if !llvm_is_vla_type(types, value) {
+		return LLVMConstInt(integer_type, type_size(types, value), 0)
+	}
+	array := types_get(types, value).data.(ArrayType)
+	element := llvm_type_size(l, array.element)
+	if array.kind != .Variable {
+		return LLVMBuildMul(l.builder, element, LLVMConstInt(integer_type, array.count, 0), "")
+	}
+	count := llvm_convert(l, llvm_value(l, array.bound), l.c.ast.nodes[array.bound].type, TYPE_LLONG)
+	return LLVMBuildMul(l.builder, count, element, "")
 }
 
 // llvm_member_address is the address of a member: the address of the object plus

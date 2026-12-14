@@ -155,12 +155,16 @@ llvm_generic :: proc(l: ^Llvm, expression: GenericExpr) -> LLVMValueRef {
 // llvm_sizeof is the size of an expression's type. A variable length array only
 // knows its size while the function runs, and its declaration kept that size.
 llvm_sizeof :: proc(l: ^Llvm, expression: SizeofExpr) -> LLVMValueRef {
+	// A variable length array only knows its size while the function runs, and its
+	// declaration kept that size; an element of one, or a type that holds one, is
+	// worked out from the bounds.
 	if symbol := l.c.ast.nodes[expression.operand].symbol; symbol != NO_SYMBOL {
-		if count, is_vla := l.vla_sizes[symbol]; is_vla {
-			type_id := l.c.sema.symbols[symbol].type
-			element := type_size(&l.c.pool.types, llvm_element_type(&l.c.pool.types, type_id))
-			return llvm_multiply_by(l, count, i64(element))
+		if size, is_vla := l.vla_sizes[symbol]; is_vla {
+			return size
 		}
+	}
+	if llvm_is_vla_type(&l.c.pool.types, l.c.ast.nodes[expression.operand].type) {
+		return llvm_type_size(l, l.c.ast.nodes[expression.operand].type)
 	}
 	return LLVMConstInt(llvm_type(l, TYPE_ULONG), type_size(&l.c.pool.types, l.c.ast.nodes[expression.operand].type), 0)
 }

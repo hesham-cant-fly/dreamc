@@ -184,18 +184,25 @@ x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 }
 
 x86_index_addr :: proc(f: ^X86, node: NodeId, expression: IndexExpr) {
+	types := &f.c.pool.types
 	array_type := f.c.ast.nodes[expression.array].type
-	element := x86_element_type(&f.c.pool.types, array_type)
-	size := type_size(&f.c.pool.types, element)
+	element := x86_element_type(types, array_type)
 	// The address of the array itself, which is the pointer it decays to.
-	if type_is_array(&f.c.pool.types, array_type) {
+	if type_is_array(types, array_type) {
 		x86_addr(f, expression.array)
 	} else {
 		x86_expr(f, expression.array)
 	}
 	x86_emit(f, "pushq %%rax")
 	x86_expr(f, expression.index)
-	if size != 1 {
+	if x86_is_vla_type(f, element) {
+		// The size of an element is a value: the index is kept and the size worked
+		// out beside it.
+		x86_emit(f, "pushq %%rax")
+		x86_type_size_expr(f, element)
+		x86_emit(f, "popq %%rcx")
+		x86_emit(f, "imulq %%rcx, %%rax")
+	} else if size := type_size(types, element); size != 1 {
 		x86_emit(f, "imulq $%d, %%rax", size)
 	}
 	x86_emit(f, "popq %%rcx")
@@ -364,13 +371,18 @@ x86_sizeof_expr :: proc(f: ^X86, expression: SizeofExpr) {
 			return
 		}
 	}
+	// An element of a variable length array is a variable length array of its own,
+	// and so is a type name that holds one.
+	if x86_is_vla_type(f, f.c.ast.nodes[expression.operand].type) {
+		x86_type_size_expr(f, f.c.ast.nodes[expression.operand].type)
+		return
+	}
 	x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, f.c.ast.nodes[expression.operand].type))
 }
 
 @(private = "file")
 x86_sizeof_type_expr :: proc(f: ^X86, expression: SizeofTypeExpr) {
-	type_id := sema_type_name_type(f.c.sema, expression.type)
-	x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, type_id))
+	x86_type_size_expr(f, sema_type_name_type(f.c.sema, expression.type))
 }
 
 @(private = "file")
@@ -596,10 +608,7 @@ x86_add :: proc(f: ^X86, operand_type: TypeId) {
 	// A pointer steps by whole elements, and so does an array, which has decayed to
 	// the address of its first one (6.5.6).
 	if type_is_pointer(&f.c.pool.types, operand_type) || type_is_array(&f.c.pool.types, operand_type) {
-		step := type_size(&f.c.pool.types, x86_element_type(&f.c.pool.types, operand_type))
-		if step != 1 {
-			x86_emit(f, "imulq $%d, %%rcx", step)
-		}
+		x86_scale_by_type(f, x86_element_type(&f.c.pool.types, operand_type))
 	}
 	x86_emit(f, "addq %%rcx, %%rax")
 }
@@ -612,10 +621,7 @@ x86_sub :: proc(f: ^X86, expression: BinaryExpr, operand_type: TypeId) {
 	// pointer is a count of elements, which is a division (6.5.6).
 	pointer := type_is_pointer(types, operand_type) || type_is_array(types, operand_type)
 	if pointer && !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
-		step := type_size(types, x86_element_type(types, operand_type))
-		if step != 1 {
-			x86_emit(f, "imulq $%d, %%rcx", step)
-		}
+		x86_scale_by_type(f, x86_element_type(types, operand_type))
 	}
 	x86_emit(f, "subq %%rcx, %%rax")
 	if !type_is_pointer(types, operand_type) || !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {

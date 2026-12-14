@@ -30,7 +30,11 @@ llvm_pointer_arithmetic :: proc(
 		left := LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.left), integer_type, "")
 		right := LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.right), integer_type, "")
 		distance := LLVMBuildSub(l.builder, left, right, "")
-		size := i64(type_size(types, llvm_element_type(types, left_type)))
+		element := llvm_element_type(types, left_type)
+		if llvm_is_vla_type(types, element) {
+			return LLVMBuildSDiv(l.builder, distance, llvm_type_size(l, element), ""), true
+		}
+		size := i64(type_size(types, element))
 		return llvm_divide_by(l, distance, size), true
 	}
 	// "i + p" steps by whole elements just as "p + i" does.
@@ -45,9 +49,14 @@ llvm_pointer_arithmetic :: proc(
 	if type_is_array(types, pointer_type_id) {
 		pointer = llvm_decay(l, pointer, pointer_type_id)
 	}
-	size := i64(type_size(types, llvm_element_type(types, pointer_type_id)))
 	count := llvm_convert(l, llvm_value(l, integer_node), l.c.ast.nodes[integer_node].type, TYPE_LLONG)
-	step := llvm_multiply_by(l, count, size)
+	element := llvm_element_type(types, pointer_type_id)
+	step: LLVMValueRef
+	if llvm_is_vla_type(types, element) {
+		step = LLVMBuildMul(l.builder, count, llvm_type_size(l, element), "")
+	} else {
+		step = llvm_multiply_by(l, count, i64(type_size(types, element)))
+	}
 	base := LLVMBuildPtrToInt(l.builder, pointer, integer_type, "")
 	sum := expression.op == .Add ? LLVMBuildAdd(l.builder, base, step, "") : LLVMBuildSub(l.builder, base, step, "")
 	return LLVMBuildIntToPtr(l.builder, sum, pointer_type, ""), true

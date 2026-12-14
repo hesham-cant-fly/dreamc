@@ -116,7 +116,7 @@ sema_array_type :: proc(s: ^Sema, element: TypeId, id: NodeId, array: ArrayDecla
 		// checked as a value even so: the backend works it out at run time, and it
 		// needs the type of the expression to do that.
 		sema_value(s, array.size)
-		return types_add_variable_array(&s.pool.types, element)
+		return types_add_variable_array(&s.pool.types, element, array.size)
 	}
 	if count < 0 {
 		sema_error(s, id, "an array cannot have a negative size")

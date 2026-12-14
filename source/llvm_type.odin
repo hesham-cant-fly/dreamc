@@ -94,9 +94,9 @@ llvm_type_make :: proc(l: ^Llvm, type_id: TypeId) -> LLVMTypeRef {
 	case PointerType:
 		return LLVMPointerTypeInContext(l.ctx, 0)
 	case ArrayType:
-		if data.kind == .Variable {
-			// A variable length array is an object the program allocates, so what
-			// names it is a pointer to its first element.
+		if data.kind == .Variable || llvm_is_vla_type(types, data.element) {
+			// A variable length array, or an array of one, is an object the program
+			// allocates: what names it is a pointer to its first byte.
 			return LLVMPointerTypeInContext(l.ctx, 0)
 		}
 		count := data.kind == .Fixed ? data.count : 0

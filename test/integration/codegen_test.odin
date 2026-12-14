@@ -255,3 +255,35 @@ test_unreadable_float_constant_is_reported :: proc(t: ^testing.T) {
 	testing.expect(t, !ok)
 	testing.expect(t, strings.contains(report, "cannot read the floating point constant"), report)
 }
+
+@(test)
+test_unreadable_float_constant_in_every_place_it_may_stand :: proc(t: ^testing.T) {
+	// The same constant where an initial value, a cast, a return and a negative
+	// value put it: each is reported, and none of them crashes the compiler.
+	sources := []string{
+		"double g = 1e400;\nint main(void) { return 0; }\n",
+		"float g = 1e400;\nint main(void) { return 0; }\n",
+		"int main(void) { static double d = 1e400; return 0; }\n",
+		"double a[2] = {1e400};\nint main(void) { return 0; }\n",
+		"int main(void) { return (int)1e400; }\n",
+		"float f(void) { return 1e400; }\nint main(void) { return 0; }\n",
+		"int main(void) { double d = -1e400; return d > 0; }\n",
+		"int main(void) { _Bool b = 1e400; return b; }\n",
+	}
+	for source in sources {
+		report, ok := compile_object("big.c", source, ".build/programs/big.o")
+		testing.expectf(t, !ok, "no diagnostic for:\n%s", source)
+		testing.expectf(t, strings.contains(report, "constant"), "%s\n%s", source, report)
+		delete(report)
+	}
+}
+
+@(test)
+test_float_constant_out_of_range_in_hex_is_infinity :: proc(t: ^testing.T) {
+	// A hexadecimal constant too large for a double is infinity, which is what gcc
+	// makes of it too: it is not an error (6.4.4.2p4 leaves the value undefined
+	// rather than making it a constraint).
+	report, ok := compile_object("hex.c", "double d = 0x1p9999;\nint main(void) { return d > 0; }\n", ".build/programs/hex.o")
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}

@@ -515,9 +515,61 @@ x86_parameter_symbol :: proc(f: ^X86, declared: NodeId) -> SymbolId {
 // x86_is_vla reports whether a symbol is a variable length array, whose size is
 // only known while the function runs.
 x86_is_vla :: proc(f: ^X86, symbol: SymbolId) -> bool {
+	return x86_is_vla_type(f, f.c.sema.symbols[symbol].type)
+}
+
+// x86_is_vla_type says whether a type is a variable length array, or holds one as
+// its element, which is what makes its size a value worked out while the program
+// runs rather than a number (6.5.3.4, 6.7.5.2).
+x86_is_vla_type :: proc(f: ^X86, type_id: TypeId) -> bool {
 	types := &f.c.pool.types
-	array, ok := types_get(types, type_strip_atomic(types, f.c.sema.symbols[symbol].type)).data.(ArrayType)
-	return ok && array.kind == .Variable
+	array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
+	if !is_array {
+		return false
+	}
+	return array.kind == .Variable || x86_is_vla_type(f, array.element)
+}
+
+// x86_type_size_expr leaves the byte size of a type in %rax. The size of an array
+// of a bound that is only known while the program runs is that bound times the
+// size of an element, and an element may be an array of its own.
+x86_type_size_expr :: proc(f: ^X86, type_id: TypeId) {
+	types := &f.c.pool.types
+	value := type_strip_atomic(types, type_id)
+	if !x86_is_vla_type(f, value) {
+		x86_emit(f, "movq $%d, %%rax", type_size(types, value))
+		return
+	}
+	array := types_get(types, value).data.(ArrayType)
+	if array.kind != .Variable {
+		// A fixed array of an element whose size is a value: the count is a number.
+		x86_type_size_expr(f, array.element)
+		x86_emit(f, "imulq $%d, %%rax", array.count)
+		return
+	}
+	x86_expr(f, array.bound)
+	x86_emit(f, "pushq %%rax")
+	x86_type_size_expr(f, array.element)
+	x86_emit(f, "popq %%rcx")
+	x86_emit(f, "imulq %%rcx, %%rax")
+}
+
+// x86_scale_by_type multiplies the count in %rcx by the size of an element type,
+// which is a value worked out while the program runs when the element is a
+// variable length array.
+x86_scale_by_type :: proc(f: ^X86, element: TypeId) {
+	if x86_is_vla_type(f, element) {
+		x86_emit(f, "pushq %%rax")
+		x86_type_size_expr(f, element)
+		x86_emit(f, "movq %%rax, %%rdx")
+		x86_emit(f, "popq %%rax")
+		x86_emit(f, "imulq %%rdx, %%rcx")
+		return
+	}
+	step := type_size(&f.c.pool.types, element)
+	if step != 1 {
+		x86_emit(f, "imulq $%d, %%rcx", step)
+	}
 }
 
 // x86_vla_bound is the expression that gives the length of a VLA declarator.
@@ -1113,15 +1165,7 @@ x86_case_body :: proc(f: ^X86, stmt: NodeId, body: NodeId) {
 // declared inside a loop is not freed between iterations.
 @(private = "file")
 x86_declare_vla :: proc(f: ^X86, symbol: SymbolId, declarator: NodeId) {
-	types := &f.c.pool.types
-	array := types_get(types, type_strip_atomic(types, f.c.sema.symbols[symbol].type)).data.(ArrayType)
-	element_size := type_size(types, array.element)
-	if bound := x86_vla_bound(f, declarator); bound != NULL_NODE {
-		x86_expr(f, bound)
-	} else {
-		x86_emit(f, "movq $1, %%rax")
-	}
-	x86_emit(f, "imulq $%d, %%rax", element_size)
+	x86_type_size_expr(f, f.c.sema.symbols[symbol].type)
 	// The size the object really has is what sizeof reports (6.5.3.4); the room
 	// taken from the stack is that size rounded up, which keeps later calls aligned.
 	x86_emit(f, "movq %%rax, -%d(%%rbp)", f.vla_sizes[symbol])

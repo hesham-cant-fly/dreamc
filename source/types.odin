@@ -77,6 +77,9 @@ ArrayType :: struct {
 	count:   u64,
 	// Nonzero for Variable arrays so that each one stays a distinct type.
 	unique:  u32,
+	// For a variable length array, the expression the declaration gave as the
+	// bound: the size is worked out from it while the program runs (6.7.5.2).
+	bound:   NodeId,
 }
 
 FunctionType :: struct {
@@ -374,9 +377,9 @@ types_add_incomplete_array :: proc(types: ^Types, element: TypeId) -> TypeId {
 }
 
 // Every variable length array is its own type.
-types_add_variable_array :: proc(types: ^Types, element: TypeId) -> TypeId {
+types_add_variable_array :: proc(types: ^Types, element: TypeId, bound := NULL_NODE) -> TypeId {
 	types.next_unique += 1
-	return types_intern(types, ArrayType{element = element, kind = .Variable, unique = types.next_unique})
+	return types_intern(types, ArrayType{element = element, kind = .Variable, unique = types.next_unique, bound = bound})
 }
 
 types_add_function :: proc(

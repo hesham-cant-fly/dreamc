@@ -485,12 +485,14 @@ parser_at_decl_spec :: proc(p: ^Parser, specs: ^DeclSpecs) -> bool {
 
 // parse_decl_specs reads the specifier-qualifier-list of a declaration.
 parse_decl_specs :: proc(p: ^Parser) -> DeclSpecs {
-	specs := DeclSpecs{type = NULL_NODE, alignment = NULL_NODE}
+	specs := DeclSpecs{type = NULL_NODE}
 	builtins := make([dynamic]NodeId, context.temp_allocator)
+	alignments := make([dynamic]NodeId, context.temp_allocator)
 	for !p.failed && parser_at_decl_spec(p, &specs) {
-		parse_one_spec(p, &specs, &builtins)
+		parse_one_spec(p, &specs, &builtins, &alignments)
 	}
 	specs.builtins = ast_add_list(p.ast, builtins[:])
+	specs.alignments = ast_add_list(p.ast, alignments[:])
 	return specs
 }
 
@@ -521,7 +523,7 @@ parser_c11_keyword :: proc(p: ^Parser, token: Token) -> (allowed: bool, checked:
 }
 
 // parse_one_spec reads the one specifier the parser is looking at.
-parse_one_spec :: proc(p: ^Parser, specs: ^DeclSpecs, builtins: ^[dynamic]NodeId) {
+parse_one_spec :: proc(p: ^Parser, specs: ^DeclSpecs, builtins: ^[dynamic]NodeId, alignments: ^[dynamic]NodeId) {
 	if allowed, checked := parser_c11_keyword(p, p.tok); checked && !allowed {
 		return
 	}
@@ -545,7 +547,7 @@ parse_one_spec :: proc(p: ^Parser, specs: ^DeclSpecs, builtins: ^[dynamic]NodeId
 	case .KwEnum:
 		specs.type = parse_enum_type(p)
 	case .KwAlignas:
-		specs.alignment = parse_alignas(p)
+		append(alignments, parse_alignas(p))
 	case .Identifier:
 		span := pp_location(p.tok)
 		specs.type = parser_node(p, span, TypedefName{name = pool_string(p.pool, p.tok.name)})

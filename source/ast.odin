@@ -257,9 +257,9 @@ DeclSpecs :: struct {
 	builtins:   List, // BuiltinSpec
 	// One of: StructType, EnumType, TypedefName, AtomicType. Or NULL_NODE.
 	type:       NodeId,
-	// _Alignas ( type-name | constant-expression ).
-	// One of: TypeName, any expression. Or NULL_NODE.
-	alignment:  NodeId,
+	// _Alignas ( type-name | constant-expression ), once for each one written.
+	// One of: TypeName, any expression.
+	alignments: List,
 }
 
 TypedefName :: struct {

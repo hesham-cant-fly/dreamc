@@ -11,12 +11,14 @@
         "builtins": [
           "int"
         ],
-        "alignment": {
-          "kind": "int_literal",
-          "value": 16,
-          "base": "decimal",
-          "suffix": ""
-        }
+        "alignments": [
+          {
+            "kind": "int_literal",
+            "value": 16,
+            "base": "decimal",
+            "suffix": ""
+          }
+        ]
       },
       "declarators": [
         {
@@ -82,23 +84,25 @@
                 "builtins": [
                   "int"
                 ],
-                "alignment": {
-                  "kind": "type_name",
-                  "text": "double",
-                  "specs": {
-                    "kind": "decl_specs",
+                "alignments": [
+                  {
+                    "kind": "type_name",
                     "text": "double",
-                    "qualifiers": [],
-                    "builtins": [
-                      "double"
-                    ]
-                  },
-                  "declarator": {
-                    "kind": "declarator",
-                    "text": "",
-                    "pointers": []
+                    "specs": {
+                      "kind": "decl_specs",
+                      "text": "double",
+                      "qualifiers": [],
+                      "builtins": [
+                        "double"
+                      ]
+                    },
+                    "declarator": {
+                      "kind": "declarator",
+                      "text": "",
+                      "pointers": []
+                    }
                   }
-                }
+                ]
               },
               "fields": [
                 {

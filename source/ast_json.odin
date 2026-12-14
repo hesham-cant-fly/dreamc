@@ -437,9 +437,9 @@ dump_json_specs :: proc(j: ^AstJson, specs: DeclSpecs) {
 	json_key_strings(j, "builtins", builtins[:])
 	json_node_member(j, "type", specs.type)
 	// An alignment specifier is a part of the declaration like any other, and it
-	// is only there when the source asked for one (6.7.5).
-	if specs.alignment != NULL_NODE {
-		json_node_member(j, "alignment", specs.alignment)
+	// is only there when the source asked for one, once for each one (6.7.5).
+	if len(ast_list(j.ast, specs.alignments)) > 0 {
+		json_node_list(j, "alignments", specs.alignments)
 	}
 	json_close(j, "}")
 }

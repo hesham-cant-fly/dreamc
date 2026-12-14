@@ -564,3 +564,18 @@ sema_reports_type_specifiers_that_name_no_type :: proc(t: ^testing.T) {
 		parse_fixture_destroy(&f)
 	}
 }
+
+@(test)
+sema_alignas_takes_the_strictest_specifier :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// More than one alignment specifier is allowed, and the object or member gets
+	// the strictest of them (6.7.5p5).
+	report, ok := check_source(&f, `struct s { char c; _Alignas(8) _Alignas(32) int v; };
+_Static_assert(_Alignof(struct s) == 32, "the strictest alignment is the one the member asked for");
+_Static_assert(sizeof(struct s) == 64, "the member starts at 32 and the record is padded to 64");
+int main(void) { return 0; }
+`)
+	defer delete(report)
+	testing.expectf(t, ok, "%s", report)
+}

@@ -271,8 +271,8 @@ sema_declared_item :: proc(s: ^Sema, declaration: Declaration, item: NodeId, bas
 	declarator := init_declarator.declarator
 	type_id := declared_type(s, base, init_declarator)
 	if declaration.specs.storage == .Typedef {
-		if declaration.specs.alignment != NULL_NODE {
-			sema_error(s, declaration.specs.alignment, "a typedef cannot ask for an alignment")
+		if alignments := ast_list(s.ast, declaration.specs.alignments); len(alignments) > 0 {
+			sema_error(s, alignments[0], "a typedef cannot ask for an alignment")
 		}
 		sema_define_typedef(s, declarator, type_id)
 		return
@@ -388,19 +388,24 @@ sema_alignment :: proc(s: ^Sema, node: NodeId, type_id: TypeId) -> u64 {
 // (6.7.5p2). It is 0 when the declaration asked for none, and the object keeps
 // the alignment of its type.
 sema_alignment_object :: proc(s: ^Sema, declaration: Declaration, type_id: TypeId, is_automatic: bool) -> u64 {
-	node := declaration.specs.alignment
-	if node == NULL_NODE {
+	nodes := ast_list(s.ast, declaration.specs.alignments)
+	if len(nodes) == 0 {
 		return 0
 	}
 	if type_is_function(&s.pool.types, type_id) {
-		sema_error(s, node, "a function cannot ask for an alignment")
+		sema_error(s, nodes[0], "a function cannot ask for an alignment")
 		return 0
 	}
 	if declaration.specs.storage == .Register {
-		sema_error(s, node, "an object declared register cannot ask for an alignment")
+		sema_error(s, nodes[0], "an object declared register cannot ask for an alignment")
 		return 0
 	}
-	alignment := sema_alignment(s, node, type_id)
+	// More than one specifier is allowed, and the strictest of them is the one the
+	// object gets (6.7.5p5).
+	alignment: u64 = 0
+	for node in nodes {
+		alignment = max(alignment, sema_alignment(s, node, type_id))
+	}
 	_ = is_automatic
 	return alignment
 }
@@ -500,8 +505,8 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 		sema_error(s, function.declarator, "'%s' is defined as a function but has type %s", sema_name(s, name), type_string(s, type_id))
 		return
 	}
-	if function.specs.alignment != NULL_NODE {
-		sema_error(s, function.specs.alignment, "a function cannot ask for an alignment")
+	if alignments := ast_list(s.ast, function.specs.alignments); len(alignments) > 0 {
+		sema_error(s, alignments[0], "a function cannot ask for an alignment")
 	}
 	// A definition may only be extern or static (6.9.1p2).
 	if function.specs.storage == .Typedef || function.specs.storage == .Auto || function.specs.storage == .Register {

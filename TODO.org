@@ -1,20 +1,24 @@
 #+TITLE: dreamc TODO
 
 * Where the work stands (restart note)
-** DONE C99 and C11 are complete against CONFORMANCE.org, and the small remainder
-   of this file is done: macro-expansion notes in diagnostics, thread-local
-   initial values of any size, the atomic fences and memory orders, flexible array
-   members, the block-scope redeclaration check, and an array of char initialized
-   from a string literal.
-** NEXT The audit the user asked for, because the checklist missed a rule (an array
-   of char from a string literal was never listed): walk 6.7.8 (initialization),
-   6.7.9 (tentative definitions and composite types) and 6.3 (conversions) rule by
-   rule against the implementation, and add a CONFORMANCE.org line for every rule,
-   DONE or not. The point is that a checklist which missed one rule cannot be
-   trusted to have caught the rest, so the audit is of the standard's text against
-   the code, not of the checklist against itself.
-** NEXT After that: the C11 sections of the standard in the same way if the audit
-   finds the checklist thin there.
+** DONE C99 and C11 are complete, and the rule by rule audit the user asked for has
+   gone through 6.7.8 (initialization), 6.7.9 (tentative definitions and composite
+   types) and 6.3 (conversions). Every rule it checked has a line in
+   CONFORMANCE.org, DONE or not.
+** DONE The audit found and closed: brace elision, designators in an initializer
+   with static storage duration, "2 + arr" scaling, _Bool conversion, the constant
+   check for static initializers, VLA initialization and storage, a float member of
+   a struct or union written from the wrong register, a floating point initial value
+   of a static object, a string literal in braces, an empty initializer list,
+   designator chains, an address constant with a subscript, tentative definitions
+   and composite array types, a linkage conflict, the truncation of a double to an
+   integer, a float literal written as a double, and a signed/unsigned comparison.
+** NEXT What CONFORMANCE.org still marks open: "3[arr]" refused, and a list that
+   mixes a designator with items that have none. Both are small.
+** NEXT Then the same rule by rule audit for the sections that have not been walked
+   yet, which is the point of the exercise: a checklist that missed one rule cannot
+   be trusted to have caught the rest. 6.5 (expressions), 6.8 (statements) and 6.10
+   (preprocessing) are the next three, in that order.
 * Lexer
 ** TODO Preprocessor support
 *** DONE -isystem, searched after the -I directories

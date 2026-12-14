@@ -51,12 +51,16 @@ X86 :: struct {
 	// Where the hidden pointer of a call that returns a big aggregate is kept:
 	// %rdi holds it at entry, and the body is free to use %rdi afterwards.
 	return_pointer_slot: u64,
+	// The slot that holds the byte size of each variable length array, which is
+	// what sizeof of one needs at run time. A VLA's own slot holds its address.
+	vla_sizes: map[SymbolId]u64,
 }
 
 x86_64_emit :: proc(c: ^Codegen) {
 	f := X86{c = c, b = c.out}
 	defer delete(f.frame)
 	defer delete(f.temp_slots)
+	defer delete(f.vla_sizes)
 	defer delete(f.jumps)
 	defer delete(f.breaks)
 	defer delete(f.continues)
@@ -269,6 +273,33 @@ x86_parameter_symbol :: proc(f: ^X86, declared: NodeId) -> SymbolId {
 	return NO_SYMBOL
 }
 
+// x86_is_vla reports whether a symbol is a variable length array, whose size is
+// only known while the function runs.
+x86_is_vla :: proc(f: ^X86, symbol: SymbolId) -> bool {
+	types := &f.c.pool.types
+	array, ok := types_get(types, type_strip_atomic(types, f.c.sema.symbols[symbol].type)).data.(ArrayType)
+	return ok && array.kind == .Variable
+}
+
+// x86_vla_bound is the expression that gives the length of a VLA declarator.
+x86_vla_bound :: proc(f: ^X86, declarator: NodeId) -> NodeId {
+	inner := declarator
+	for {
+		data, ok := f.c.ast.nodes[inner].data.(Declarator)
+		if !ok || data.direct == NULL_NODE {
+			return NULL_NODE
+		}
+		#partial switch direct in f.c.ast.nodes[data.direct].data {
+		case ArrayDeclarator:
+			return direct.size
+		case IdentDeclarator, ParenDeclarator:
+			inner = data.direct
+		case:
+			return NULL_NODE
+		}
+	}
+}
+
 // x86_allocate_statements walks the statements and gives a slot to every object
 // the block declares.
 @(private = "file")
@@ -316,9 +347,17 @@ x86_allocate_declaration :: proc(f: ^X86, declaration: Declaration) {
 	for item in ast_list(f.c.ast, declaration.items) {
 		init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
 		symbol := x86_symbol_of(f, init_declarator.declarator)
-		if symbol != NO_SYMBOL {
-			x86_allocate_slot(f, symbol, init_declarator.declarator)
+		if symbol == NO_SYMBOL {
+			continue
 		}
+		if x86_is_vla(f, symbol) {
+			// The object is not in the frame: the frame holds its address, and the
+			// byte size that sizeof and the declaration itself need.
+			f.frame[symbol] = x86_allocate_bytes(f, 8)
+			f.vla_sizes[symbol] = x86_allocate_bytes(f, 8)
+			continue
+		}
+		x86_allocate_slot(f, symbol, init_declarator.declarator)
 	}
 }
 
@@ -724,11 +763,39 @@ x86_case_body :: proc(f: ^X86, stmt: NodeId, body: NodeId) {
 	x86_statement(f, body)
 }
 
+// x86_declare_vla makes room for a variable length array on the stack: the bound
+// is worked out now, the stack pointer is lowered by the bytes it needs (rounded
+// to 16, which keeps later calls aligned), and the address and the byte size are
+// kept in the frame slots the declaration was given. C frees a VLA at the end of
+// its block (6.5.2.8); this restores the stack when the function returns, so a VLA
+// declared inside a loop is not freed between iterations.
+@(private = "file")
+x86_declare_vla :: proc(f: ^X86, symbol: SymbolId, declarator: NodeId) {
+	types := &f.c.pool.types
+	array := types_get(types, type_strip_atomic(types, f.c.sema.symbols[symbol].type)).data.(ArrayType)
+	element_size := type_size(types, array.element)
+	if bound := x86_vla_bound(f, declarator); bound != NULL_NODE {
+		x86_expr(f, bound)
+	} else {
+		x86_emit(f, "movq $1, %%rax")
+	}
+	x86_emit(f, "imulq $%d, %%rax", element_size)
+	x86_emit(f, "addq $15, %%rax")
+	x86_emit(f, "andq $-16, %%rax")
+	x86_emit(f, "subq %%rax, %%rsp")
+	x86_emit(f, "movq %%rax, -%d(%%rbp)", f.vla_sizes[symbol])
+	x86_emit(f, "movq %%rsp, -%d(%%rbp)", f.frame[symbol])
+}
+
 // x86_local_declaration stores the initializer of a local object in its slot.
 @(private = "file")
 x86_local_declaration :: proc(f: ^X86, declaration: Declaration) {
 	for item in ast_list(f.c.ast, declaration.items) {
 		init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
+		if symbol := x86_symbol_of(f, init_declarator.declarator); symbol != NO_SYMBOL && x86_is_vla(f, symbol) {
+			x86_declare_vla(f, symbol, init_declarator.declarator)
+			continue
+		}
 		if init_declarator.init == NULL_NODE {
 			continue
 		}

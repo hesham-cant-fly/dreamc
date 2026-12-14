@@ -107,7 +107,10 @@ sema_array_type :: proc(s: ^Sema, element: TypeId, id: NodeId, array: ArrayDecla
 	}
 	count, ok := sema_constant(s, array.size)
 	if !ok {
-		// A variable length array, allowed at block scope (6.7.5.2).
+		// A variable length array, allowed at block scope (6.7.5.2). The bound is
+		// checked as a value even so: the backend works it out at run time, and it
+		// needs the type of the expression to do that.
+		sema_value(s, array.size)
 		return types_add_variable_array(&s.pool.types, element)
 	}
 	if count < 0 {

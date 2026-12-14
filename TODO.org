@@ -2,43 +2,18 @@
 
 * Where the work stands (restart note)
 ** DONE Predefined macros, structs passed and returned by value, function
-   pointers, compound literals, bit-fields
-** NEXT A designator that names a member inside another member, as in
-   ".in.b = 8". Two places to change. sema_conv.odin: sema_init_item_field takes
-   only the first designator and then checks the value against that member's type,
-   so it must follow the rest of the chain (each designator's member type) and
-   check the value against the type it ends at. x86_64_expr.odin: x86_init_list
-   has no designator handling at all, so a designator does not even move the write
-   in the generated code; it needs the byte offset of the whole chain, added up
-   the way field_offset and bit_field_layout already add up a single member.
-   Nested braced initializers that are not designators already work.
-** NEXT VLAs. A variable length array is parsed and typed but gets a fixed slot
-   today, so "int a[n]" with n = 4 writes past the slot it was given: the size has
-   to be worked out at run time, the stack lowered by it at the declaration, and
-   the base pointer and the byte size kept in frame slots so indexing and sizeof
-   can use them. Restoring the stack at the end of the block is the other half.
-   Two attempts have been thrown away rather than committed; the tree is green.
-   The diagnostic asked for is done: at frame layout the VLA symbol's type prints
-   as "int[]" (an ArrayType of kind Variable, a real type id), so the symbol is
-   typed correctly and x86_is_vla is right about it. The TYPE_NONE that asserts
-   comes later, from a node the checker left untyped: type_decay is called with
-   TYPE_NONE (types.odin:573, via type_strip_atomic) when the body uses the array,
-   which points at the identifier node of "a" in "a[0]" having no type rather than
-   at the frame. So the next step is in sema: make sure the identifier of a VLA
-   object gets the array type on its node, the way any other object does, and only
-   then re-apply the frame side (which is written and was building: a pointer slot,
-   a size slot, the stack lowered at the declaration, the address read from the
-   slot, sizeof from the size slot).
-** DONE Braced initializers of global objects (x86_global_list).
-** DONE Hex float values, #line, _Pragma, #pragma (an unknown one is ignored)
-** NEXT -isystem: a directory searched like -I but after the -I ones, which is the
-   last preprocessor line in CONFORMANCE.org. Then K&R definitions (parsed, not
-   typed: the old style parameter list needs its own pass that gives the
-   parameters the types of the declarations before the body), then long double
-   and _Complex in the backend.
-** NEXT VLAs, with a diagnostic first: print the symbol's type and its kind at
-   frame layout for "int a[n]" before changing anything, so the TYPE_NONE that
-   crashed the first attempt is located rather than guessed at.
+   pointers, compound literals, bit-fields, nested designators, casts, address
+   constants, global braced initializers, hex floats, #line/_Pragma/#pragma,
+   -isystem, K&R definitions, long double, variable length arrays
+** NEXT _Complex in the backend. It is the only PART line left in
+   CONFORMANCE.org (6.2.5). A complex value is two doubles, sizeof is already
+   right at 16, and what is missing is the second half: an assignment from a
+   real leaves the imaginary half untouched and arithmetic works on the real
+   halves only. Start with a _Complex double local, zero its imaginary half on
+   assignment from a real, then + and -, then * and / with the Annex G formulas.
+** NEXT Then the two TODO lines left: the qualified types line (code generation
+   ignoring qualifiers is what C says, so it may only need rewording) and
+   "#pragma, and the standard library, which the target does not have".
 ** NEXT After C99 is all DONE, C11 behind --std=c99 and --std=c11 with a second
    section in CONFORMANCE.org.
 

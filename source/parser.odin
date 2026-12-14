@@ -1222,7 +1222,9 @@ parse_for_header :: proc(p: ^Parser) -> (header: ForHeader, ok: bool) {
 }
 
 // parse_for_init reads the first clause of a for statement, with its ';'. A
-// declaration brings its own ';', an expression does not.
+// declaration brings its own ';', an expression does not. The expression is
+// wrapped in a statement so it goes through the same paths as any other
+// expression statement: sema and code generation both dispatch on statements.
 @(private = "file")
 parse_for_init :: proc(p: ^Parser) -> (init: NodeId, ok: bool) {
 	init = NULL_NODE
@@ -1230,7 +1232,9 @@ parse_for_init :: proc(p: ^Parser) -> (init: NodeId, ok: bool) {
 		return parse_declaration(p), true
 	}
 	if !parser_at(p, .Semicolon) {
-		init = parse_expression(p)
+		start := parser_here(p)
+		expr := parse_expression(p)
+		init = parser_node(p, parser_span(p, start), ExprStmt{expr = expr})
 	}
 	return init, parser_expect(p, .Semicolon)
 }

@@ -140,6 +140,11 @@ x86_addr :: proc(f: ^X86, node: NodeId) {
 
 x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 	symbol := f.c.ast.nodes[node].symbol
+	// A VLA's slot holds where it is, not the object itself.
+	if _, is_vla := f.vla_sizes[symbol]; is_vla {
+		x86_emit(f, "movq -%d(%%rbp), %%rax", f.frame[symbol])
+		return
+	}
 	if symbol != NO_SYMBOL && symbol in f.frame {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.frame[symbol])
 		return
@@ -292,6 +297,14 @@ x86_comma_expr :: proc(f: ^X86, expression: CommaExpr) {
 
 @(private = "file")
 x86_sizeof_expr :: proc(f: ^X86, expression: SizeofExpr) {
+	// sizeof of a VLA is only known while the function runs, and the declaration
+	// kept it in the array's size slot.
+	if symbol := f.c.ast.nodes[expression.operand].symbol; symbol != NO_SYMBOL {
+		if slot, is_vla := f.vla_sizes[symbol]; is_vla {
+			x86_emit(f, "movq -%d(%%rbp), %%rax", slot)
+			return
+		}
+	}
 	x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, f.c.ast.nodes[expression.operand].type))
 }
 

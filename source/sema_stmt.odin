@@ -106,11 +106,13 @@ sema_loop_body :: proc(s: ^Sema, body: NodeId) {
 sema_for :: proc(s: ^Sema, loop: ForStmt) {
 	sema_push_scope(s)
 	if loop.init != NULL_NODE {
+		// A declaration is checked where it stands; an expression init is an
+		// expression statement and goes through the same path as one.
 		#partial switch data in s.ast.nodes[loop.init].data {
 		case Declaration:
 			sema_declaration(s, data)
-		case:
-			sema_expr(s, loop.init)
+		case ExprStmt:
+			sema_expr_statement(s, data)
 		}
 	}
 	sema_condition(s, loop.cond, "for")

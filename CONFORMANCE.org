@@ -34,7 +34,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    What is missing is the second half in the backend: two doubles per value, added
    and subtracted in pairs, multiplied and divided by the formulas of Annex G
 ** DONE Structures, unions, enumerations, pointers, arrays, function types
-** PART Variable length arrays: parsed and typed, not generated
+** DONE Variable length arrays: the bound is typed as a value, the size is
+   computed at run time, and the object lives in memory taken from the stack at
+   its declaration
 ** TODO Qualified types are typed; code generation ignores the qualifiers, as C says
 
 * 6.4.4 / 6.4.5 Constants
@@ -72,7 +74,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 * 6.8 Statements
 ** DONE Labeled, compound, expression, selection, iteration, jump statements
 ** DONE switch with case and default, break, continue, goto and labels
-** PART Variable length array declarations at block scope are typed, not generated
+** DONE Variable length array declarations at block scope: the frame holds the
+   object's address and its size, so the declaration lowers the stack pointer,
+   and sizeof and the array expression read the size slot
 
 * 6.9 External definitions
 ** DONE Function definitions with prototypes
@@ -122,7 +126,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Function pointers: a pointer to a function, &f, and a call through one
 ** DONE Compound literals: a struct literal as an argument, its address taken,
    and a scalar literal as a value
-** TODO Variable length arrays
+** DONE Variable length arrays: a declaration lowers %rsp by the bound in bytes
+   rounded to 16 and stores the pointer and the size in the frame; the frame is
+   restored from %rbp on return, so the space goes with the frame
 ** TODO #pragma, and the standard library, which the target does not have
 
 * Tests

@@ -1171,7 +1171,14 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 			if x86_is_long_double(&f.c.pool.types, type_id) {
 				x86_long_double_operand(f, init)
 			} else if x86_is_complex(&f.c.pool.types, type_id) {
-				x86_expr(f, init)
+				// A real number initializing a complex object gives its real part and
+				// leaves the imaginary part zero (6.7.8p11); only a complex value is
+				// an object whose address is the value.
+				if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[init].type) {
+					x86_expr(f, init)
+				} else {
+					x86_complex_from_real(f, init, init, type_id)
+				}
 			} else {
 				x86_addr(f, init)
 			}

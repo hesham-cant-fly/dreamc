@@ -104,7 +104,14 @@ x86_complex_cast :: proc(f: ^X86, node, operand: NodeId, from, to: TypeId) {
 x86_complex_from_real :: proc(f: ^X86, node, operand: NodeId, to: TypeId) {
 	types := &f.c.pool.types
 	half := x86_complex_half(types, to)
-	offset := f.temp_slots[node]
+	// The layout gives a complex temporary a slot of its own; one the scan did not
+	// foresee, such as the value of an initializer, works in the spare area, which
+	// is inside the frame and so is not written over by a call.
+	offset, known := f.temp_slots[node]
+	if !known {
+		f.spare_used += 16
+		offset = f.spare_start - f.spare_used + 16
+	}
 	x86_expr_as_double(f, operand)
 	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
 	x86_emit(f, "movq %%rax, %%rcx")

@@ -57,6 +57,25 @@
    too, which does it as integer arithmetic on the address.
 ** DONE 46 probes for 6.5 in /tmp/audit3/run3.sh all pass.
 
+* The rule by rule audit: 6.8 statements (in progress)
+** DONE 25 of 31 probes in /tmp/audit4/run4.sh pass: labels, if, loops, break
+   and continue in and out of place, return with and without a value, switch on a
+   non-integer, duplicate cases, a non-constant case, _Static_assert.
+** NEXT A goto to a label later in the function makes the LLVM backend put the
+   statements after the goto in the same block as the branch, and the module does
+   not verify ("Terminator found in the middle of a basic block"). The same
+   happens for a goto into a loop body. What is needed: after a statement that
+   ended its block, the statements that follow go into a fresh block.
+** NEXT Two default labels in one switch are accepted, and the standard allows
+   only one (6.8.4.2).
+** NEXT A switch that falls through is compiled wrongly by the LLVM backend: the
+   bodies of the cases end up outside their blocks, so every case does the same
+   thing. The IR shows each case block holding only the fallthrough branch. This
+   is the next thing to fix, and it is why switch_fallthrough and
+   switch_default_middle fail.
+** NOTE A block may declare a variable after a statement in C99 (6.8.2); the
+   probe that expected an error there was wrong, and the compiler accepts it.
+
 * Where the work stands (restart note)
 ** DONE C99 and C11 are complete, and the rule by rule audit the user asked for has
    gone through 6.7.8 (initialization), 6.7.9 (tentative definitions and composite

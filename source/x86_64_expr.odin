@@ -1265,55 +1265,83 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 			x86_init_string(f, literal, type_id, symbol)
 			return
 		}
-	}
-	if !is_list {
-		if size := x86_by_value_size(f, type_id); size > 0 {
-			// A struct initializer is another object of the same shape, so its bytes
-			// are copied rather than a value loaded: a call leaves the address of
-			// its result in %rax, which is the same thing as the address of a
-			// variable here. A long double is an object of its own too, and its
-			// value is where it lives.
-			if x86_is_long_double(&f.c.pool.types, type_id) {
-				x86_long_double_operand(f, init)
-			} else if x86_is_complex(&f.c.pool.types, type_id) {
-				// A real number initializing a complex object gives its real part and
-				// leaves the imaginary part zero (6.7.8p11); only a complex value is
-				// an object whose address is the value.
-				if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[init].type) {
-					x86_expr(f, init)
-				} else {
-					x86_complex_from_real(f, init, init, type_id)
-				}
-			} else {
-				x86_addr(f, init)
-			}
-			x86_emit(f, "movq %%rax, %%r10")
-			x86_local_address(f, symbol, "%r11")
-			x86_copy_bytes(f, size)
-			return
-		}
-		if x86_is_float(&f.c.pool.types, type_id) {
-			x86_expr_as_double(f, init)
-			x86_store_float_local(f, type_id, symbol)
-			return
-		}
-		if x86_is_float(&f.c.pool.types, f.c.ast.nodes[init].type) && !x86_is_float(&f.c.pool.types, type_id) {
-			// A floating point value converted to an integer truncates toward zero.
-			x86_expr_as_double(f, init)
-			x86_double_to_int(f, type_id)
-			x86_store_local(f, type_id, symbol)
-			return
-		}
-		x86_expr(f, init)
-		x86_bool_value(f, type_id)
-		x86_store_local(f, type_id, symbol)
+		x86_init_object_list(f, init_list, type_id, symbol)
 		return
 	}
-	// The address of the object, then each value at its place in it.
+	if x86_by_value_size(f, type_id) > 0 {
+		x86_init_object_copy(f, init, type_id, symbol)
+		return
+	}
+	x86_init_scalar_local(f, init, type_id, symbol)
+}
+
+// x86_init_object_list fills the object from a list: the address of the object
+// first, then each value at its place in it.
+@(private = "file")
+x86_init_object_list :: proc(f: ^X86, init_list: InitList, type_id: TypeId, symbol: SymbolId) {
 	x86_local_address(f, symbol, "%rax")
 	x86_emit(f, "pushq %%rax")
 	x86_init_list(f, init_list, type_id, 0)
 	x86_emit(f, "popq %%rax")
+}
+
+// x86_init_object_copy copies an aggregate over the object: the initializer is
+// another object of the same shape, so its bytes are copied rather than a value
+// loaded. A call leaves the address of its result in %rax, which is the same thing
+// as the address of a variable here.
+@(private = "file")
+x86_init_object_copy :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId) {
+	size := x86_by_value_size(f, type_id)
+	x86_init_object_address(f, init, type_id)
+	x86_emit(f, "movq %%rax, %%r10")
+	x86_local_address(f, symbol, "%r11")
+	x86_copy_bytes(f, size)
+}
+
+// x86_init_object_address leaves in %rax the address of the object an aggregate
+// initializer stands for: a long double and a complex value are objects of their
+// own, and so is anything else that is not already one.
+@(private = "file")
+x86_init_object_address :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
+	types := &f.c.pool.types
+	if x86_is_long_double(types, type_id) {
+		x86_long_double_operand(f, init)
+		return
+	}
+	if x86_is_complex(types, type_id) {
+		// A real number initializing a complex object gives its real part and leaves
+		// the imaginary part zero (6.7.8p11); only a complex value is an object
+		// whose address is the value.
+		if x86_is_complex(types, f.c.ast.nodes[init].type) {
+			x86_expr(f, init)
+		} else {
+			x86_complex_from_real(f, init, init, type_id)
+		}
+		return
+	}
+	x86_addr(f, init)
+}
+
+// x86_init_scalar_local stores a value in the slot of a local whose type is a
+// number, converting it to that type first.
+@(private = "file")
+x86_init_scalar_local :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId) {
+	types := &f.c.pool.types
+	if x86_is_float(types, type_id) {
+		x86_expr_as_double(f, init)
+		x86_store_float_local(f, type_id, symbol)
+		return
+	}
+	if x86_is_float(types, f.c.ast.nodes[init].type) {
+		// A floating point value converted to an integer truncates toward zero.
+		x86_expr_as_double(f, init)
+		x86_double_to_int(f, type_id)
+		x86_store_local(f, type_id, symbol)
+		return
+	}
+	x86_expr(f, init)
+	x86_bool_value(f, type_id)
+	x86_store_local(f, type_id, symbol)
 }
 
 // x86_braced_string is the string literal of a list that holds one.

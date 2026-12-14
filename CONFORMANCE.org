@@ -153,9 +153,15 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Variable length arrays: a declaration lowers %rsp by the bound in bytes
    rounded to 16 and stores the pointer and the size in the frame; the frame is
    restored from %rbp on return, so the space goes with the frame
-** DONE #pragma directives are read and an unknown one is ignored, and the target
-   has no standard library at all: this is a freestanding implementation, which
-   C99 allows, so <stdio.h> and its like are not part of what it must provide
+** DONE #pragma directives are read and an unknown one is ignored
+** PART The target has no standard library, and C99 4p6 lets a freestanding
+   implementation stop there, but not at nothing: it must still accept a program
+   that uses <float.h>, <iso646.h>, <limits.h>, <stdarg.h>, <stdbool.h>,
+   <stddef.h> and <stdint.h>. None of the seven is there yet, so a strictly
+   conforming freestanding program does not compile. <stdarg.h> is the hard one:
+   it needs __builtin_va_list, __builtin_va_start, __builtin_va_arg and
+   __builtin_va_end over the System V va_list, which is a backend job; the other
+   six are headers the compiler can carry itself
 
 * Tests
 ** DONE test/integration/programs: every program is compiled, linked and run,

@@ -125,3 +125,15 @@
 ** DONE A declaration that repeats a name in the same block is reported: the
    redeclaration path only applies at file scope, where a tentative definition
    may be repeated
+
+* Freestanding headers (C99 4p6), the biggest hole left
+** TODO Carry <limits.h>, <float.h>, <iso646.h>, <stdbool.h>, <stdint.h> and
+   <stddef.h> in the compiler, found when <...> is looked for and no file on the
+   search path has the name. They are text, not code: each one defines its
+   macros and types from what the target already knows
+** TODO <stdarg.h>: va_list over the System V ABI (a struct of gp_offset,
+   fp_offset, overflow_arg_area and reg_save_area), and the three builtins
+   __builtin_va_start, __builtin_va_arg and __builtin_va_end, in both backends,
+   so a variadic function can be written and not only called
+** TODO A test that compiles and runs a program using each of the seven headers,
+   on both targets

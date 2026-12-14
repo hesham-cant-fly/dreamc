@@ -268,6 +268,10 @@ pp_scan :: proc(pp: ^Preprocessor) -> Token {
 		if expand_one(pp, &pp.ex, token) {
 			continue
 		}
+		if token.kind == .Identifier && pp_text(pp, token) == "_Pragma" {
+			pp_pragma_operator(pp)
+			continue
+		}
 		return ex_take_pending(&pp.ex, token)
 	}
 }
@@ -653,6 +657,29 @@ pp_line_number :: proc(pp: ^Preprocessor) -> (number: i64, ok: bool) {
 	return i64(parsed.value), true
 }
 
+// pp_pragma_operator carries out a _Pragma that came out of a macro expansion.
+// Its tokens are read the way the program text is read, so they come from the
+// expansion and not from the file (6.10.9).
+@(private = "file")
+pp_pragma_operator :: proc(pp: ^Preprocessor) {
+	open := pp_scan(pp)
+	if open.kind != .LParen {
+		diag_error(pp.diags, open.span, "_Pragma expects ( \"...\" )")
+		return
+	}
+	text := pp_scan(pp)
+	if text.kind != .String {
+		diag_error(pp.diags, text.span, "_Pragma expects a string literal")
+		return
+	}
+	if strings.trim(pp_text(pp, text), "\"") == "once" {
+		pp.once[pp.lexer.id] = true
+	}
+	if close := pp_scan(pp); close.kind != .RParen {
+		diag_error(pp.diags, close.span, "_Pragma expects )")
+	}
+}
+
 // handle_pragma_operator carries out _Pragma ( "..." ), the operator form of
 // #pragma: the string says what the directive would have said, so "once" means
 // what #pragma once means (6.10.9). A pragma it does not know is ignored, as C
@@ -795,7 +822,7 @@ macro_body :: proc(rest: []Token) -> []Token {
 define_store :: proc(pp: ^Preprocessor, key: StringId, name_token: Token, macro: Macro) {
 	if old, exists := pp.macros[key]; exists {
 		if !same_macro(pp, old, macro) {
-			diag_warning(pp.diags, name_token.span, "'%s' redefined", pp_text(pp, name_token))
+			diag_error(pp.diags, name_token.span, "'%s' is redefined with a different body", pp_text(pp, name_token))
 		}
 		delete(old.body)
 		delete(old.params)

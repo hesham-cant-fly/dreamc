@@ -296,11 +296,11 @@ test_pp_error_and_warning_directives :: proc(t: ^testing.T) {
 @(test)
 test_pp_warnings :: proc(t: ^testing.T) {
 	_, report := pp_run("#define A 1\n#define A 2\n")
-	testing.expect(t, strings.contains(report, "'A' redefined"), report)
+	testing.expect(t, strings.contains(report, "'A' is redefined with a different body"), report)
 	// The same definition again is fine, spacing included.
 	expect_pp(t, "#define A 1 + 2\n#define A 1 + 2\nA\n", "1 + 2\n")
 	_, report = pp_run("#define A 1+2\n#define A 1 + 2\n")
-	testing.expect(t, strings.contains(report, "'A' redefined"), report)
+	testing.expect(t, strings.contains(report, "'A' is redefined with a different body"), report)
 	_, report = pp_run("#ifdef A junk\n#endif junk\n#undef B junk\n")
 	testing.expect(t, strings.contains(report, "extra tokens at end of #ifdef"), report)
 	testing.expect(t, strings.contains(report, "extra tokens at end of #endif"), report)
@@ -771,9 +771,9 @@ test_macro_function_errors :: proc(t: ^testing.T) {
 test_macro_redefinition :: proc(t: ^testing.T) {
 	expect_pp(t, "#define F(a) a\n#define F(a) a\nF(1)\n", "1\n")
 	_, report := pp_run("#define F(a) a\n#define F(b) b\n")
-	testing.expect(t, strings.contains(report, "'F' redefined"), report)
+	testing.expect(t, strings.contains(report, "'F' is redefined with a different body"), report)
 	_, report = pp_run("#define F(a) a\n#define F a\n")
-	testing.expect(t, strings.contains(report, "'F' redefined"), report)
+	testing.expect(t, strings.contains(report, "'F' is redefined with a different body"), report)
 	expect_pp(t, "#define F(a) a\n#undef F\nF(1)\n", "F(1)\n")
 }
 
@@ -790,4 +790,12 @@ test_macro_in_include :: proc(t: ^testing.T) {
 	text, report := pp_run_files("m", {{"a.h", "a\n"}, {"m.c", "#define H(x) #x\n#include H(a.h)\nz\n"}}, "m.c", nil)
 	testing.expect_value(t, text, "a\nz\n")
 	_ = report
+}
+
+@(test)
+test_pragma_operator_from_expansion :: proc(t: ^testing.T) {
+	// _Pragma written by a macro is carried out where the macro stands (6.10.9).
+	expect_pp(t, "#define P _Pragma(\"once\")\nP\nx\n", "x\n")
+	_, report := pp_run("#define P _Pragma(nope)\nP\n")
+	testing.expect(t, strings.contains(report, "_Pragma expects a string literal"), report)
 }

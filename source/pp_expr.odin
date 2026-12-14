@@ -30,58 +30,113 @@ Eval :: struct {
 // whether it is true. Errors are reported and make it false.
 eval_if :: proc(pp: ^Preprocessor, span: Span) -> bool {
 	line := collect_line(pp)
-	if len(line) == 0 {
-		diag_error(pp.diags, span, "#if with no expression")
-		return false
-	}
 	tokens := make([dynamic]EvalToken, context.temp_allocator)
 	eval := Eval{pp = pp, span = span}
+	if !collect_eval_tokens(pp, &eval, line, &tokens) {
+		return false
+	}
+	eval.tokens = tokens[:]
+	return eval_result(&eval)
+}
 
-	ex: Expander
+// collect_eval_tokens expands the rest of the directive line and turns it into
+// the tokens of the expression.
+@(private = "file")
+collect_eval_tokens :: proc(pp: ^Preprocessor, eval: ^Eval, line: []Token, tokens: ^[dynamic]EvalToken) -> bool {
+	if len(line) == 0 {
+		diag_error(pp.diags, eval.span, "#if with no expression")
+		return false
+	}
+	ex := eval_expander(pp, line)
 	defer delete(ex.stack)
-	ex_push_list(&ex, line)
 	for {
 		token, more := ex_next(pp, &ex)
 		if !more {
-			break
+			return true
 		}
-		if is_identifier_like(token) && pp_text(pp, token) == "defined" {
-			operand, have := ex_next(pp, &ex)
-			paren := have && operand.kind == .LParen
-			if paren {
-				operand, have = ex_next(pp, &ex)
-			}
-			if !have || !is_identifier_like(operand) {
-				diag_error(pp.diags, token.span, "operator \"defined\" requires an identifier")
-				return false
-			}
-			key, _ := ident_key(pp, operand)
-			_, defined := pp.macros[key]
-			if paren {
-				if close, found := ex_next(pp, &ex); !found || close.kind != .RParen {
-					diag_error(pp.diags, token.span, "missing ')' after \"defined\"")
-					return false
-				}
-			}
-			append(&tokens, EvalToken{kind = .Integer, span = token.span, value = Value{bits = defined ? 1 : 0}})
-			continue
-		}
-		if expand_one(pp, &ex, token) {
-			continue
-		}
-		if !convert(&eval, token, &tokens) {
+		if !eval_token(pp, &ex, eval, token, tokens) {
 			return false
 		}
 	}
+}
 
-	eval.tokens = tokens[:]
-	if len(eval.tokens) == 0 {
-		diag_error(pp.diags, span, "#if with no expression")
+// eval_expander makes an expander over the tokens of the directive line.
+@(private = "file")
+eval_expander :: proc(pp: ^Preprocessor, line: []Token) -> Expander {
+	ex: Expander
+	ex_push_list(&ex, line)
+	return ex
+}
+
+// eval_token handles one token of the line: a defined operator, a macro use, or
+// an operand. It returns false when the expression can not be read.
+@(private = "file")
+eval_token :: proc(pp: ^Preprocessor, ex: ^Expander, eval: ^Eval, token: Token, tokens: ^[dynamic]EvalToken) -> bool {
+	if handled, ok := eval_defined(pp, ex, token, tokens); handled {
+		return ok
+	}
+	if expand_one(pp, ex, token) {
+		return true
+	}
+	return convert(eval, token, tokens)
+}
+
+// eval_defined handles the defined operator: the name after it is 1 when the
+// macro is defined. handled is false when the token is not "defined".
+@(private = "file")
+eval_defined :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token, tokens: ^[dynamic]EvalToken) -> (handled, ok: bool) {
+	if !is_identifier_like(token) || pp_text(pp, token) != "defined" {
+		return false, true
+	}
+	name, found := eval_defined_name(pp, ex, token)
+	if !found {
+		return true, false
+	}
+	key, _ := ident_key(pp, name)
+	_, defined := pp.macros[key]
+	append(tokens, EvalToken{kind = .Integer, span = token.span, value = Value{bits = defined ? 1 : 0}})
+	return true, true
+}
+
+// eval_defined_name reads the identifier the defined operator names, and the )
+// that may follow it.
+@(private = "file")
+eval_defined_name :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> (name: Token, ok: bool) {
+	operand, have := ex_next(pp, ex)
+	paren := have && operand.kind == .LParen
+	if paren {
+		operand, have = ex_next(pp, ex)
+	}
+	if !have || !is_identifier_like(operand) {
+		diag_error(pp.diags, token.span, "operator \"defined\" requires an identifier")
+		return {}, false
+	}
+	if paren && !eval_close_paren(pp, ex, token) {
+		return {}, false
+	}
+	return operand, true
+}
+
+@(private = "file")
+eval_close_paren :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
+	close, found := ex_next(pp, ex)
+	if !found || close.kind != .RParen {
+		diag_error(pp.diags, token.span, "missing ')' after \"defined\"")
 		return false
 	}
-	value := parse_ternary(&eval, true)
+	return true
+}
+
+// eval_result parses the collected expression and says whether it is true.
+@(private = "file")
+eval_result :: proc(eval: ^Eval) -> bool {
+	if len(eval.tokens) == 0 {
+		diag_error(eval.pp.diags, eval.span, "#if with no expression")
+		return false
+	}
+	value := parse_ternary(eval, true)
 	if !eval.failed && eval.pos < len(eval.tokens) {
-		fail(&eval, eval.tokens[eval.pos].span, "missing binary operator before token \"%s\"", span_string(pp.diags.manager, eval.tokens[eval.pos].span))
+		fail(eval, eval.tokens[eval.pos].span, "missing binary operator before token \"%s\"", span_string(eval.pp.diags.manager, eval.tokens[eval.pos].span))
 	}
 	return !eval.failed && value.bits != 0
 }

@@ -257,40 +257,94 @@ lex_token :: proc(pp: ^Preprocessor) -> Token {
 		skipping := pp_skipping(pp)
 		pp.lexer.quiet = skipping
 		token := lexer_next(pp.lexer)
-		if token.kind == .Eof {
-			file := &pp.files[len(pp.files) - 1]
-			for cond in pp.conds[file.cond_base:] {
-				diag_error(pp.diags, cond.span, "unterminated conditional directive")
-			}
-			resize(&pp.conds, file.cond_base)
-			if len(pp.files) == 1 {
-				return token
-			}
-			if file.guard_state == 2 {
-				pp.guards[file.lexer.id] = file.guard
-			}
-			free(file.lexer)
-			pop(&pp.files)
-			if len(pp.diags.includes) > 0 {
-				pop(&pp.diags.includes)
-			}
-			pp.lexer = pp.files[len(pp.files) - 1].lexer
+		switch token_state(pp, token, skipping) {
+		case .eof:
+			return token
+		case .left_file, .drop:
 			continue
-		}
-		if token.kind == .LineEnd {
-			continue
-		}
-		if token.kind == .Hash && token.at_line_start {
+		case .directive:
 			handle_directive(pp, token)
-			continue
+		case .keep:
+			return token
 		}
-		if file := &pp.files[len(pp.files) - 1]; file.guard_state == 0 {
-			file.guard_state = 3 // text before the guard
+	}
+}
+
+// TokenState says what the reader does after one token of the source.
+@(private = "file")
+TokenState :: enum {
+	keep,      // hand the token to the caller
+	drop,      // it is not part of the program text
+	directive, // it starts a directive line
+	left_file, // the file that held it is used up
+	eof,       // the main file is used up
+}
+
+// token_state says what to do with one token of the source files.
+@(private = "file")
+token_state :: proc(pp: ^Preprocessor, token: Token, skipping: bool) -> TokenState {
+	#partial switch token.kind {
+	case .Eof:
+		return end_of_file(pp, token)
+	case .LineEnd:
+		return .drop
+	case .Hash:
+		if token.at_line_start {
+			return .directive
 		}
-		if skipping {
-			continue
-		}
-		return token
+	}
+	note_guard_text(pp)
+	if skipping {
+		return .drop
+	}
+	return .keep
+}
+
+// end_of_file reports the conditionals a file left open and leaves the file when
+// another one included it.
+@(private = "file")
+end_of_file :: proc(pp: ^Preprocessor, token: Token) -> TokenState {
+	report_open_conditionals(pp)
+	if len(pp.files) == 1 {
+		return .eof
+	}
+	close_file(pp)
+	return .left_file
+}
+
+// report_open_conditionals reports the #if of the current file that was never
+// closed, and drops it.
+@(private = "file")
+report_open_conditionals :: proc(pp: ^Preprocessor) {
+	file := &pp.files[len(pp.files) - 1]
+	for cond in pp.conds[file.cond_base:] {
+		diag_error(pp.diags, cond.span, "unterminated conditional directive")
+	}
+	resize(&pp.conds, file.cond_base)
+}
+
+// close_file drops the include guard and the lexer of a file that is used up,
+// and returns to the file that included it.
+@(private = "file")
+close_file :: proc(pp: ^Preprocessor) {
+	file := &pp.files[len(pp.files) - 1]
+	if file.guard_state == 2 {
+		pp.guards[file.lexer.id] = file.guard
+	}
+	free(file.lexer)
+	pop(&pp.files)
+	if len(pp.diags.includes) > 0 {
+		pop(&pp.diags.includes)
+	}
+	pp.lexer = pp.files[len(pp.files) - 1].lexer
+}
+
+// note_guard_text records that a file has text outside its include guard.
+@(private = "file")
+note_guard_text :: proc(pp: ^Preprocessor) {
+	file := &pp.files[len(pp.files) - 1]
+	if file.guard_state == 0 {
+		file.guard_state = 3 // text before the guard
 	}
 }
 
@@ -558,46 +612,91 @@ push_cond :: proc(pp: ^Preprocessor, span: Span, value: bool) {
 
 @(private = "file")
 directive_define :: proc(pp: ^Preprocessor, span: Span) {
-	if lexer_line_ends(pp.lexer) {
-		diag_error(pp.diags, span, "macro name missing")
+	name_token, key, ok := define_name(pp, span)
+	if !ok {
 		return
 	}
-	name_token := lexer_next(pp.lexer)
-	key, ok := ident_key(pp, name_token)
+	macro, valid := define_macro(pp, name_token, key)
+	if !valid {
+		return
+	}
+	define_store(pp, key, name_token, macro)
+}
+
+// define_name reads the name of the macro being defined, and checks that it is
+// an identifier that may be used.
+@(private = "file")
+define_name :: proc(pp: ^Preprocessor, span: Span) -> (name_token: Token, key: StringId, ok: bool) {
+	if lexer_line_ends(pp.lexer) {
+		diag_error(pp.diags, span, "macro name missing")
+		return {}, 0, false
+	}
+	name_token = lexer_next(pp.lexer)
+	key, ok = ident_key(pp, name_token)
 	if !ok {
 		diag_error(pp.diags, name_token.span, "macro name must be an identifier")
-		return
+		return {}, 0, false
 	}
 	if pp_text(pp, name_token) == "defined" {
 		diag_error(pp.diags, name_token.span, "\"defined\" cannot be used as a macro name")
-		return
+		return {}, 0, false
 	}
+	return name_token, key, true
+}
+
+// define_macro reads the parameters and the body of the macro being defined.
+@(private = "file")
+define_macro :: proc(pp: ^Preprocessor, name_token: Token, key: StringId) -> (macro: Macro, ok: bool) {
 	rest := collect_line(pp)
-	macro := Macro{name = key, span = name_token.span}
-	start := 0
-	if len(rest) > 0 && rest[0].kind == .LParen && !rest[0].space_before {
-		macro.function = true
-		params, end, valid := parse_macro_params(pp, rest, &macro.variadic)
-		if !valid {
-			return
-		}
-		macro.params = params
-		start = end
+	macro = Macro{name = key, span = name_token.span}
+	start, valid := define_params(pp, &macro, rest)
+	if !valid {
+		return {}, false
 	}
-	macro.body = make([]Token, len(rest) - start)
-	for token, i in rest[start:] {
-		macro.body[i] = token
-		macro.body[i].at_line_start = false
-		macro.body[i].hide = 0
-	}
-	if len(macro.body) > 0 {
-		macro.body[0].space_before = false
-	}
+	macro.body = macro_body(rest[start:])
 	if !check_macro_body(pp, macro) {
 		delete(macro.body)
 		delete(macro.params)
-		return
+		return {}, false
 	}
+	return macro, true
+}
+
+// define_params reads the parameter list of a function-like macro, and returns
+// where its body starts.
+@(private = "file")
+define_params :: proc(pp: ^Preprocessor, macro: ^Macro, rest: []Token) -> (start: int, ok: bool) {
+	if len(rest) == 0 || rest[0].kind != .LParen || rest[0].space_before {
+		return 0, true
+	}
+	macro.function = true
+	params, end, valid := parse_macro_params(pp, rest, &macro.variadic)
+	if !valid {
+		return 0, false
+	}
+	macro.params = params
+	return end, true
+}
+
+// macro_body copies the tokens of a replacement list, dropping the bookkeeping
+// that belongs to the line they came from.
+@(private = "file")
+macro_body :: proc(rest: []Token) -> []Token {
+	body := make([]Token, len(rest))
+	for token, i in rest {
+		body[i] = token
+		body[i].at_line_start = false
+		body[i].hide = 0
+	}
+	if len(body) > 0 {
+		body[0].space_before = false
+	}
+	return body
+}
+
+// define_store puts the macro in the table, warning about a redefinition.
+@(private = "file")
+define_store :: proc(pp: ^Preprocessor, key: StringId, name_token: Token, macro: Macro) {
 	if old, exists := pp.macros[key]; exists {
 		if !same_macro(pp, old, macro) {
 			diag_warning(pp.diags, name_token.span, "'%s' redefined", pp_text(pp, name_token))
@@ -682,64 +781,121 @@ Include :: struct {
 // tokens that a macro expands to. It leaves the rest of the line to the caller.
 @(private = "file")
 read_include :: proc(pp: ^Preprocessor, span: Span, name_token: Token) -> Include {
-	source := pp.lexer.source
-	start := name_token.span.end
-	for start < len(source) && (source[start] == ' ' || source[start] == '\t') {
-		start += 1
+	start := skip_blanks(pp.lexer.source, name_token.span.end)
+	if include, handled := include_quoted_name(pp, start); handled {
+		return include
 	}
-	if start < len(source) && (source[start] == '"' || source[start] == '<') {
-		quoted := source[start] == '"'
-		close_char: u8 = quoted ? '"' : '>'
-		end := start + 1
-		for end < len(source) && source[end] != close_char && source[end] != '\n' {
-			end += 1
-		}
-		place := Span{source = pp.lexer.id, start = start, end = min(end + 1, len(source))}
-		if end >= len(source) || source[end] != close_char {
-			diag_error(pp.diags, Span{source = pp.lexer.id, start = start, end = end}, "missing terminating %c character in #include", rune(close_char))
-			return {}
-		}
-		if end == start + 1 {
-			diag_error(pp.diags, place, "empty filename in #include")
-			return {}
-		}
-		return Include{ok = true, name = source[start + 1:end], quoted = quoted, span = place}
-	}
-
 	line := collect_line(pp)
 	if len(line) == 0 {
 		diag_error(pp.diags, span, "#include expects \"FILENAME\" or <FILENAME>")
 		return {}
 	}
-	// Expand the macros of the line.
+	return include_from_tokens(pp, line)
+}
+
+// skip_blanks returns the first position at or after start that is not a space
+// or a tab.
+@(private = "file")
+skip_blanks :: proc(source: string, from: int) -> int {
+	start := from
+	for start < len(source) && (source[start] == ' ' || source[start] == '\t') {
+		start += 1
+	}
+	return start
+}
+
+// include_quoted_name reads a "file" or <file> header name at start. handled is
+// false when the line does not begin with one; a malformed name is reported.
+@(private = "file")
+include_quoted_name :: proc(pp: ^Preprocessor, start: int) -> (include: Include, handled: bool) {
+	source := pp.lexer.source
+	if start >= len(source) || (source[start] != '"' && source[start] != '<') {
+		return {}, false
+	}
+	quoted := source[start] == '"'
+	close_char: u8 = quoted ? '"' : '>'
+	end := include_name_end(source, start, close_char)
+	if !include_check_name(pp, start, end, close_char) {
+		return {}, true
+	}
+	return include_make(pp, start, end, quoted), true
+}
+
+// include_name_end finds the byte after the closing quote of a header name.
+@(private = "file")
+include_name_end :: proc(source: string, start: int, close_char: u8) -> int {
+	end := start + 1
+	for end < len(source) && source[end] != close_char && source[end] != '\n' {
+		end += 1
+	}
+	return end
+}
+
+// include_check_name reports a header name that is not closed, or that is empty.
+@(private = "file")
+include_check_name :: proc(pp: ^Preprocessor, start, end: int, close_char: u8) -> bool {
+	source := pp.lexer.source
+	if end >= len(source) || source[end] != close_char {
+		diag_error(pp.diags, Span{source = pp.lexer.id, start = start, end = end}, "missing terminating %c character in #include", rune(close_char))
+		return false
+	}
+	if end == start + 1 {
+		diag_error(pp.diags, Span{source = pp.lexer.id, start = start, end = end + 1}, "empty filename in #include")
+		return false
+	}
+	return true
+}
+
+@(private = "file")
+include_make :: proc(pp: ^Preprocessor, start, end: int, quoted: bool) -> Include {
+	place := Span{source = pp.lexer.id, start = start, end = end + 1}
+	return Include{ok = true, name = pp.lexer.source[start + 1:end], quoted = quoted, span = place}
+}
+
+// include_from_tokens reads a header name that the line builds out of macros.
+@(private = "file")
+include_from_tokens :: proc(pp: ^Preprocessor, line: []Token) -> Include {
 	tokens := expand_list(pp, line)
 	defer delete(tokens)
-
-	first := line[0]
 	if len(tokens) > 0 && tokens[0].kind == .String {
-		text := pp_text(pp, tokens[0])
-		if len(text) >= 3 && text[0] == '"' && text[len(text) - 1] == '"' {
-			return Include{ok = true, name = text[1:len(text) - 1], quoted = true, span = pp_location(tokens[0])}
+		if include, ok := include_string_name(pp, tokens[0]); ok {
+			return include
 		}
 	}
 	if len(tokens) > 0 && tokens[0].kind == .Lt {
-		b := strings.builder_make(context.temp_allocator)
-		for token, i in tokens[1:] {
-			if token.kind == .Gt {
-				if strings.builder_len(b) == 0 {
-					break
-				}
-				return Include{ok = true, name = strings.to_string(b), quoted = false, span = pp_location(tokens[0])}
-			}
-			if i > 0 && token.space_before {
-				strings.write_byte(&b, ' ')
-			}
-			strings.write_string(&b, pp_text(pp, token))
-		}
-		diag_error(pp.diags, pp_location(tokens[0]), "missing '>' in #include")
-		return {}
+		return include_angle_name(pp, tokens[:])
 	}
-	diag_error(pp.diags, first.span, "#include expects \"FILENAME\" or <FILENAME>")
+	diag_error(pp.diags, line[0].span, "#include expects \"FILENAME\" or <FILENAME>")
+	return {}
+}
+
+// include_string_name takes the name out of a string literal token.
+@(private = "file")
+include_string_name :: proc(pp: ^Preprocessor, token: Token) -> (Include, bool) {
+	text := pp_text(pp, token)
+	if len(text) < 3 || text[0] != '"' || text[len(text) - 1] != '"' {
+		return {}, false
+	}
+	return Include{ok = true, name = text[1:len(text) - 1], quoted = true, span = pp_location(token)}, true
+}
+
+// include_angle_name joins the tokens of a <file> header name.
+@(private = "file")
+include_angle_name :: proc(pp: ^Preprocessor, tokens: []Token) -> Include {
+	b := strings.builder_make(context.temp_allocator)
+	for token, i in tokens[1:] {
+		if token.kind == .Gt {
+			if strings.builder_len(b) == 0 {
+				break
+			}
+			return Include{ok = true, name = strings.to_string(b), quoted = false, span = pp_location(tokens[0])}
+		}
+		if i > 0 && token.space_before {
+			strings.write_byte(&b, ' ')
+		}
+		strings.write_string(&b, pp_text(pp, token))
+	}
+	diag_error(pp.diags, pp_location(tokens[0]), "missing '>' in #include")
 	return {}
 }
 
@@ -779,41 +935,73 @@ find_include :: proc(pp: ^Preprocessor, include: Include) -> (path: string, foun
 // add: a #pragma once file seen before, or an include guard that is defined.
 @(private = "file")
 do_include :: proc(pp: ^Preprocessor, include: Include) {
-	path, found := find_include(pp, include)
-	if !found {
-		diag_error(pp.diags, include.span, "'%s' file not found", include.name)
+	id, ok := load_included_file(pp, include)
+	if !ok {
 		return
 	}
-	absolute, abs_error := os.get_absolute_path(path, context.temp_allocator)
-	if abs_error != nil {
-		absolute = path
-	}
-	id, known := pp.loaded[absolute]
-	if !known {
-		loaded_id, load_error := source_load(pp.diags.manager, path)
-		if load_error != nil {
-			diag_error(pp.diags, include.span, "can't read '%s': %v", path, load_error)
-			return
-		}
-		id = loaded_id
-		pp.loaded[strings.clone(absolute)] = id
-	}
-	// A file can not include itself, directly or through other files: it would
-	// never stop.
-	for file in pp.files {
-		if file.lexer.id == id {
-			diag_error(pp.diags, include.span, "'%s' includes itself", include.name)
-			return
-		}
-	}
-	if pp.once[id] {
+	if !include_allowed(pp, include, id) {
 		return
-	}
-	if guard, guarded := pp.guards[id]; guarded {
-		if _, defined := pp.macros[guard]; defined {
-			return
-		}
 	}
 	append(&pp.diags.includes, include.span)
 	push_file(pp, id)
+}
+
+// load_included_file finds the file of an #include and reads it, once.
+@(private = "file")
+load_included_file :: proc(pp: ^Preprocessor, include: Include) -> (id: SourceId, ok: bool) {
+	path, found := find_include(pp, include)
+	if !found {
+		diag_error(pp.diags, include.span, "'%s' file not found", include.name)
+		return NO_SOURCE, false
+	}
+	absolute := include_absolute_path(path)
+	if known, loaded := pp.loaded[absolute]; loaded {
+		return known, true
+	}
+	return include_source(pp, include, path, absolute)
+}
+
+// include_absolute_path returns the absolute path of a file, or the path itself
+// when it cannot be made absolute.
+@(private = "file")
+include_absolute_path :: proc(path: string) -> string {
+	absolute, error := os.get_absolute_path(path, context.temp_allocator)
+	if error != nil {
+		return path
+	}
+	return absolute
+}
+
+// include_source reads a file that was not read before, and remembers it.
+@(private = "file")
+include_source :: proc(pp: ^Preprocessor, include: Include, path, absolute: string) -> (id: SourceId, ok: bool) {
+	loaded_id, load_error := source_load(pp.diags.manager, path)
+	if load_error != nil {
+		diag_error(pp.diags, include.span, "can't read '%s': %v", path, load_error)
+		return NO_SOURCE, false
+	}
+	pp.loaded[strings.clone(absolute)] = loaded_id
+	return loaded_id, true
+}
+
+// include_allowed says whether the file still has something to add: a file can
+// not include itself, a #pragma once file is read once, and a file whose include
+// guard is defined is skipped.
+@(private = "file")
+include_allowed :: proc(pp: ^Preprocessor, include: Include, id: SourceId) -> bool {
+	for file in pp.files {
+		if file.lexer.id == id {
+			diag_error(pp.diags, include.span, "'%s' includes itself", include.name)
+			return false
+		}
+	}
+	if pp.once[id] {
+		return false
+	}
+	if guard, guarded := pp.guards[id]; guarded {
+		if _, defined := pp.macros[guard]; defined {
+			return false
+		}
+	}
+	return true
 }

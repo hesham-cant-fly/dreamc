@@ -1126,7 +1126,8 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 		}
 		label := pool_string(f.c.pool, name)
 		symbol := x86_symbol_of(f, init_declarator.declarator)
-		if symbol == NO_SYMBOL {
+		// A function declaration declares a function, which is not data.
+		if symbol == NO_SYMBOL || f.c.sema.symbols[symbol].kind == .Function {
 			continue
 		}
 		type_id := f.c.sema.symbols[symbol].type

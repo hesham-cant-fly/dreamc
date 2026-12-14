@@ -82,7 +82,7 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE #line, which renumbers the lines after it and may give the file another
    name for diagnostics and for __LINE__ and __FILE__, _Pragma as the operator
    form of #pragma, and #pragma, which is ignored when it is not once
-** TODO -isystem
+** DONE -isystem, a directory searched after the -I ones
 
 * Code generation (x86-64 Linux, System V ABI, freestanding)
 ** DONE Functions, parameters, locals, calls with up to six register arguments

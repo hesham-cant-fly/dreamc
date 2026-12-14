@@ -88,6 +88,21 @@ test_cli_include_dirs :: proc(t: ^testing.T) {
 
 	_, error = dreamc.cli_parse({"a.c", "-I"})
 	testing.expect_value(t, error, "-I needs a directory")
+}
+
+@(test)
+test_cli_system_include_dirs :: proc(t: ^testing.T) {
+	// A system directory is searched after the -I ones, whatever order they were
+	// given in.
+	options, error := dreamc.cli_parse({"-isystem", "sys", "-I", "mine", "-isystemsys2", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, len(options.include_dirs), 3)
+	testing.expect_value(t, options.include_dirs[0], "mine")
+	testing.expect_value(t, options.include_dirs[1], "sys")
+	testing.expect_value(t, options.include_dirs[2], "sys2")
+
+	_, error = dreamc.cli_parse({"a.c", "-isystem"})
+	testing.expect_value(t, error, "-isystem needs a directory")
 	options, error = dreamc.cli_parse({"a.c"})
 	testing.expect_value(t, len(options.include_dirs), 0)
 }

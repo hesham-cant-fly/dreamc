@@ -53,7 +53,7 @@ Options :: struct {
 	check: bool,
 	preprocess: bool, // -E: work on the preprocessed text (Tokens and Preprocess)
 	files: []string, // allocated with the temp allocator
-	include_dirs: []string, // the -I directories, in order, temp allocator
+	include_dirs: []string, // the -I and -isystem directories, in that order
 }
 
 // cli_parse reads the arguments after the program name. On a bad command line
@@ -61,8 +61,9 @@ Options :: struct {
 cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	files := make([dynamic]string, context.temp_allocator)
 	dirs := make([dynamic]string, context.temp_allocator)
+	system_dirs := make([dynamic]string, context.temp_allocator)
 	for i := 0; i < len(args); i += 1 {
-		is_file, arg_error := cli_argument(&options, args, &i, &dirs)
+		is_file, arg_error := cli_argument(&options, args, &i, &dirs, &system_dirs)
 		if arg_error != "" {
 			return {}, arg_error
 		}
@@ -72,7 +73,11 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 		}
 	}
 	options.files = files[:]
-	options.include_dirs = dirs[:]
+	// A header is looked for in the -I directories first and in the -isystem ones
+	// after them, so one list in that order is all the search needs (6.10.2).
+	options.include_dirs = make([]string, len(dirs) + len(system_dirs), context.temp_allocator)
+	copy(options.include_dirs, dirs[:])
+	copy(options.include_dirs[len(dirs):], system_dirs[:])
 	if options.preprocess && options.mode == .Compile {
 		options.mode = .Preprocess
 	}
@@ -85,7 +90,7 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 // cli_argument reads the argument at args[index] and moves the index past
 // whatever the argument takes with it. It returns whether the argument was a
 // file name, and what was wrong with it when something was.
-cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs: ^[dynamic]string) -> (is_file: bool, error: string) {
+cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs, system_dirs: ^[dynamic]string) -> (is_file: bool, error: string) {
 	arg := args[index^]
 	if arg == "-I" {
 		directory, value_error := cli_value(args, index, "-I needs a directory")
@@ -97,6 +102,20 @@ cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs: ^[dyn
 	}
 	if len(arg) > 2 && arg[:2] == "-I" {
 		append(dirs, arg[2:])
+		return false, ""
+	}
+	// -isystem names a directory of headers the implementation provides: it is
+	// searched after the -I ones.
+	if arg == "-isystem" {
+		directory, value_error := cli_value(args, index, "-isystem needs a directory")
+		if value_error != "" {
+			return false, value_error
+		}
+		append(system_dirs, directory)
+		return false, ""
+	}
+	if len(arg) > len("-isystem") && arg[:len("-isystem")] == "-isystem" {
+		append(system_dirs, arg[len("-isystem"):])
 		return false, ""
 	}
 	if arg == "-o" {

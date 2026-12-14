@@ -63,13 +63,18 @@ x86_va_arg :: proc(f: ^X86, node: NodeId, data: VaArgExpr) {
 	type_id := f.c.ast.nodes[node].type
 	value := type_strip_atomic(types, type_id)
 	_, is_record := types_get(types, value).data.(RecordType)
-	if is_record || x86_is_complex(types, value) {
-		// An aggregate argument is spread over registers and the stack by rules of
-		// its own (3.5.7), which this does not read yet.
-		codegen_error(f.c, node, "va_arg of an aggregate is not supported yet")
+	if x86_is_complex(types, value) {
+		// A complex value travels as the address of the object that holds it, so
+		// reading one out of a va_list needs a place of its own, which is not built
+		// yet (3.5.7).
+		codegen_error(f.c, node, "va_arg of a complex value is not supported yet")
 		return
 	}
 	x86_expr(f, data.ap)
+	if is_record {
+		x86_va_arg_aggregate(f, type_id, value)
+		return
+	}
 	if x86_is_long_double(types, type_id) {
 		// A long double is always handed over on the stack, sixteen byte aligned.
 		x86_emit(f, "movq 8(%%rax), %%rdx")
@@ -111,4 +116,59 @@ x86_va_arg :: proc(f: ^X86, node: NodeId, data: VaArgExpr) {
 	}
 	x86_emit(f, "movq %%rdx, %%rax")
 	x86_load_typed(f, type_id)
+}
+
+
+// x86_va_arg_aggregate reads an aggregate out of the va_list in %rax and leaves its
+// address in %rax, which is where the caller of x86_expr expects an aggregate. An
+// aggregate of two eightbytes or less comes from the register save area while they
+// are left there, and from the area on the stack after that; a bigger one is always
+// on the stack (3.5.7).
+x86_va_arg_aggregate :: proc(f: ^X86, type_id: TypeId, value: TypeId) {
+	types := &f.c.pool.types
+	size := int(type_size(types, value))
+	rounded := int(align_up(u64(max(size, 1)), 8))
+	_ = type_id
+	switch va_arg_class(types, value) {
+	case .Integer:
+		eightbytes := rounded / 8
+		stack_label := codegen_label(f.c, "va_stack")
+		done_label := codegen_label(f.c, "va_done")
+		x86_emit(f, "movl (%%rax), %%ecx")
+		x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_FLOAT_BASE - 8 * eightbytes)
+		x86_emit(f, "ja %s", stack_label)
+		x86_emit(f, "movq 16(%%rax), %%rdx")
+		x86_emit(f, "addq %%rcx, %%rdx")
+		x86_emit(f, "addl $%d, (%%rax)", 8 * eightbytes)
+		x86_emit(f, "jmp %s", done_label)
+		x86_label_line(f, stack_label)
+		x86_emit(f, "movq 8(%%rax), %%rdx")
+		x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
+		x86_emit(f, "movq %%rcx, 8(%%rax)")
+		x86_label_line(f, done_label)
+		x86_emit(f, "movq %%rdx, %%rax")
+	case .Sse:
+		eightbytes := rounded / 8
+		stack_label := codegen_label(f.c, "va_stack")
+		done_label := codegen_label(f.c, "va_done")
+		x86_emit(f, "movl 4(%%rax), %%ecx")
+		x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_SAVE - 16 * eightbytes)
+		x86_emit(f, "ja %s", stack_label)
+		x86_emit(f, "movq 16(%%rax), %%rdx")
+		x86_emit(f, "addq %%rcx, %%rdx")
+		x86_emit(f, "addl $%d, 4(%%rax)", 16 * eightbytes)
+		x86_emit(f, "jmp %s", done_label)
+		x86_label_line(f, stack_label)
+		x86_emit(f, "movq 8(%%rax), %%rdx")
+		x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
+		x86_emit(f, "movq %%rcx, 8(%%rax)")
+		x86_label_line(f, done_label)
+		x86_emit(f, "movq %%rdx, %%rax")
+	case .Memory:
+		// It was always in the caller's area, so the pointer moves on by its size.
+		x86_emit(f, "movq 8(%%rax), %%rdx")
+		x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
+		x86_emit(f, "movq %%rcx, 8(%%rax)")
+		x86_emit(f, "movq %%rdx, %%rax")
+	}
 }

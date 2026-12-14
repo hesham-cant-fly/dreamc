@@ -1,0 +1,71 @@
+package main
+
+// How the ABI hands an aggregate argument over (3.5.7), which both backends need
+// when an aggregate is read out of a va_list: the eightbytes it takes are each one
+// of the integer registers or one of the SSE ones, and a struct that needs one of
+// each, or more than two, is in memory.
+
+// VaArgClass is the class of an aggregate argument.
+VaArgClass :: enum {
+	Integer,
+	Sse,
+	Memory,
+}
+
+// va_arg_class is how an aggregate of this type is handed over.
+va_arg_class :: proc(types: ^Types, type_id: TypeId) -> VaArgClass {
+	size := int(type_size(types, type_id))
+	if size > X86_BY_VALUE_MAX {
+		return .Memory
+	}
+	floats: [2]bool
+	if !va_arg_marks(types, type_id, 0, &floats) {
+		return .Memory
+	}
+	eightbytes := (max(size, 1) + 7) / 8
+	floating := 0
+	for i in 0 ..< eightbytes {
+		if floats[i] {
+			floating += 1
+		}
+	}
+	if floating == 0 {
+		return .Integer
+	}
+	if floating == eightbytes {
+		return .Sse
+	}
+	// A struct with an eightbyte of each kind needs a register of each, which this
+	// does not read yet.
+	return .Memory
+}
+
+// va_arg_marks notes which eightbytes of an aggregate hold a floating point value,
+// walking the members and the elements at the offset each one starts at.
+va_arg_marks :: proc(types: ^Types, type_id: TypeId, offset: int, floats: ^[2]bool) -> bool {
+	data := types_get(types, type_strip_atomic(types, type_id)).data
+	#partial switch data in data {
+	case RecordType:
+		for field, index in types_fields(types, data) {
+			if !va_arg_marks(types, field.type, offset + int(field_offset(types, data, index)), floats) {
+				return false
+			}
+		}
+		return true
+	case ArrayType:
+		element := int(type_size(types, data.element))
+		count := int(data.count)
+		for i in 0 ..< count {
+			if !va_arg_marks(types, data.element, offset + i * element, floats) {
+				return false
+			}
+		}
+		return true
+	case FloatType:
+		if eightbyte := offset / 8; eightbyte < 2 {
+			floats[eightbyte] = true
+		}
+		return true
+	}
+	return true
+}

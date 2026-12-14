@@ -221,8 +221,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    2 * 3" gives 7
 ** DONE An address constant with an index, "int *p = &arr[2];", is written as the
    label plus the distance into the object
-** TODO "2 + arr" does not step by whole elements the way "arr + 3" does, and
-   "3[arr]" is refused, though C makes the two the same thing (6.5.2.1, 6.5.6)
+** DONE "2 + arr" steps by whole elements as "arr + 3" does (6.5.6)
+** TODO "3[arr]" is refused, though C makes it the same as "arr[3]" (6.5.2.1)
+** TODO A designator in the initializer of an object with static storage duration
+   needs the object built in a buffer first, since .data is written in order and a
+   designator can name a place before the one already written; the global
+   initializer walk ignores designators today
 ** DONE A struct takes its initial value from a compound literal of its own type
 ** DONE An empty initializer list, "int a[2] = {};", is reported: C11 has no such
    thing, though C23 does

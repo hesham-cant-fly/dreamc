@@ -10,5 +10,7 @@ int main(void) {
 	if (p - 1 != &arr[1]) return 2;
 	if (&arr[3] - &arr[1] != 2) return 3;
 	if (arr + 3 != &arr[3]) return 4;
+	if (2 + arr != &arr[2]) return 5;
+	if (1 + 2 != 3) return 6;
 	return 0;
 }

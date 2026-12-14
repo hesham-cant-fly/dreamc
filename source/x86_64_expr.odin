@@ -498,11 +498,15 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	x86_expr(f, expression.right)
 	x86_emit(f, "movq %%rax, %%rcx")
 	x86_emit(f, "popq %%rax")
-	// "2 + arr" steps by whole elements just as "arr + 2" does, so the type that
-	// scales is whichever side is a pointer or an array (6.5.6).
+	// "2 + arr" steps by whole elements just as "arr + 2" does (6.5.6): the scaling
+	// multiplies the pointer, so the pointer is put in %rax whichever side it was
+	// written on.
 	operand_type := left_type
 	if !type_is_pointer(types, left_type) && !type_is_array(types, left_type) {
 		operand_type = right_type
+		if expression.op == .Add {
+			x86_emit(f, "xchgq %%rax, %%rcx")
+		}
 	}
 	x86_integer_operator(f, expression, operand_type)
 }
@@ -1298,6 +1302,18 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 // x86_global_list writes a braced initializer for a global variable. The object
 // has to be written out byte for byte, padding included, because .data holds it
 // as it will be in memory; the walk is the same one a local initializer uses.
+// x86_global_designated is where an item with designators goes in an object with
+// static storage duration, and the type it fills: the same walk the local
+// initializer does, since a designator names a place either way (6.7.8p6).
+x86_global_designated :: proc(f: ^X86, item: InitItem, type_id: TypeId) -> (at: u64, field: TypeId, designated: bool) {
+	designators := ast_list(f.c.ast, item.designators)
+	if len(designators) == 0 {
+		return 0, TYPE_NONE, false
+	}
+	member, offset := x86_init_designators(f, item.designators, type_id, 0)
+	return offset, member, true
+}
+
 x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
 	types := &f.c.pool.types
 	written := u64(0)
@@ -1306,18 +1322,20 @@ x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
 	case ArrayType:
 		element_size := type_size(types, data.element)
 		for item in ast_list(f.c.ast, init.items) {
+			item_data := f.c.ast.nodes[item].data.(InitItem)
 			written += x86_global_pad(f, written, index * element_size)
-			written += x86_global_item(f, f.c.ast.nodes[item].data.(InitItem).value, data.element)
+			written += x86_global_item(f, item_data.value, data.element)
 			index += 1
 		}
 	case RecordType:
 		fields := types_fields(types, data)
 		for item in ast_list(f.c.ast, init.items) {
+			item_data := f.c.ast.nodes[item].data.(InitItem)
 			if index >= u64(len(fields)) {
 				break
 			}
 			written += x86_global_pad(f, written, field_offset(types, data, int(index)))
-			written += x86_global_item(f, f.c.ast.nodes[item].data.(InitItem).value, fields[index].type)
+			written += x86_global_item(f, item_data.value, fields[index].type)
 			index += 1
 		}
 	}

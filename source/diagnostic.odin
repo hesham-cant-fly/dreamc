@@ -34,6 +34,10 @@ Diagnostic :: struct {
 	// The #include directives that led to span's file, outermost first. Empty
 	// for the main file. Owned by the Diagnostics that holds it.
 	includes: []Span,
+	// Where a macro was used, when the report is about a token that came out of
+	// expanding it: the note under the report points there. Invalid when there is
+	// no macro behind the token.
+	expansion: Span,
 }
 
 Diagnostics :: struct {
@@ -86,8 +90,24 @@ diag_warning :: proc(diags: ^Diagnostics, span: Span, format: string, args: ..an
 }
 
 diag_report :: proc(diags: ^Diagnostics, severity: Severity, span: Span, format: string, args: ..any) {
+	diagnostic := diag_make(diags, severity, span, format, ..args)
+	diag_emit(diags, diagnostic)
+}
+
+// diag_report_expansion is diag_report for a token that came out of a macro: the
+// note points at the place the macro was used, which is where the reader has to
+// look to see what is wrong.
+diag_report_expansion :: proc(diags: ^Diagnostics, severity: Severity, span, expansion: Span, format: string, args: ..any) {
+	diagnostic := diag_make(diags, severity, span, format, ..args)
+	diagnostic.expansion = expansion
+	diag_emit(diags, diagnostic)
+}
+
+// diag_make builds a diagnostic, or an empty one when reports are suppressed.
+@(private = "file")
+diag_make :: proc(diags: ^Diagnostics, severity: Severity, span: Span, format: string, args: ..any) -> Diagnostic {
 	if diags.suppress > 0 {
-		return
+		return {}
 	}
 	message := fmt.aprintf(format, ..args, allocator = diags.allocator)
 	diagnostic := Diagnostic{severity = severity, span = span, message = message}
@@ -95,8 +115,18 @@ diag_report :: proc(diags: ^Diagnostics, severity: Severity, span: Span, format:
 		diagnostic.includes = make([]Span, len(diags.includes), diags.allocator)
 		copy(diagnostic.includes, diags.includes[:])
 	}
+	return diagnostic
+}
+
+// diag_emit keeps a diagnostic and prints it. An empty one, from a suppressed
+// report, is dropped.
+@(private = "file")
+diag_emit :: proc(diags: ^Diagnostics, diagnostic: Diagnostic) {
+	if diagnostic.message == "" {
+		return
+	}
 	append(&diags.items, diagnostic)
-	switch severity {
+	switch diagnostic.severity {
 	case .Error:
 		diags.error_count += 1
 	case .Warning:
@@ -150,6 +180,7 @@ diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := fa
 	}
 	diag_write_location(&b, manager, span, diagnostic.message, style)
 	diag_write_span(&b, manager, span, style)
+	diag_write_expansion(&b, manager, diagnostic.expansion, style)
 	strings.write_byte(&b, '\n')
 	return strings.to_string(b)
 }
@@ -172,6 +203,17 @@ diag_style :: proc(severity: Severity, color: bool) -> DiagStyle {
 		paint = color ? hue : "",
 		reset = color ? ANSI_RESET : "",
 	}
+}
+
+// diag_write_expansion writes the note that says a token came out of a macro, and
+// shows the place the macro was used.
+@(private = "file")
+diag_write_expansion :: proc(b: ^strings.Builder, manager: ^SourceManager, expansion: Span, style: DiagStyle) {
+	if manager == nil || expansion == (Span{}) || !span_valid(manager, expansion) {
+		return
+	}
+	fmt.sbprintf(b, "%snote:%s in expansion of the macro used here\n", style.bold, style.reset)
+	diag_write_span(b, manager, expansion, style)
 }
 
 // diag_write_includes writes the chain of files the span was included from.

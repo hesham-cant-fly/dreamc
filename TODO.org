@@ -18,7 +18,9 @@
 *** DONE -isystem, searched after the -I directories
 *** DONE Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
 *** DONE #line, #pragma (kept in the -E output), _Pragma
-*** TODO Notes in diagnostics for tokens from macros ("in expansion of macro X")
+*** DONE Notes in diagnostics for tokens from macros: a report about a token that
+   came out of an expansion carries a note that points at the place the macro was
+   used (test/integration/ast_cases/macro_error.c)
 
 * Parser
 ** DONE Declarations, declarators, statements, expressions, initializers

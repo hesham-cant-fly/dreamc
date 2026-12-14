@@ -1,5 +1,6 @@
 package main
 
+import "core:fmt"
 import "core:strings"
 
 // Recursive descent parser for C11 (ISO/IEC 9899:2011 6.5 to 6.9). It turns the
@@ -96,14 +97,29 @@ parser_expect :: proc(p: ^Parser, kind: TokenKind) -> bool {
 	if parser_accept(p, kind) {
 		return true
 	}
-	parser_error_at(p, p.tok, "expected %v, found %v", kind, p.tok.kind)
+	parser_error_at(p, p.tok, "expected %s, found %s", token_description(kind), token_description(p.tok.kind))
 	return false
+}
+
+// token_description names a token for a diagnostic: its spelling when it has one,
+// and the kind of token it is otherwise.
+token_description :: proc(kind: TokenKind) -> string {
+	if spelling := token_spelling(kind); spelling != "" {
+		return fmt.tprintf("'%s'", spelling)
+	}
+	return fmt.tprintf("%v", kind)
 }
 
 // parser_error_at reports a syntax error at a token and stops the construct
 // being read. The enclosing loop recovers and reads the next one.
 parser_error_at :: proc(p: ^Parser, token: Token, format: string, args: ..any) {
-	diag_error(p.diags, pp_location(token), format, ..args)
+	// A token that came out of a macro points at where the macro was used, which is
+	// what the reader needs to see.
+	if token.expanded {
+		diag_report_expansion(p.diags, .Error, pp_location(token), token.use, format, ..args)
+	} else {
+		diag_error(p.diags, pp_location(token), format, ..args)
+	}
 	p.failed = true
 	p.errors += 1
 }

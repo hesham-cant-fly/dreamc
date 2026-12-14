@@ -1,0 +1,10 @@
+# diagnostics
+test/integration/ast_cases/macro_error.c:5:9: Error: expected ';', found Integer
+  |
+5 | 	return TWO;
+  | 	       ^^^
+note: in expansion of the macro used here
+  |
+5 | 	return TWO;
+  | 	       ^^^
+

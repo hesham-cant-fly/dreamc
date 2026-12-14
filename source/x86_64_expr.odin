@@ -498,7 +498,13 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	x86_expr(f, expression.right)
 	x86_emit(f, "movq %%rax, %%rcx")
 	x86_emit(f, "popq %%rax")
-	x86_integer_operator(f, expression, left_type)
+	// "2 + arr" steps by whole elements just as "arr + 2" does, so the type that
+	// scales is whichever side is a pointer or an array (6.5.6).
+	operand_type := left_type
+	if !type_is_pointer(types, left_type) && !type_is_array(types, left_type) {
+		operand_type = right_type
+	}
+	x86_integer_operator(f, expression, operand_type)
 }
 
 // x86_integer_operator combines %rax and %rcx, the two integer operands, into
@@ -532,7 +538,9 @@ x86_integer_operator :: proc(f: ^X86, expression: BinaryExpr, operand_type: Type
 // x86_add adds %rcx to %rax, stepping by whole elements when the left side is a
 // pointer.
 x86_add :: proc(f: ^X86, operand_type: TypeId) {
-	if type_is_pointer(&f.c.pool.types, operand_type) {
+	// A pointer steps by whole elements, and so does an array, which has decayed to
+	// the address of its first one (6.5.6).
+	if type_is_pointer(&f.c.pool.types, operand_type) || type_is_array(&f.c.pool.types, operand_type) {
 		step := type_size(&f.c.pool.types, x86_element_type(&f.c.pool.types, operand_type))
 		if step != 1 {
 			x86_emit(f, "imulq $%d, %%rcx", step)
@@ -545,11 +553,17 @@ x86_add :: proc(f: ^X86, operand_type: TypeId) {
 // between them, which is what C says a pointer subtraction means.
 x86_sub :: proc(f: ^X86, expression: BinaryExpr, operand_type: TypeId) {
 	types := &f.c.pool.types
-	x86_emit(f, "subq %%rcx, %%rax")
-	if !type_is_pointer(types, operand_type) {
-		return
+	// A pointer minus an integer steps back by whole elements; a pointer minus a
+	// pointer is a count of elements, which is a division (6.5.6).
+	pointer := type_is_pointer(types, operand_type) || type_is_array(types, operand_type)
+	if pointer && !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
+		step := type_size(types, x86_element_type(types, operand_type))
+		if step != 1 {
+			x86_emit(f, "imulq $%d, %%rcx", step)
+		}
 	}
-	if !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
+	x86_emit(f, "subq %%rcx, %%rax")
+	if !type_is_pointer(types, operand_type) || !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
 		return
 	}
 	step := type_size(types, x86_element_type(types, operand_type))
@@ -1339,8 +1353,8 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 	#partial switch data in f.c.ast.nodes[init].data {
 	case UnaryExpr:
 		if data.op == .AddressOf {
-			if name, is_ident := f.c.ast.nodes[data.operand].data.(IdentExpr); is_ident {
-				return name.name, true
+			if name, offset, found := x86_global_address_of(f, data.operand); found {
+				return x86_address_with_offset(f, name, offset), true
 			}
 		}
 	case IdentExpr:
@@ -1349,6 +1363,42 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 		return codegen_string_label(f.c, data.value), true
 	}
 	return "", false
+}
+
+// x86_address_with_offset is the assembly for a label plus a distance, which is how
+// an address constant names an element inside an object.
+x86_address_with_offset :: proc(f: ^X86, label: string, offset: u64) -> string {
+	if offset == 0 {
+		return label
+	}
+	return fmt.tprintf("%s+%d", label, offset)
+}
+
+// x86_global_address_of is the label an address constant names and how far into it
+// the constant points, which is what a subscript of an object with static storage
+// duration is (6.6p9).
+x86_global_address_of :: proc(f: ^X86, node: NodeId) -> (label: string, offset: u64, ok: bool) {
+	types := &f.c.pool.types
+	#partial switch data in f.c.ast.nodes[node].data {
+	case IdentExpr:
+		return data.name, 0, true
+	case StringLiteral:
+		return codegen_string_label(f.c, data.value), 0, true
+	case IndexExpr:
+		base, at, found := x86_global_address_of(f, data.array)
+		if !found {
+			return "", 0, false
+		}
+		index, constant := sema_constant(f.c.sema, data.index)
+		if !constant || index < 0 {
+			return "", 0, false
+		}
+		element := x86_element_type(types, f.c.ast.nodes[data.array].type)
+		return base, at + u64(index) * type_size(types, element), true
+	case ParenExpr:
+		return x86_global_address_of(f, data.inner)
+	}
+	return "", 0, false
 }
 
 // x86_global_float writes a floating point initial value as the bits the object

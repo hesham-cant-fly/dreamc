@@ -219,8 +219,10 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    literal alone does
 ** DONE A constant expression in an initializer is worked out, "static int x = 1 +
    2 * 3" gives 7
-** TODO An address constant with an index, "int *p = &arr[2];", is refused at file
-   scope
+** DONE An address constant with an index, "int *p = &arr[2];", is written as the
+   label plus the distance into the object
+** TODO "2 + arr" does not step by whole elements the way "arr + 3" does, and
+   "3[arr]" is refused, though C makes the two the same thing (6.5.2.1, 6.5.6)
 ** DONE A struct takes its initial value from a compound literal of its own type
 ** DONE An empty initializer list, "int a[2] = {};", is reported: C11 has no such
    thing, though C23 does

@@ -167,9 +167,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    its end at startup with arch_prctl (and the program stops with 99 when the
    kernel refuses, rather than running into a fault), and an access is the thread
    pointer read from %fs:0 plus the object's distance from the end of the block. An
-   object of any size works, and an initial value for one of a single slot. There
-   is one block because there is one thread: <threads.h> is not there, so nothing
-   makes another
+   object of any size works, and so does an initial value: a number, or a braced
+   list for an array or a struct. There is one block because there is one thread:
+   <threads.h> is not there, so nothing makes another
 ** DONE The standard library is not there at all: this is a freestanding
    implementation, so <stdalign.h>, <stdatomic.h> and <threads.h> are not
    provided

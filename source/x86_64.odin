@@ -177,10 +177,6 @@ x86_collect_tls_declaration :: proc(f: ^X86, declaration: Declaration) {
 			continue
 		}
 		type_id := f.c.sema.symbols[symbol].type
-		if init_declarator.init != NULL_NODE && type_size(&f.c.pool.types, type_id) > X86_SLOT {
-			codegen_error(f.c, item, "a thread-local object bigger than one slot can not have an initial value yet")
-			continue
-		}
 		append(&f.tls_items, TlsItem{label = pool_string(f.c.pool, name), type_id = type_id, init = init_declarator.init, size = type_size(&f.c.pool.types, type_id)})
 	}
 }
@@ -202,6 +198,8 @@ x86_emit_tls :: proc(f: ^X86) {
 		fmt.sbprintf(f.b, "\t.align 8\n%s:\n", item.label)
 		if item.init == NULL_NODE {
 			fmt.sbprintf(f.b, "\t.zero %d\n", item.size)
+		} else if list, is_list := f.c.ast.nodes[item.init].data.(InitList); is_list {
+			x86_global_list(f, list, item.type_id)
 		} else {
 			x86_global_value(f, item.init, item.type_id)
 		}

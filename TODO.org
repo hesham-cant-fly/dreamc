@@ -8,11 +8,12 @@
    anonymous members of both kinds, _Atomic (a locked compare-and-exchange,
    retried), _Thread_local (a block, %fs set at startup, access through %fs:0)
    and the freestanding library note.
-** NEXT Nothing is left in CONFORMANCE.org for either standard. What is left is
-   in this file: an initial value for a thread-local object bigger than one slot,
-   a fence or memory order for _Atomic beyond the locked instruction, notes in
-   diagnostics for tokens that came from a macro, and whatever else this file
-   still marks TODO.
+** DONE A thread-local object of any size takes its initial value, braced lists
+   included.
+** TODO A char array initialized from a string literal ("char name[4] = \"abc\";")
+   is refused: the checker will not take a string for an array of char. That is
+   C99 6.7.8p14 and it is missing from CONFORMANCE.org as well.
+** NEXT A fence or memory order for _Atomic beyond the locked instruction.
 * Lexer
 ** TODO Preprocessor support
 *** DONE -isystem, searched after the -I directories

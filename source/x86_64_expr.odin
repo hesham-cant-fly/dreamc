@@ -1556,58 +1556,78 @@ x86_declaration_initializes :: proc(f: ^X86, declaration: Declaration) -> bool {
 }
 
 x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
-	if declaration.specs.storage == .Typedef || declaration.specs.storage == .ThreadLocal {
-		return
-	}
-	// An extern declaration with an initializer is a definition (6.9.2p2), and one
-	// without is only a promise that another file has the object.
-	if declaration.specs.storage == .Extern && !x86_declaration_initializes(f, declaration) {
+	if !x86_global_written(f, declaration) {
 		return
 	}
 	for item in ast_list(f.c.ast, declaration.items) {
-		init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
-		name, ok := declarator_name(f.c.ast, f.c.pool, init_declarator.declarator)
-		if !ok {
-			continue
-		}
-		label := pool_string(f.c.pool, name)
-		symbol := x86_symbol_of(f, init_declarator.declarator)
-		// A function declaration declares a function, which is not data.
-		if symbol == NO_SYMBOL || f.c.sema.symbols[symbol].kind == .Function {
-			continue
-		}
-		type_id := f.c.sema.symbols[symbol].type
-		size := type_size(&f.c.pool.types, type_id)
-		// A declaration may repeat another one; the object is written once, and by
-		// the declaration that gives it its value when there is one (6.9.2).
-		if f.emitted[symbol] || (init_declarator.init == NULL_NODE && f.initialized[symbol]) {
-			continue
-		}
-		f.emitted[symbol] = true
-		alignment := max(max(f.c.sema.symbols[symbol].alignment, type_align(&f.c.pool.types, type_id)), u64(X86_SLOT))
-		if init_declarator.init == NULL_NODE {
-			strings_write_line(f.b, "\t.bss")
-			fmt.sbprintf(f.b, "\t.align %d\n", alignment)
-			fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", label, size)
-			continue
-		}
-		strings_write_line(f.b, "\t.data")
-		fmt.sbprintf(f.b, "\t.align %d\n", alignment)
-		fmt.sbprintf(f.b, "%s:\n", label)
-		if list, is_list := f.c.ast.nodes[init_declarator.init].data.(InitList); is_list {
-			if literal, is_string := x86_braced_string(f, list); is_string && x86_is_char_array(f, type_id) {
-				x86_global_string(f, literal, type_id)
-				continue
-			}
-			x86_global_list(f, list, type_id)
-			continue
-		}
-		if literal, is_literal := f.c.ast.nodes[init_declarator.init].data.(StringLiteral); is_literal && x86_is_char_array(f, type_id) {
-			x86_global_string(f, literal, type_id)
-			continue
-		}
-		x86_global_value(f, init_declarator.init, type_id)
+		x86_global_declared_item(f, item)
 	}
+}
+
+// x86_global_written says whether a declaration at file scope puts an object in this
+// file: a typedef and a thread-local one do not, and neither does an extern
+// declaration without an initializer, which is only a promise that another file has
+// the object (6.9.2p2).
+@(private = "file")
+x86_global_written :: proc(f: ^X86, declaration: Declaration) -> bool {
+	if declaration.specs.storage == .Typedef || declaration.specs.storage == .ThreadLocal {
+		return false
+	}
+	return declaration.specs.storage != .Extern || x86_declaration_initializes(f, declaration)
+}
+
+// x86_global_declared_item writes one object a declaration at file scope declares,
+// into .bss when it has no initializer and .data when it has one.
+@(private = "file")
+x86_global_declared_item :: proc(f: ^X86, item: NodeId) {
+	init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
+	name, ok := declarator_name(f.c.ast, f.c.pool, init_declarator.declarator)
+	if !ok {
+		return
+	}
+	label := pool_string(f.c.pool, name)
+	symbol := x86_symbol_of(f, init_declarator.declarator)
+	// A function declaration declares a function, which is not data.
+	if symbol == NO_SYMBOL || f.c.sema.symbols[symbol].kind == .Function {
+		return
+	}
+	type_id := f.c.sema.symbols[symbol].type
+	size := type_size(&f.c.pool.types, type_id)
+	// A declaration may repeat another one; the object is written once, and by the
+	// declaration that gives it its value when there is one (6.9.2).
+	if f.emitted[symbol] || (init_declarator.init == NULL_NODE && f.initialized[symbol]) {
+		return
+	}
+	f.emitted[symbol] = true
+	alignment := max(max(f.c.sema.symbols[symbol].alignment, type_align(&f.c.pool.types, type_id)), u64(X86_SLOT))
+	if init_declarator.init == NULL_NODE {
+		strings_write_line(f.b, "\t.bss")
+		fmt.sbprintf(f.b, "\t.align %d\n", alignment)
+		fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", label, size)
+		return
+	}
+	strings_write_line(f.b, "\t.data")
+	fmt.sbprintf(f.b, "\t.align %d\n", alignment)
+	fmt.sbprintf(f.b, "%s:\n", label)
+	x86_global_initializer(f, init_declarator.init, type_id)
+}
+
+// x86_global_initializer writes the bytes of the initial value of a global object.
+@(private = "file")
+x86_global_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
+	if list, is_list := f.c.ast.nodes[init].data.(InitList); is_list {
+		if literal, is_string := x86_braced_string(f, list); is_string && x86_is_char_array(f, type_id) {
+			x86_global_string(f, literal, type_id)
+			return
+		}
+		x86_global_list(f, list, type_id)
+		return
+	}
+	if literal, is_literal := f.c.ast.nodes[init].data.(StringLiteral); is_literal && x86_is_char_array(f, type_id) {
+		x86_global_string(f, literal, type_id)
+		return
+	}
+	x86_global_value(f, init, type_id)
 }
 
 // x86_global_list writes a braced initializer for a global variable. The object

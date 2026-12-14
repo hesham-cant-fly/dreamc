@@ -157,6 +157,47 @@ typedef struct {
 
 #endif
 `},
+	{"complex.h", `#ifndef __COMPLEX_H
+#define __COMPLEX_H
+
+#define complex _Complex
+#define imaginary _Imaginary
+
+// A complex value is two reals side by side (6.2.5p13), so a complex value is
+// built from two of them by writing them into a union that also names the complex
+// value they make (6.5.2.3p3).
+static double _Complex __complex_double_from(double re, double im) {
+	union { double parts[2]; double _Complex value; } u;
+	u.parts[0] = re;
+	u.parts[1] = im;
+	return u.value;
+}
+
+static float _Complex __complex_float_from(float re, float im) {
+	union { float parts[2]; float _Complex value; } u;
+	u.parts[0] = re;
+	u.parts[1] = im;
+	return u.value;
+}
+
+static long double _Complex __complex_long_double_from(long double re, long double im) {
+	union { long double parts[2]; long double _Complex value; } u;
+	u.parts[0] = re;
+	u.parts[1] = im;
+	return u.value;
+}
+
+#define CMPLX(x, y) __complex_double_from((double)(x), (double)(y))
+#define CMPLXF(x, y) __complex_float_from((float)(x), (float)(y))
+#define CMPLXL(x, y) __complex_long_double_from((long double)(x), (long double)(y))
+
+#define _Complex_I CMPLXF(0.0f, 1.0f)
+#define I _Complex_I
+
+#define __STDC_VERSION_COMPLEX_H__ 201112L
+
+#endif
+`},
 	{"stdint.h", `#ifndef __STDINT_H
 #define __STDINT_H
 

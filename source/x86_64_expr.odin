@@ -372,49 +372,22 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	x86_expr(f, expression.right)
 	x86_emit(f, "movq %%rax, %%rcx")
 	x86_emit(f, "popq %%rax")
-	operand_type := f.c.ast.nodes[expression.left].type
-	unsigned := !x86_is_signed(types, operand_type)
-	pointer := type_is_pointer(types, operand_type)
+	x86_integer_operator(f, expression, left_type)
+}
+
+// x86_integer_operator combines %rax and %rcx, the two integer operands, into
+// %rax. Each family of operators has its own procedure.
+x86_integer_operator :: proc(f: ^X86, expression: BinaryExpr, operand_type: TypeId) {
+	unsigned := !x86_is_signed(&f.c.pool.types, operand_type)
 	#partial switch expression.op {
 	case .Add:
-		if pointer {
-			// Pointer arithmetic steps by whole elements.
-			step := type_size(types, x86_element_type(types, operand_type))
-			if step != 1 {
-				x86_emit(f, "imulq $%d, %%rcx", step)
-			}
-		}
-		x86_emit(f, "addq %%rcx, %%rax")
+		x86_add(f, operand_type)
 	case .Sub:
-		if pointer && type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
-			x86_emit(f, "subq %%rcx, %%rax")
-			x86_emit(f, "movq $%d, %%rcx", type_size(types, x86_element_type(types, operand_type)))
-			x86_emit(f, "cqto")
-			x86_emit(f, "idivq %%rcx")
-		} else {
-			x86_emit(f, "subq %%rcx, %%rax")
-		}
+		x86_sub(f, expression, operand_type)
 	case .Mul:
 		x86_emit(f, "imulq %%rcx, %%rax")
-	case .Div:
-		x86_emit(f, "movq %%rcx, %%r8")
-		if unsigned {
-			x86_emit(f, "xorq %%rdx, %%rdx")
-			x86_emit(f, "divq %%r8")
-		} else {
-			x86_emit(f, "cqto")
-			x86_emit(f, "idivq %%r8")
-		}
-	case .Mod:
-		x86_emit(f, "movq %%rcx, %%r8")
-		if unsigned {
-			x86_emit(f, "xorq %%rdx, %%rdx")
-			x86_emit(f, "divq %%r8")
-		} else {
-			x86_emit(f, "cqto")
-			x86_emit(f, "idivq %%r8")
-		}
-		x86_emit(f, "movq %%rdx, %%rax")
+	case .Div, .Mod:
+		x86_divmod(f, expression.op, unsigned)
 	case .BitAnd:
 		x86_emit(f, "andq %%rcx, %%rax")
 	case .BitOr:
@@ -426,11 +399,59 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	case .ShiftRight:
 		x86_emit(f, unsigned ? "shrq %%cl, %%rax" : "sarq %%cl, %%rax")
 	case .Equal, .NotEqual, .Less, .Greater, .LessEqual, .GreaterEqual:
-		x86_emit(f, "cmpq %%rcx, %%rax")
-		x86_emit(f, "%s %%al", x86_condition_code(expression.op, unsigned))
-		x86_emit(f, "movzbq %%al, %%rax")
+		x86_compare(f, expression.op, unsigned)
 	}
-	_ = node
+}
+
+// x86_add adds %rcx to %rax, stepping by whole elements when the left side is a
+// pointer.
+x86_add :: proc(f: ^X86, operand_type: TypeId) {
+	if type_is_pointer(&f.c.pool.types, operand_type) {
+		step := type_size(&f.c.pool.types, x86_element_type(&f.c.pool.types, operand_type))
+		if step != 1 {
+			x86_emit(f, "imulq $%d, %%rcx", step)
+		}
+	}
+	x86_emit(f, "addq %%rcx, %%rax")
+}
+
+// x86_sub subtracts %rcx from %rax. Two pointers give the number of elements
+// between them, which is what C says a pointer subtraction means.
+x86_sub :: proc(f: ^X86, expression: BinaryExpr, operand_type: TypeId) {
+	types := &f.c.pool.types
+	x86_emit(f, "subq %%rcx, %%rax")
+	if !type_is_pointer(types, operand_type) {
+		return
+	}
+	if !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
+		return
+	}
+	step := type_size(types, x86_element_type(types, operand_type))
+	x86_emit(f, "movq $%d, %%rcx", step)
+	x86_emit(f, "cqto")
+	x86_emit(f, "idivq %%rcx")
+}
+
+// x86_divmod writes a division or a remainder.
+x86_divmod :: proc(f: ^X86, op: BinaryOp, unsigned: bool) {
+	x86_emit(f, "movq %%rcx, %%r8")
+	if unsigned {
+		x86_emit(f, "xorq %%rdx, %%rdx")
+		x86_emit(f, "divq %%r8")
+	} else {
+		x86_emit(f, "cqto")
+		x86_emit(f, "idivq %%r8")
+	}
+	if op == .Mod {
+		x86_emit(f, "movq %%rdx, %%rax")
+	}
+}
+
+// x86_compare writes a comparison, leaving 1 or 0 in %rax.
+x86_compare :: proc(f: ^X86, op: BinaryOp, unsigned: bool) {
+	x86_emit(f, "cmpq %%rcx, %%rax")
+	x86_emit(f, "%s %%al", x86_condition_code(op, unsigned))
+	x86_emit(f, "movzbq %%al, %%rax")
 }
 
 // x86_condition_code is the setcc instruction a comparison uses.

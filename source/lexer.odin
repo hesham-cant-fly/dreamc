@@ -224,51 +224,85 @@ make_token :: proc(lexer: ^Lexer, kind: TokenKind, start, end: int) -> Token {
 @(private = "file")
 skip_trivia :: proc(lexer: ^Lexer) -> int {
 	for lexer.pos < len(lexer.source) {
-		c := at(lexer)
-		switch {
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f':
-			lexer.space = true
-			if c == '\n' {
-				lexer.newline = true
-			}
-			lexer.pos += 1
-		case c == '\\' && at(lexer, 1) == '\n':
-			lexer.pos += 2
-		case c == '\\' && at(lexer, 1) == '\r' && at(lexer, 2) == '\n':
-			lexer.pos += 3
-		case c == '/' && at(lexer, 1) == '/':
-			lexer.space = true
-			// A backslash-newline continues the comment onto the next line.
-			for lexer.pos < len(lexer.source) && at(lexer) != '\n' {
-				if at(lexer) == '\\' && at(lexer, 1) == '\n' {
-					lexer.pos += 2
-				} else if at(lexer) == '\\' && at(lexer, 1) == '\r' && at(lexer, 2) == '\n' {
-					lexer.pos += 3
-				} else {
-					lexer.pos += 1
-				}
-			}
-		case c == '/' && at(lexer, 1) == '*':
-			lexer.space = true
-			start := lexer.pos
-			lexer.pos += 2
-			closed := false
-			for lexer.pos < len(lexer.source) {
-				if at(lexer) == '*' && at(lexer, 1) == '/' {
-					lexer.pos += 2
-					closed = true
-					break
-				}
-				lexer.pos += 1
-			}
+		if skip_space(lexer) || skip_continuation(lexer) {
+			continue
+		}
+		if at(lexer) == '/' && at(lexer, 1) == '/' {
+			skip_line_comment(lexer)
+			continue
+		}
+		if at(lexer) == '/' && at(lexer, 1) == '*' {
+			start, closed := skip_block_comment(lexer)
 			if !closed {
 				return start
 			}
-		case:
-			return -1
+			continue
 		}
+		return -1
 	}
 	return -1
+}
+
+// skip_space skips one whitespace character, remembering that space and a line
+// break were seen.
+@(private = "file")
+skip_space :: proc(lexer: ^Lexer) -> bool {
+	c := at(lexer)
+	if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\v' && c != '\f' {
+		return false
+	}
+	lexer.space = true
+	if c == '\n' {
+		lexer.newline = true
+	}
+	lexer.pos += 1
+	return true
+}
+
+// skip_continuation skips a backslash-newline at the current position.
+@(private = "file")
+skip_continuation :: proc(lexer: ^Lexer) -> bool {
+	if at(lexer) != '\\' {
+		return false
+	}
+	if at(lexer, 1) == '\n' {
+		lexer.pos += 2
+		return true
+	}
+	if at(lexer, 1) == '\r' && at(lexer, 2) == '\n' {
+		lexer.pos += 3
+		return true
+	}
+	return false
+}
+
+// skip_line_comment skips a // comment. A backslash-newline continues it onto
+// the next line.
+@(private = "file")
+skip_line_comment :: proc(lexer: ^Lexer) {
+	lexer.space = true
+	for lexer.pos < len(lexer.source) && at(lexer) != '\n' {
+		if !skip_continuation(lexer) {
+			lexer.pos += 1
+		}
+	}
+}
+
+// skip_block_comment skips a /* comment and reports where it started and
+// whether it was closed.
+@(private = "file")
+skip_block_comment :: proc(lexer: ^Lexer) -> (start: int, closed: bool) {
+	lexer.space = true
+	start = lexer.pos
+	lexer.pos += 2
+	for lexer.pos < len(lexer.source) {
+		if at(lexer) == '*' && at(lexer, 1) == '/' {
+			lexer.pos += 2
+			return start, true
+		}
+		lexer.pos += 1
+	}
+	return start, false
 }
 
 // string_prefix_length returns the length of an encoding prefix (L, u, U, u8)
@@ -299,48 +333,75 @@ scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> (Token, bool) {
 	quote := at(lexer, prefix)
 	what := quote == '"' ? "string literal" : "character constant"
 	lexer.pos += prefix + 1
-	valid := true
 	characters := 0
-	for {
-		if lexer.pos >= len(lexer.source) || at(lexer) == '\n' {
-			span := Span{source = lexer.id, start = start, end = lexer.pos}
-			diag_error(lexer.diags, span, "unterminated %s", what)
-			return {}, false
-		}
-		c := at(lexer)
-		if c == '\\' {
-			if at(lexer, 1) == '\n' {
-				lexer.pos += 2 // line splice, not a character
-			} else if at(lexer, 1) == '\r' && at(lexer, 2) == '\n' {
-				lexer.pos += 3
-			} else {
-				if !scan_escape(lexer) {
-					valid = false
-				}
-				characters += 1
-			}
-		} else if c == quote {
-			lexer.pos += 1
-			break
-		} else {
-			_, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
-			lexer.pos += max(size, 1)
-			characters += 1
-		}
-	}
-	span := Span{source = lexer.id, start = start, end = lexer.pos}
-	if quote == '\'' && valid {
-		if characters == 0 {
-			diag_error(lexer.diags, span, "empty character constant")
-			return {}, false
-		}
-		if characters > 1 {
-			diag_warning(lexer.diags, span, "multi-character character constant")
-		}
-	}
-	if !valid {
+	valid, closed := scan_literal_body(lexer, quote, &characters)
+	span := source_span(lexer, start, lexer.pos)
+	if !closed {
+		diag_error(lexer.diags, span, "unterminated %s", what)
 		return {}, false
 	}
+	if !valid || !check_character_constant(lexer, quote, characters, span) {
+		return {}, false
+	}
+	return quoted_token(lexer, start, prefix, quote), true
+}
+
+// scan_literal_body reads a literal up to its closing quote, checking every
+// escape it meets. It counts the characters the literal holds, and reports
+// whether it was closed and whether every escape was valid.
+@(private = "file")
+scan_literal_body :: proc(lexer: ^Lexer, quote: u8, characters: ^int) -> (valid, closed: bool) {
+	valid = true
+	for {
+		if lexer.pos >= len(lexer.source) || at(lexer) == '\n' {
+			return valid, false
+		}
+		c := at(lexer)
+		if c == '\\' && skip_continuation(lexer) {
+			continue // a line splice is not a character
+		}
+		if c == '\\' {
+			if !scan_escape(lexer) {
+				valid = false
+			}
+			characters^ += 1
+		} else if c == quote {
+			lexer.pos += 1
+			return valid, true
+		} else {
+			skip_one_character(lexer)
+			characters^ += 1
+		}
+	}
+}
+
+// skip_one_character moves past one UTF-8 character, or one bad byte.
+@(private = "file")
+skip_one_character :: proc(lexer: ^Lexer) {
+	_, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
+	lexer.pos += max(size, 1)
+}
+
+// check_character_constant reports an empty or multi-character character
+// constant. Only the empty one is an error.
+@(private = "file")
+check_character_constant :: proc(lexer: ^Lexer, quote: u8, characters: int, span: Span) -> bool {
+	if quote != '\'' {
+		return true
+	}
+	if characters == 0 {
+		diag_error(lexer.diags, span, "empty character constant")
+		return false
+	}
+	if characters > 1 {
+		diag_warning(lexer.diags, span, "multi-character character constant")
+	}
+	return true
+}
+
+// quoted_token builds the token for a closed literal, interning its value.
+@(private = "file")
+quoted_token :: proc(lexer: ^Lexer, start, prefix: int, quote: u8) -> Token {
 	token := make_token(lexer, quote == '"' ? .String : .Char, start, lexer.pos)
 	elements := make([dynamic]Element)
 	defer delete(elements)
@@ -351,7 +412,13 @@ scan_quoted :: proc(lexer: ^Lexer, start, prefix: int) -> (Token, bool) {
 	} else {
 		token.value = char_value(elements[:], kind)
 	}
-	return token, true
+	return token
+}
+
+// source_span builds a span of the lexer's source between two offsets.
+@(private = "file")
+source_span :: proc(lexer: ^Lexer, from, to: int) -> Span {
+	return Span{source = lexer.id, start = from, end = to}
 }
 
 // The characters of a string literal or character constant, after escapes.
@@ -587,57 +654,98 @@ scan_escape :: proc(lexer: ^Lexer) -> bool {
 	if lexer.pos >= len(lexer.source) {
 		return true // the literal is unterminated, which scan_quoted reports
 	}
-	span :: proc(lexer: ^Lexer, start: int) -> Span {
-		return Span{source = lexer.id, start = start, end = lexer.pos}
-	}
-	hex_digits :: proc(lexer: ^Lexer, limit: int) -> (count: int, value: u32) {
-		for count < limit && lexer.pos < len(lexer.source) && is_hex_digit(at(lexer)) {
-			value = value * 16 + u32(hex_digit_value(at(lexer)))
-			lexer.pos += 1
-			count += 1
-		}
-		return
-	}
+	return scan_escape_body(lexer, start)
+}
 
+// scan_escape_body scans the escape sequence itself, after its backslash.
+@(private = "file")
+scan_escape_body :: proc(lexer: ^Lexer, start: int) -> bool {
 	c := at(lexer)
+	switch {
+	case is_simple_escape(c):
+		lexer.pos += 1
+		return true
+	case c >= '0' && c <= '7':
+		return scan_octal_escape(lexer)
+	case c == 'x':
+		return scan_hex_escape(lexer, start)
+	case c == 'u' || c == 'U':
+		return scan_universal_escape(lexer, start)
+	}
+	return scan_unknown_escape(lexer, start)
+}
+
+// is_simple_escape reports the escapes that stand for one character.
+@(private = "file")
+is_simple_escape :: proc(c: u8) -> bool {
 	switch c {
 	case '\'', '"', '?', '\\', 'a', 'b', 'f', 'n', 'r', 't', 'v':
-		lexer.pos += 1
-		return true
-	case '0' ..= '7':
-		for count := 0; count < 3 && at(lexer) >= '0' && at(lexer) <= '7'; count += 1 {
-			lexer.pos += 1
-		}
-		return true
-	case 'x':
-		lexer.pos += 1
-		if count, _ := hex_digits(lexer, max(int)); count == 0 {
-			diag_error(lexer.diags, span(lexer, start), "\\x used with no following hex digits")
-			return false
-		}
-		return true
-	case 'u', 'U':
-		lexer.pos += 1
-		length := c == 'u' ? 4 : 8
-		count, value := hex_digits(lexer, length)
-		text := lexer.source[start:lexer.pos]
-		if count < length {
-			diag_error(lexer.diags, span(lexer, start), "incomplete universal character name '%s'", text)
-			return false
-		}
-		// 6.4.3: not above 10FFFF, not a surrogate, and not a basic character
-		// or control character (except $, @ and `).
-		basic := value < 0xA0 && value != '$' && value != '@' && value != '`'
-		if value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF) || basic {
-			diag_error(lexer.diags, span(lexer, start), "invalid universal character name '%s'", text)
-			return false
-		}
 		return true
 	}
-	_, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
-	lexer.pos += max(size, 1)
-	diag_error(lexer.diags, span(lexer, start), "unknown escape sequence '%s'", lexer.source[start:lexer.pos])
 	return false
+}
+
+// scan_octal_escape scans up to three octal digits.
+@(private = "file")
+scan_octal_escape :: proc(lexer: ^Lexer) -> bool {
+	for count := 0; count < 3 && at(lexer) >= '0' && at(lexer) <= '7'; count += 1 {
+		lexer.pos += 1
+	}
+	return true
+}
+
+// scan_hex_escape scans the digits of a \x escape. C99 leaves their number
+// open, so every digit that follows belongs to the escape.
+@(private = "file")
+scan_hex_escape :: proc(lexer: ^Lexer, start: int) -> bool {
+	lexer.pos += 1
+	count, _ := escape_hex_digits(lexer, max(int))
+	if count == 0 {
+		diag_error(lexer.diags, source_span(lexer, start, lexer.pos), "\\x used with no following hex digits")
+		return false
+	}
+	return true
+}
+
+// scan_universal_escape scans a \u or \U escape and checks the character it
+// names (6.4.3): not above 10FFFF, not a surrogate, and not a basic character
+// or control character (except $, @ and `).
+@(private = "file")
+scan_universal_escape :: proc(lexer: ^Lexer, start: int) -> bool {
+	length := at(lexer) == 'u' ? 4 : 8
+	lexer.pos += 1
+	count, value := escape_hex_digits(lexer, length)
+	text := lexer.source[start:lexer.pos]
+	if count < length {
+		diag_error(lexer.diags, source_span(lexer, start, lexer.pos), "incomplete universal character name '%s'", text)
+		return false
+	}
+	basic := value < 0xA0 && value != '$' && value != '@' && value != '`'
+	if value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF) || basic {
+		diag_error(lexer.diags, source_span(lexer, start, lexer.pos), "invalid universal character name '%s'", text)
+		return false
+	}
+	return true
+}
+
+// scan_unknown_escape reports an escape that starts with no escape letter,
+// skipping the character it holds so lexing can go on.
+@(private = "file")
+scan_unknown_escape :: proc(lexer: ^Lexer, start: int) -> bool {
+	skip_one_character(lexer)
+	diag_error(lexer.diags, source_span(lexer, start, lexer.pos), "unknown escape sequence '%s'", lexer.source[start:lexer.pos])
+	return false
+}
+
+// escape_hex_digits reads up to limit hexadecimal digits.
+@(private = "file")
+escape_hex_digits :: proc(lexer: ^Lexer, limit: int) -> (count: int, value: u32) {
+	for count < limit && lexer.pos < len(lexer.source) && is_hex_digit(at(lexer)) {
+		value = value * 16 + u32(hex_digit_value(at(lexer)))
+		lexer.pos += 1
+		count += 1
+	}
+	return
 }
 
 // ident_starts_here reports whether an identifier begins at the current
@@ -684,66 +792,92 @@ ucn_allowed_in_identifier :: proc(value: rune, first: bool) -> bool {
 	return allowed
 }
 
-// scan_identifier scans an identifier, checking every non-ASCII part: bytes
-// that are not valid UTF-8, characters Annex D does not allow, and universal
-// character names (\uXXXX, \UXXXXXXXX). Each bad part is reported. When there
-// was one, the identifier is skipped and false returned.
+// scan_identifier scans an identifier or keyword. When a character in it was not
+// allowed, the error is reported, the identifier is skipped and false returned.
 @(private = "file")
 scan_identifier :: proc(lexer: ^Lexer, start: int) -> (Token, bool) {
 	valid := true
-	span :: proc(lexer: ^Lexer, from, to: int) -> Span {
-		return Span{source = lexer.id, start = from, end = to}
-	}
 	for lexer.pos < len(lexer.source) {
-		c := at(lexer)
-		first := lexer.pos == start
-		if c < 0x80 && is_ident_char(c) {
-			lexer.pos += 1
-		} else if c >= 0x80 {
-			value, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
-			if value == utf8.RUNE_ERROR && size <= 1 {
-				diag_error(lexer.diags, span(lexer, lexer.pos, lexer.pos + 1), "invalid UTF-8 byte 0x%02X in identifier", c)
-				lexer.pos += 1
-				valid = false
-			} else {
-				if !ucn_allowed_in_identifier(value, first) {
-					diag_error(lexer.diags, span(lexer, lexer.pos, lexer.pos + size), "character U+%04X is not allowed %s an identifier", value, first ? "at the start of" : "in")
-					valid = false
-				}
-				lexer.pos += size
-			}
-		} else if c == '\\' && (at(lexer, 1) == 'u' || at(lexer, 1) == 'U') {
-			from := lexer.pos
-			length := at(lexer, 1) == 'u' ? 4 : 8
-			lexer.pos += 2
-			count: int
-			value: u32
-			for count < length && lexer.pos < len(lexer.source) && is_hex_digit(at(lexer)) {
-				value = value * 16 + u32(hex_digit_value(at(lexer)))
-				lexer.pos += 1
-				count += 1
-			}
-			name := lexer.source[from:lexer.pos]
-			if count < length {
-				diag_error(lexer.diags, span(lexer, from, lexer.pos), "incomplete universal character name '%s'", name)
-				valid = false
-			} else if value > 0x10FFFF || !ucn_allowed_in_identifier(rune(value), first) {
-				diag_error(lexer.diags, span(lexer, from, lexer.pos), "universal character name '%s' is not allowed %s an identifier", name, first ? "at the start of" : "in")
-				valid = false
-			}
-		} else {
+		more, ok := scan_ident_character(lexer, start)
+		if !ok {
+			valid = false
+		}
+		if !more {
 			break
 		}
 	}
 	if !valid {
 		return {}, false
 	}
+	return finish_identifier(lexer, start), true
+}
+
+// scan_ident_character reads one character of an identifier. more is false when
+// the identifier is over, and valid is false when the character was reported.
+@(private = "file")
+scan_ident_character :: proc(lexer: ^Lexer, start: int) -> (more, valid: bool) {
+	c := at(lexer)
+	first := lexer.pos == start
+	switch {
+	case c < 0x80 && is_ident_char(c):
+		lexer.pos += 1
+		return true, true
+	case c >= 0x80:
+		return true, scan_ident_utf8(lexer, first)
+	case c == '\\' && (at(lexer, 1) == 'u' || at(lexer, 1) == 'U'):
+		return true, scan_ident_ucn(lexer, first)
+	}
+	return false, true
+}
+
+// scan_ident_utf8 reads one non-ASCII character of an identifier, and reports an
+// invalid byte or a character that may not appear there.
+@(private = "file")
+scan_ident_utf8 :: proc(lexer: ^Lexer, first: bool) -> bool {
+	c := at(lexer)
+	value, size := utf8.decode_rune_in_string(lexer.source[lexer.pos:])
+	if value == utf8.RUNE_ERROR && size <= 1 {
+		diag_error(lexer.diags, source_span(lexer, lexer.pos, lexer.pos + 1), "invalid UTF-8 byte 0x%02X in identifier", c)
+		lexer.pos += 1
+		return false
+	}
+	if !ucn_allowed_in_identifier(value, first) {
+		diag_error(lexer.diags, source_span(lexer, lexer.pos, lexer.pos + size), "character U+%04X is not allowed %s an identifier", value, first ? "at the start of" : "in")
+		lexer.pos += size
+		return false
+	}
+	lexer.pos += size
+	return true
+}
+
+// scan_ident_ucn reads a \u or \U universal character name in an identifier.
+@(private = "file")
+scan_ident_ucn :: proc(lexer: ^Lexer, first: bool) -> bool {
+	from := lexer.pos
+	length := at(lexer, 1) == 'u' ? 4 : 8
+	lexer.pos += 2
+	count, value := escape_hex_digits(lexer, length)
+	name := lexer.source[from:lexer.pos]
+	if count < length {
+		diag_error(lexer.diags, source_span(lexer, from, lexer.pos), "incomplete universal character name '%s'", name)
+		return false
+	}
+	if value > 0x10FFFF || !ucn_allowed_in_identifier(rune(value), first) {
+		diag_error(lexer.diags, source_span(lexer, from, lexer.pos), "universal character name '%s' is not allowed %s an identifier", name, first ? "at the start of" : "in")
+		return false
+	}
+	return true
+}
+
+// finish_identifier builds the token for a well formed identifier.
+@(private = "file")
+finish_identifier :: proc(lexer: ^Lexer, start: int) -> Token {
 	text := lexer.source[start:lexer.pos]
 	token := make_token(lexer, token_keyword(text), start, lexer.pos)
 	if token.kind == .Identifier {
 		token.name = intern_identifier(lexer, text)
 	}
-	return token, true
+	return token
 }
 
 // intern_identifier interns the name of an identifier. Universal character
@@ -836,69 +970,98 @@ lexer_line_ends :: proc(lexer: ^Lexer) -> bool {
 	return lexer.newline || lexer.pos >= len(lexer.source)
 }
 
+// lexer_scan_token returns the next token, skipping trivia and reporting every
+// error it meets, so one bad character does not stop the lexer.
 @(private = "file")
 lexer_scan_token :: proc(lexer: ^Lexer) -> Token {
 	recovering := false
 	for {
-		if recovering && lexer.line_only {
-			// An error was skipped. If a line break follows, stop here.
-			unterminated := skip_trivia(lexer)
-			if unterminated >= 0 {
-				span := Span{source = lexer.id, start = unterminated, end = lexer.pos}
-				diag_error(lexer.diags, span, "unterminated block comment")
-			}
-			if lexer.newline || lexer.pos >= len(lexer.source) {
-				return make_token(lexer, .LineEnd, lexer.pos, lexer.pos)
-			}
+		if recovering && lexer.line_only && skip_to_line_end(lexer) {
+			return make_token(lexer, .LineEnd, lexer.pos, lexer.pos)
 		}
 		recovering = true
-		unterminated := skip_trivia(lexer)
-		if unterminated >= 0 {
-			span := Span{source = lexer.id, start = unterminated, end = lexer.pos}
-			diag_error(lexer.diags, span, "unterminated block comment")
+		skip_trivia_reporting(lexer)
+		if lexer.pos >= len(lexer.source) {
+			return make_token(lexer, .Eof, lexer.pos, lexer.pos)
 		}
-		start := lexer.pos
-		if start >= len(lexer.source) {
-			return make_token(lexer, .Eof, start, start)
-		}
-
-		c := at(lexer)
-		if prefix := string_prefix_length(lexer); prefix >= 0 || c == '"' || c == '\'' {
-			if token, ok := scan_quoted(lexer, start, max(prefix, 0)); ok {
-				return token
-			}
-			continue
-		}
-		if ident_starts_here(lexer) {
-			if token, ok := scan_identifier(lexer, start); ok {
-				return token
-			}
-			continue
-		}
-		if is_digit(c) || (c == '.' && is_digit(at(lexer, 1))) {
-			if token, ok := scan_number(lexer); ok {
-				return token
-			}
-			continue
-		}
-
-		if punctuator, ok := match_punctuator(lexer.source[start:]); ok {
-			lexer.pos += len(punctuator.spelling)
-			return make_token(lexer, punctuator.kind, start, lexer.pos)
-		}
-
-		// A byte that starts nothing. A run of them is reported as one error.
-		lexer.pos += 1
-		for lexer.pos < len(lexer.source) && !starts_token(lexer) {
-			lexer.pos += 1
-		}
-		span := Span{source = lexer.id, start = start, end = lexer.pos}
-		if lexer.pos - start == 1 {
-			diag_error(lexer.diags, span, "unexpected character %q", rune(c))
-		} else {
-			diag_error(lexer.diags, span, "unexpected characters '%s'", lexer.source[start:lexer.pos])
+		if token, ok := scan_one_token(lexer); ok {
+			return token
 		}
 	}
+}
+
+// skip_trivia_reporting skips trivia and reports a block comment that is never
+// closed.
+@(private = "file")
+skip_trivia_reporting :: proc(lexer: ^Lexer) {
+	unterminated := skip_trivia(lexer)
+	if unterminated >= 0 {
+		diag_error(lexer.diags, source_span(lexer, unterminated, lexer.pos), "unterminated block comment")
+	}
+}
+
+// skip_to_line_end skips trivia after an error and reports whether a line break
+// or the end of the source is reached, which ends the line when the caller wants
+// one token at a time.
+@(private = "file")
+skip_to_line_end :: proc(lexer: ^Lexer) -> bool {
+	skip_trivia_reporting(lexer)
+	return lexer.newline || lexer.pos >= len(lexer.source)
+}
+
+// scan_one_token scans the token at the current position. It returns false when
+// the token was bad: its error is reported and lexing goes on after it.
+@(private = "file")
+scan_one_token :: proc(lexer: ^Lexer) -> (Token, bool) {
+	start := lexer.pos
+	c := at(lexer)
+	if prefix, ok := literal_starts_here(lexer); ok {
+		return scan_quoted(lexer, start, prefix)
+	}
+	if ident_starts_here(lexer) {
+		return scan_identifier(lexer, start)
+	}
+	if is_digit(c) || (c == '.' && is_digit(at(lexer, 1))) {
+		return scan_number(lexer)
+	}
+	return scan_symbol_token(lexer, start, c)
+}
+
+// literal_starts_here reports whether a string literal or character constant
+// starts here, and the length of its encoding prefix.
+@(private = "file")
+literal_starts_here :: proc(lexer: ^Lexer) -> (prefix: int, ok: bool) {
+	if prefix := string_prefix_length(lexer); prefix >= 0 {
+		return prefix, true
+	}
+	c := at(lexer)
+	return 0, c == '"' || c == '\''
+}
+
+// scan_symbol_token scans a punctuator, or reports the bytes that start nothing.
+@(private = "file")
+scan_symbol_token :: proc(lexer: ^Lexer, start: int, c: u8) -> (Token, bool) {
+	if punctuator, ok := match_punctuator(lexer.source[start:]); ok {
+		lexer.pos += len(punctuator.spelling)
+		return make_token(lexer, punctuator.kind, start, lexer.pos), true
+	}
+	lexer.pos += 1
+	for lexer.pos < len(lexer.source) && !starts_token(lexer) {
+		lexer.pos += 1
+	}
+	report_unexpected(lexer, start, c)
+	return {}, false
+}
+
+// report_unexpected reports a run of bytes that starts no token as one error.
+@(private = "file")
+report_unexpected :: proc(lexer: ^Lexer, start: int, c: u8) {
+	span := source_span(lexer, start, lexer.pos)
+	if lexer.pos - start == 1 {
+		diag_error(lexer.diags, span, "unexpected character %q", rune(c))
+		return
+	}
+	diag_error(lexer.diags, span, "unexpected characters '%s'", lexer.source[start:lexer.pos])
 }
 
 @(private = "file")

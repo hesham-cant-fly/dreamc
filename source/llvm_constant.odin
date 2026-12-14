@@ -60,116 +60,36 @@ llvm_image_fill :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, i
 	llvm_image_item(l, image, type_id, offset, init)
 }
 
-// llvm_image_list writes a braced initializer into the image, following the
-// designators when it has any and filling the members in order when it does not.
+// llvm_image_list writes a braced initializer into the image: each item goes to the
+// place the walk has reached, which follows the designators and the members in order
+// (6.7.8).
 llvm_image_list :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, init: InitList) {
-	if !llvm_init_has_designators(l, init) {
-		cursor := 0
-		llvm_image_aggregate(l, image, type_id, offset, init, &cursor)
+	w := InitWalk{ast = l.c.ast, pool = l.c.pool, sema = l.c.sema}
+	if literal, is_string := llvm_braced_string(l, init); is_string && init_is_char_array(w, type_id) {
+		llvm_image_string(l, image, type_id, offset, literal)
 		return
 	}
-	types := &l.c.pool.types
-	index: u64 = 0
-	#partial switch data in types_get(types, types_unqualified(types, type_id)).data {
-	case ArrayType:
-		element_size := type_size(types, data.element)
-		for item in ast_list(l.c.ast, init.items) {
-			item_data := l.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
-				element, at := llvm_init_designators(l, item_data.designators, type_id, 0)
-				llvm_image_item(l, image, element, offset + at, item_data.value)
-				// The items after a designator carry on from the element it named
-				// (6.7.8p17).
-				index = llvm_init_designated_index(l, item_data.designators) + 1
+	cursor := init_cursor_start(w, type_id)
+	for item in ast_list(l.c.ast, init.items) {
+		item_data := l.c.ast.nodes[item].data.(InitItem)
+		if len(ast_list(l.c.ast, item_data.designators)) > 0 {
+			if !init_cursor_designate(w, type_id, item_data.designators, &cursor) {
 				continue
 			}
-			llvm_image_item(l, image, data.element, offset + index * element_size, item_data.value)
-			index += 1
 		}
-	case RecordType:
-		fields := types_fields(types, data)
-		for item in ast_list(l.c.ast, init.items) {
-			item_data := l.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
-				member, at := llvm_init_designators(l, item_data.designators, type_id, 0)
-				llvm_image_item(l, image, member, offset + at, item_data.value)
-				index = u64(llvm_init_designated_field(l, item_data.designators, fields) + 1)
-				continue
-			}
-			if index >= u64(len(fields)) {
-				return
-			}
-			at := field_offset(types, data, int(index))
-			llvm_image_item(l, image, fields[index].type, offset + at, item_data.value)
-			index += 1
+		if cursor.done {
+			return
 		}
-	case:
-		items := ast_list(l.c.ast, init.items)
-		if len(items) > 0 {
-			llvm_image_item(l, image, type_id, offset, l.c.ast.nodes[items[0]].data.(InitItem).value)
+		place, at := init_cursor_place(w, type_id, cursor)
+		// Braces left out of a nested aggregate: the value fills its first leaf, and
+		// the items after it fill the rest (6.7.8p20).
+		if !init_item_whole(w, item_data.value, place) {
+			init_cursor_descend(w, type_id, &cursor)
+			place, at = init_cursor_place(w, type_id, cursor)
 		}
+		llvm_image_item(l, image, place, offset + at, item_data.value)
+		init_cursor_advance(w, type_id, &cursor)
 	}
-}
-
-// llvm_image_aggregate fills an aggregate from a list, taking as many items as it
-// needs and leaving the cursor after the last one, so that braces left out of a
-// nested aggregate are filled in order.
-llvm_image_aggregate :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, init: InitList, cursor: ^int) {
-	types := &l.c.pool.types
-	items := ast_list(l.c.ast, init.items)
-	#partial switch data in types_get(types, types_unqualified(types, type_id)).data {
-	case ArrayType:
-		count := data.count
-		if data.kind != .Fixed {
-			count = u64(len(items))
-		}
-		element_size := type_size(types, data.element)
-		for index in u64(0) ..< count {
-			if cursor^ >= len(items) {
-				return
-			}
-			llvm_image_element(l, image, data.element, offset + index * element_size, init, cursor)
-		}
-	case RecordType:
-		for field, index in types_fields(types, data) {
-			if cursor^ >= len(items) {
-				return
-			}
-			at := offset + field_offset(types, data, index)
-			llvm_image_element(l, image, field.type, at, init, cursor)
-		}
-	case:
-		if cursor^ < len(items) {
-			llvm_image_item(l, image, type_id, offset, l.c.ast.nodes[items[cursor^]].data.(InitItem).value)
-			cursor^ += 1
-		}
-	}
-}
-
-// llvm_image_element fills one member or element from the next item of the list.
-llvm_image_element :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, init: InitList, cursor: ^int) {
-	items := ast_list(l.c.ast, init.items)
-	value := l.c.ast.nodes[items[cursor^]].data.(InitItem).value
-	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
-		cursor^ += 1
-		llvm_image_list(l, image, type_id, offset, list)
-		return
-	}
-	// A string literal fills an array of char whole, even with the braces left off
-	// (6.7.8p14, p20).
-	if _, is_string := l.c.ast.nodes[value].data.(StringLiteral); is_string && llvm_is_char_array(l, type_id) {
-		cursor^ += 1
-		llvm_image_item(l, image, type_id, offset, value)
-		return
-	}
-	// Braces left out of a nested aggregate: it takes the items it needs from
-	// where the cursor is (6.7.8p20).
-	if llvm_is_aggregate_type(l, type_id) {
-		llvm_image_aggregate(l, image, type_id, offset, init, cursor)
-		return
-	}
-	cursor^ += 1
-	llvm_image_item(l, image, type_id, offset, value)
 }
 
 // llvm_image_item writes one value at its place in the object: a list fills an

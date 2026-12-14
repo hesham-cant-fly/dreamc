@@ -127,223 +127,37 @@ llvm_initialize :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, i
 	llvm_init_item(l, address, type_id, init)
 }
 
-// llvm_init_list fills an object from a list, following the designators when it
-// has any and filling the members in order when it does not.
+// llvm_init_list fills an object from a list: each item goes to the place the walk
+// has reached, which follows the designators and the members in order (6.7.8).
 llvm_init_list :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, init: InitList) {
-	if !llvm_init_has_designators(l, init) {
-		cursor := 0
-		llvm_init_aggregate(l, address, type_id, init, &cursor)
+	w := InitWalk{ast = l.c.ast, pool = l.c.pool, sema = l.c.sema}
+	// A list that holds one string literal fills an array of char, as the literal
+	// alone does (6.7.8p14).
+	if literal, is_string := llvm_braced_string(l, init); is_string && init_is_char_array(w, type_id) {
+		llvm_init_string(l, address, type_id, literal)
 		return
 	}
-	types := &l.c.pool.types
-	index: u64 = 0
-	#partial switch data in types_get(types, types_unqualified(types, type_id)).data {
-	case ArrayType:
-		element_size := type_size(types, data.element)
-		for item in ast_list(l.c.ast, init.items) {
-			item_data := l.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
-				element, at := llvm_init_designators(l, item_data.designators, type_id, 0)
-				llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), element, item_data.value)
-				// The items after a designator carry on from the element it named
-				// (6.7.8p17).
-				index = llvm_init_designated_index(l, item_data.designators) + 1
-				continue
-			}
-			llvm_init_item(l, llvm_byte_offset(l, address, i64(index * element_size)), data.element, item_data.value)
-			index += 1
-		}
-	case RecordType:
-		fields := types_fields(types, data)
-		for item in ast_list(l.c.ast, init.items) {
-			item_data := l.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
-				member, at := llvm_init_designators(l, item_data.designators, type_id, 0)
-				llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), member, item_data.value)
-				index = u64(llvm_init_designated_field(l, item_data.designators, fields) + 1)
-				continue
-			}
-			if index >= u64(len(fields)) {
-				return
-			}
-			at := field_offset(types, data, int(index))
-			llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), fields[index].type, item_data.value)
-			index += 1
-		}
-	case:
-		items := ast_list(l.c.ast, init.items)
-		if len(items) > 0 {
-			llvm_init_item(l, address, type_id, l.c.ast.nodes[items[0]].data.(InitItem).value)
-		}
-	}
-}
-
-// llvm_init_designated_index is the element a designator names, which is where the
-// items after it carry on from (6.7.8p17).
-llvm_init_designated_index :: proc(l: ^Llvm, designators: List) -> u64 {
-	list := ast_list(l.c.ast, designators)
-	if len(list) == 0 {
-		return 0
-	}
-	data, is_index := l.c.ast.nodes[list[0]].data.(IndexDesignator)
-	if !is_index {
-		return 0
-	}
-	value, ok := sema_constant(l.c.sema, data.index)
-	if !ok || value < 0 {
-		return 0
-	}
-	return u64(value)
-}
-
-// llvm_init_designated_field is the position of the member a designator names,
-// which is where the items after it carry on from (6.7.8p17).
-llvm_init_designated_field :: proc(l: ^Llvm, designators: List, fields: []RecordField) -> int {
-	list := ast_list(l.c.ast, designators)
-	if len(list) == 0 {
-		return 0
-	}
-	data, is_field := l.c.ast.nodes[list[0]].data.(FieldDesignator)
-	if !is_field {
-		return 0
-	}
-	key := pool_intern_string(l.c.pool, data.name)
-	for field, i in fields {
-		if field.name == key {
-			return i
-		}
-	}
-	return 0
-}
-
-// llvm_init_designators follows the designators of an initializer item to the
-// place it fills: the type of the last one and its byte offset from the start of
-// the object (6.7.8).
-llvm_init_designators :: proc(l: ^Llvm, designators: List, type_id: TypeId, offset: u64) -> (TypeId, u64) {
-	types := &l.c.pool.types
-	current := type_id
-	at := offset
-	for designator in ast_list(l.c.ast, designators) {
-		#partial switch data in l.c.ast.nodes[designator].data {
-		case FieldDesignator:
-			record, ok := types_get(types, types_unqualified(types, current)).data.(RecordType)
-			if !ok {
-				return current, at
-			}
-			index := llvm_named_field_index(l, record, data.name)
-			if index < 0 {
-				return current, at
-			}
-			at += field_offset(types, record, index)
-			current = types_fields(types, record)[index].type
-		case IndexDesignator:
-			array, ok := types_get(types, types_unqualified(types, current)).data.(ArrayType)
-			if !ok {
-				return current, at
-			}
-			index, constant := sema_constant(l.c.sema, data.index)
-			if !constant || index < 0 {
-				return current, at
-			}
-			at += u64(index) * type_size(types, array.element)
-			current = array.element
-		}
-	}
-	return current, at
-}
-
-// llvm_named_field_index is the position of a named member among the fields of a
-// record, or -1 when there is none.
-llvm_named_field_index :: proc(l: ^Llvm, record: RecordType, name: string) -> int {
-	key := pool_intern_string(l.c.pool, name)
-	for field, index in types_fields(&l.c.pool.types, record) {
-		if field.name == key {
-			return index
-		}
-	}
-	return -1
-}
-
-// llvm_init_has_designators says whether any item of a list carries a designator.
-llvm_init_has_designators :: proc(l: ^Llvm, init: InitList) -> bool {
+	cursor := init_cursor_start(w, type_id)
 	for item in ast_list(l.c.ast, init.items) {
-		if len(ast_list(l.c.ast, l.c.ast.nodes[item].data.(InitItem).designators)) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// llvm_init_aggregate fills an aggregate from a list, taking as many items as it
-// needs and leaving the cursor after the last one it used, so that a list without
-// braces for a nested aggregate takes the items it needs and the next member
-// takes the ones after them.
-llvm_init_aggregate :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, init: InitList, cursor: ^int) {
-	types := &l.c.pool.types
-	items := ast_list(l.c.ast, init.items)
-	#partial switch data in types_get(types, types_unqualified(types, type_id)).data {
-	case ArrayType:
-		count := data.count
-		if data.kind != .Fixed {
-			count = u64(len(items))
-		}
-		element_size := type_size(types, data.element)
-		for index in u64(0) ..< count {
-			if cursor^ >= len(items) {
-				return
+		item_data := l.c.ast.nodes[item].data.(InitItem)
+		if len(ast_list(l.c.ast, item_data.designators)) > 0 {
+			if !init_cursor_designate(w, type_id, item_data.designators, &cursor) {
+				continue
 			}
-			at := llvm_byte_offset(l, address, i64(index * element_size))
-			llvm_init_element(l, at, data.element, init, cursor)
 		}
-	case RecordType:
-		for field, index in types_fields(types, data) {
-			if cursor^ >= len(items) {
-				return
-			}
-			at := llvm_byte_offset(l, address, i64(field_offset(types, data, index)))
-			llvm_init_element(l, at, field.type, init, cursor)
+		if cursor.done {
+			return
 		}
-	case:
-		// A scalar in braces: int x = {1};
-		if cursor^ < len(items) {
-			llvm_init_item(l, address, type_id, l.c.ast.nodes[items[cursor^]].data.(InitItem).value)
-			cursor^ += 1
+		place, at := init_cursor_place(w, type_id, cursor)
+		// Braces left out of a nested aggregate: the value fills its first leaf,
+		// and the items after it fill the rest (6.7.8p20).
+		if !init_item_whole(w, item_data.value, place) {
+			init_cursor_descend(w, type_id, &cursor)
+			place, at = init_cursor_place(w, type_id, cursor)
 		}
+		llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), place, item_data.value)
+		init_cursor_advance(w, type_id, &cursor)
 	}
-}
-
-// llvm_init_element fills one member or element from the next item of the list.
-llvm_init_element :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, init: InitList, cursor: ^int) {
-	items := ast_list(l.c.ast, init.items)
-	value := l.c.ast.nodes[items[cursor^]].data.(InitItem).value
-	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
-		cursor^ += 1
-		llvm_init_list(l, address, type_id, list)
-		return
-	}
-	// A string literal fills an array of char whole, even with the braces left off
-	// (6.7.8p14, p20).
-	if _, is_string := l.c.ast.nodes[value].data.(StringLiteral); is_string && llvm_is_char_array(l, type_id) {
-		cursor^ += 1
-		llvm_init_item(l, address, type_id, value)
-		return
-	}
-	// Braces left out of a nested aggregate: the items of the list fill it in
-	// order, so it takes as many as it needs from where the cursor is (6.7.8p20).
-	if llvm_is_aggregate_type(l, type_id) {
-		llvm_init_aggregate(l, address, type_id, init, cursor)
-		return
-	}
-	cursor^ += 1
-	llvm_init_item(l, address, type_id, value)
-}
-
-// llvm_is_aggregate_type reports whether a type is an aggregate: an array, a
-// struct or a union.
-llvm_is_aggregate_type :: proc(l: ^Llvm, type_id: TypeId) -> bool {
-	types := &l.c.pool.types
-	_, is_array := types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data.(ArrayType)
-	return is_array || llvm_is_record(types, type_id)
 }
 
 // llvm_init_item stores one value at its place in the object.

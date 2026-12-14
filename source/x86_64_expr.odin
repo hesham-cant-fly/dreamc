@@ -1281,142 +1281,38 @@ x86_init_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId, symbol
 	}
 }
 
+// x86_init_list fills an object from a list: each item goes to the place the walk
+// has reached, which follows the designators and the members in order (6.7.8). The
+// object is at offset from the frame pointer, and so is every place in it.
 x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
-	if !x86_init_has_designators(f, init) {
-		cursor := 0
-		x86_init_aggregate(f, type_id, init, offset, &cursor)
+	w := InitWalk{ast = f.c.ast, pool = f.c.pool, sema = f.c.sema}
+	// A list that holds one string literal fills an array of char, as the literal
+	// alone does (6.7.8p14).
+	if value, is_string := init_braced_string(w, init); is_string && init_is_char_array(w, type_id) {
+		x86_init_item(f, value, type_id, offset)
 		return
 	}
-	types := &f.c.pool.types
-	index := u64(0)
-	#partial switch data in types_get(types, type_id).data {
-	case ArrayType:
-		for item in ast_list(f.c.ast, init.items) {
-			item_data := f.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
-				element, at := x86_init_designators(f, item_data.designators, type_id, offset)
-				x86_init_item(f, item_data.value, element, at)
-				// The items after a designator carry on from the element it named
-				// (6.7.8p17).
-				index = x86_init_designated_index(f, item_data.designators) + 1
+	cursor := init_cursor_start(w, type_id)
+	for item in ast_list(f.c.ast, init.items) {
+		item_data := f.c.ast.nodes[item].data.(InitItem)
+		if len(ast_list(f.c.ast, item_data.designators)) > 0 {
+			if !init_cursor_designate(w, type_id, item_data.designators, &cursor) {
 				continue
 			}
-			x86_init_item(f, item_data.value, data.element, offset + index * type_size(types, data.element))
-			index += 1
 		}
-	case RecordType:
-		fields := types_fields(types, data)
-		for item in ast_list(f.c.ast, init.items) {
-			item_data := f.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
-				member, at := x86_init_designators(f, item_data.designators, type_id, offset)
-				x86_init_item(f, item_data.value, member, at)
-				index = u64(x86_init_designated_field(f, item_data.designators, fields) + 1)
-				continue
-			}
-			if index >= u64(len(fields)) {
-				return
-			}
-			field := fields[index]
-			x86_init_item(f, item_data.value, field.type, offset + field_offset(types, data, int(index)))
-			index += 1
-		}
-	case:
-		for item in ast_list(f.c.ast, init.items) {
-			value := f.c.ast.nodes[item].data.(InitItem).value
-			x86_init_item(f, value, type_id, offset)
+		if cursor.done {
 			return
 		}
-	}
-}
-
-// x86_init_designators follows the designators of an initializer item to the
-// place it fills: the type of the last one and its byte offset from the start of
-// the object. A designator may name a member inside another member, as in
-// ".in.b", and an index may pick an element, so the walk adds up one offset per
-// designator (6.7.8).
-@(private = "file")
-x86_init_designators :: proc(f: ^X86, designators: List, type_id: TypeId, offset: u64) -> (TypeId, u64) {
-	types := &f.c.pool.types
-	current := type_id
-	at := offset
-	for designator in ast_list(f.c.ast, designators) {
-		#partial switch data in f.c.ast.nodes[designator].data {
-		case FieldDesignator:
-			record, ok := types_get(types, current).data.(RecordType)
-			if !ok {
-				return current, at
-			}
-			index := x86_field_index(f, record, data.name)
-			if index < 0 {
-				return current, at
-			}
-			at += field_offset(types, record, index)
-			current = types_fields(types, record)[index].type
-		case IndexDesignator:
-			array, ok := types_get(types, current).data.(ArrayType)
-			if !ok {
-				return current, at
-			}
-			index, constant := sema_constant(f.c.sema, data.index)
-			if !constant || index < 0 {
-				return current, at
-			}
-			at += u64(index) * type_size(types, array.element)
-			current = array.element
+		place, at := init_cursor_place(w, type_id, cursor)
+		// Braces left out of a nested aggregate: the value fills its first leaf,
+		// and the items after it fill the rest (6.7.8p20).
+		if !init_item_whole(w, item_data.value, place) {
+			init_cursor_descend(w, type_id, &cursor)
+			place, at = init_cursor_place(w, type_id, cursor)
 		}
+		x86_init_item(f, item_data.value, place, offset + at)
+		init_cursor_advance(w, type_id, &cursor)
 	}
-	return current, at
-}
-
-// x86_field_index is the position of a named member, or -1.
-@(private = "file")
-x86_field_index :: proc(f: ^X86, record: RecordType, name: string) -> int {
-	key := pool_intern_string(f.c.pool, name)
-	for field, i in types_fields(&f.c.pool.types, record) {
-		if field.name == key {
-			return i
-		}
-	}
-	return -1
-}
-
-// x86_init_designated_index is the element a designator names, which is where the
-// items after it carry on from (6.7.8p17).
-x86_init_designated_index :: proc(f: ^X86, designators: List) -> u64 {
-	list := ast_list(f.c.ast, designators)
-	if len(list) == 0 {
-		return 0
-	}
-	data, is_index := f.c.ast.nodes[list[0]].data.(IndexDesignator)
-	if !is_index {
-		return 0
-	}
-	value, ok := sema_constant(f.c.sema, data.index)
-	if !ok || value < 0 {
-		return 0
-	}
-	return u64(value)
-}
-
-// x86_init_designated_field is the position of the member a designator names,
-// which is where the items after it carry on from (6.7.8p17).
-x86_init_designated_field :: proc(f: ^X86, designators: List, fields: []RecordField) -> int {
-	list := ast_list(f.c.ast, designators)
-	if len(list) == 0 {
-		return 0
-	}
-	data, is_field := f.c.ast.nodes[list[0]].data.(FieldDesignator)
-	if !is_field {
-		return 0
-	}
-	key := pool_intern_string(f.c.pool, data.name)
-	for field, i in fields {
-		if field.name == key {
-			return i
-		}
-	}
-	return 0
 }
 
 // x86_init_has_designators says whether any item of a list carries a designator.
@@ -1620,18 +1516,6 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 // x86_global_list writes a braced initializer for a global variable. The object
 // has to be written out byte for byte, padding included, because .data holds it
 // as it will be in memory; the walk is the same one a local initializer uses.
-// x86_global_designated is where an item with designators goes in an object with
-// static storage duration, and the type it fills: the same walk the local
-// initializer does, since a designator names a place either way (6.7.8p6).
-x86_global_designated :: proc(f: ^X86, item: InitItem, type_id: TypeId) -> (at: u64, field: TypeId, designated: bool) {
-	designators := ast_list(f.c.ast, item.designators)
-	if len(designators) == 0 {
-		return 0, TYPE_NONE, false
-	}
-	member, offset := x86_init_designators(f, item.designators, type_id, 0)
-	return offset, member, true
-}
-
 x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
 	if x86_init_has_designators(f, init) {
 		return x86_global_designated_list(f, init, type_id)
@@ -1719,46 +1603,36 @@ X86Fixup :: struct {
 }
 
 // x86_global_list_bytes writes a braced initializer into the buffer an object with
-// static storage duration is built in, at a distance from its start: the buffer
-// form of x86_global_list, which writes .data in order and cannot go back for a
-// designator (6.7.8p6). An item with no designator after one that has it carries
-// on from the place the designator named (6.7.8p17).
+// static storage duration is built in, at a distance from its start: the buffer form
+// of x86_global_list, which writes .data in order and cannot go back for a designator
+// (6.7.8p6). Each item goes to the place the walk has reached, the same walk a local
+// initializer uses.
 x86_global_list_bytes :: proc(f: ^X86, init: InitList, type_id: TypeId, at: u64, bytes: []u8, fixups: ^[dynamic]X86Fixup) {
-	types := &f.c.pool.types
-	index := u64(0)
-	#partial switch data in types_get(types, type_id).data {
-	case ArrayType:
-		element_size := type_size(types, data.element)
-		for item in ast_list(f.c.ast, init.items) {
-			item_data := f.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
-				member, place := x86_init_designators(f, item_data.designators, type_id, at)
-				x86_global_bytes(f, item_data.value, member, place, bytes, fixups)
-				index = x86_init_designated_index(f, item_data.designators) + 1
+	w := InitWalk{ast = f.c.ast, pool = f.c.pool, sema = f.c.sema}
+	if value, is_string := init_braced_string(w, init); is_string && init_is_char_array(w, type_id) {
+		x86_global_bytes(f, value, type_id, at, bytes, fixups)
+		return
+	}
+	cursor := init_cursor_start(w, type_id)
+	for item in ast_list(f.c.ast, init.items) {
+		item_data := f.c.ast.nodes[item].data.(InitItem)
+		if len(ast_list(f.c.ast, item_data.designators)) > 0 {
+			if !init_cursor_designate(w, type_id, item_data.designators, &cursor) {
 				continue
 			}
-			if data.kind == .Fixed && index >= data.count {
-				break
-			}
-			x86_global_bytes(f, item_data.value, data.element, at + index * element_size, bytes, fixups)
-			index += 1
 		}
-	case RecordType:
-		fields := types_fields(types, data)
-		for item in ast_list(f.c.ast, init.items) {
-			item_data := f.c.ast.nodes[item].data.(InitItem)
-			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
-				member, place := x86_init_designators(f, item_data.designators, type_id, at)
-				x86_global_bytes(f, item_data.value, member, place, bytes, fixups)
-				index = u64(x86_init_designated_field(f, item_data.designators, fields) + 1)
-				continue
-			}
-			if index >= u64(len(fields)) {
-				break
-			}
-			x86_global_bytes(f, item_data.value, fields[index].type, at + field_offset(types, data, int(index)), bytes, fixups)
-			index += 1
+		if cursor.done {
+			return
 		}
+		place, offset := init_cursor_place(w, type_id, cursor)
+		// Braces left out of a nested aggregate: the value fills its first leaf, and
+		// the items after it fill the rest (6.7.8p20).
+		if !init_item_whole(w, item_data.value, place) {
+			init_cursor_descend(w, type_id, &cursor)
+			place, offset = init_cursor_place(w, type_id, cursor)
+		}
+		x86_global_bytes(f, item_data.value, place, at + offset, bytes, fixups)
+		init_cursor_advance(w, type_id, &cursor)
 	}
 }
 

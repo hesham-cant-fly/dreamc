@@ -276,10 +276,11 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE An item with no designator after one that has it carries on from the place
    the designator named: "[2] = 5, 6" fills element three, ".b = 2, 3" the member
    after b (6.7.8p17)
-** TODO An item with no designator after one that names a place inside a *nested*
-   aggregate is still misplaced: "{.a[0] = 1, 2}" puts the 2 in the member after a
-   instead of the next element of a, and the same list for an array of arrays is
-   refused. The place a designator leaves is a path, not one index (6.7.8p17, p20)
+** DONE An item with no designator after one that names a place inside a *nested*
+   aggregate goes on from that place: "{.a[0] = 1, 2}" fills a[1], and
+   "{[1][0] = 5, 6}" fills h[1][1]. The place a designator leaves is a path, and
+   the checker and both backends walk it the same way (source/init_cursor.odin),
+   for objects with automatic storage duration and with static ones (6.7.8p17, p20)
 ** DONE A designator in the initializer of an object with static storage duration
    (6.7.8p6): the object is built in a buffer and written out, since .data goes in
    order and a designator can name a place before the one already written

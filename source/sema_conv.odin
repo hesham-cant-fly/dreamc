@@ -358,8 +358,8 @@ truncate_to_type :: proc(s: ^Sema, value: i64, type_id: TypeId) -> i64 {
 // Initializers (6.7.8)
 // ---------------------------------------------------------------------------
 
-// sema_complete_array gives an array of unknown size the size of the
-// initializer that follows it.
+// sema_complete_array gives an array of unknown size the size of the initializer
+// that follows it (6.7.8p22).
 sema_complete_array :: proc(s: ^Sema, type_id: TypeId, init: NodeId) -> TypeId {
 	array, ok := s.pool.types.types[type_id].data.(ArrayType)
 	if !ok || array.kind != .Incomplete {
@@ -374,29 +374,29 @@ sema_complete_array :: proc(s: ^Sema, type_id: TypeId, init: NodeId) -> TypeId {
 		}
 		return type_id
 	}
+	// The list is walked the same way it will be filled, so that an item after a
+	// designator counts for the place it really goes to (6.7.8p17).
+	w := InitWalk{ast = s.ast, pool = s.pool, sema = s}
+	cursor := init_cursor_start(w, type_id)
 	count := u64(0)
 	for item in ast_list(s.ast, init_list.items) {
-		index := sema_init_item_index(s, item, count)
-		count = max(count, index + 1)
+		data := s.ast.nodes[item].data.(InitItem)
+		if len(ast_list(s.ast, data.designators)) > 0 {
+			if !init_cursor_designate(w, type_id, data.designators, &cursor) {
+				continue
+			}
+		}
+		if cursor.done {
+			break
+		}
+		count = max(count, u64(cursor.positions[0]) + 1)
+		place, _ := init_cursor_place(w, type_id, cursor)
+		if !init_item_whole(w, data.value, place) {
+			init_cursor_descend(w, type_id, &cursor)
+		}
+		init_cursor_advance(w, type_id, &cursor)
 	}
 	return types_add_array(&s.pool.types, array.element, count)
-}
-
-// sema_init_item_index is the position an item of an initializer list fills,
-// taking its designators into account.
-@(private = "file")
-sema_init_item_index :: proc(s: ^Sema, item: NodeId, position: u64) -> u64 {
-	data := s.ast.nodes[item].data.(InitItem)
-	designators := ast_list(s.ast, data.designators)
-	if len(designators) == 0 {
-		return position
-	}
-	first := s.ast.nodes[designators[0]].data.(IndexDesignator)
-	index, ok := sema_constant(s, first.index)
-	if !ok || index < 0 {
-		return position
-	}
-	return u64(index)
 }
 
 // sema_initializer checks the initializer of a declaration against its type.
@@ -489,60 +489,77 @@ sema_init_value :: proc(s: ^Sema, type_id: TypeId, init: NodeId) {
 	if init == NULL_NODE {
 		return
 	}
-	init_list, is_list := s.ast.nodes[init].data.(InitList)
-	if !is_list {
-		if literal, is_literal := s.ast.nodes[init].data.(StringLiteral); is_literal {
-			if array, is_array := types_get(&s.pool.types, type_strip_atomic(&s.pool.types, type_id)).data.(ArrayType); is_array {
-				sema_init_string(s, array, literal, init)
-				return
-			}
+	if list, is_list := s.ast.nodes[init].data.(InitList); is_list {
+		if len(ast_list(s.ast, list.items)) == 0 {
+			// An empty initializer list is not C11: a braced list has at least one
+			// expression in it (6.7.8p1).
+			sema_error(s, init, "an initializer list needs at least one value")
+			return
 		}
-		value := sema_value(s, init)
-		sema_check_assign(s, init, type_id, value, "initializer")
+		sema_init_list(s, type_id, list)
 		return
 	}
-	types := &s.pool.types
-	if len(ast_list(s.ast, init_list.items)) == 0 {
-		// An empty initializer list is not C11: a braced list has at least one
-		// expression in it (6.7.8p1).
-		sema_error(s, init, "an initializer list needs at least one value")
-		return
-	}
-	if literal, is_string := sema_braced_string(s, init_list); is_string {
-		if array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType); is_array {
-			sema_init_string(s, array, literal, init)
+	sema_init_item(s, type_id, init)
+}
+
+// sema_init_list checks a braced list against a type: each item is checked against
+// the place the walk has reached, which follows the designators and the members in
+// order (6.7.8).
+@(private = "file")
+sema_init_list :: proc(s: ^Sema, type_id: TypeId, init: InitList) {
+	w := InitWalk{ast = s.ast, pool = s.pool, sema = s}
+	// A list that holds one string literal fills an array of char, as the literal
+	// alone does (6.7.8p14).
+	if literal_node, is_string := init_braced_string(w, init); is_string {
+		if array, is_array := init_type(w, type_id).data.(ArrayType); is_array {
+			literal := s.ast.nodes[literal_node].data.(StringLiteral)
+			sema_init_string(s, array, literal, literal_node)
 			return
 		}
 	}
-	#partial switch data in types_get(types, type_id).data {
-	case ArrayType:
-		sema_init_array(s, type_id, data, init_list)
-	case RecordType:
-		sema_init_record(s, type_id, data, init_list)
-	case:
-		// A scalar in braces: int x = {1};
-		items := ast_list(s.ast, init_list.items)
-		if len(items) > 1 {
-			sema_error(s, init, "too many values for %s", type_string(s, type_id))
+	cursor := init_cursor_start(w, type_id)
+	for item in ast_list(s.ast, init.items) {
+		data := s.ast.nodes[item].data.(InitItem)
+		if len(ast_list(s.ast, data.designators)) > 0 {
+			if !sema_init_designators(s, type_id, item) {
+				continue
+			}
+			init_cursor_designate(w, type_id, data.designators, &cursor)
 		}
-		for item in items {
-			sema_init_value(s, type_id, s.ast.nodes[item].data.(InitItem).value)
+		if cursor.done {
+			sema_error(s, item, "there is no place left in %s for this value", type_string(s, type_id))
+			return
 		}
+		place, _ := init_cursor_place(w, type_id, cursor)
+		// Braces left out of a nested aggregate: the value fills its first leaf, and
+		// the items after it fill the rest (6.7.8p20).
+		if !init_item_whole(w, data.value, place) {
+			init_cursor_descend(w, type_id, &cursor)
+			place, _ = init_cursor_place(w, type_id, cursor)
+		}
+		sema_init_item(s, place, data.value)
+		init_cursor_advance(w, type_id, &cursor)
 	}
 }
 
-// sema_braced_string is the string literal of a list that holds one, as in
-// "char s[3] = {\"ab\"}" (6.7.8p14).
-sema_braced_string :: proc(s: ^Sema, init: InitList) -> (literal: StringLiteral, ok: bool) {
-	items := ast_list(s.ast, init.items)
-	if len(items) != 1 {
-		return {}, false
+// sema_init_item checks one value against the type of the place it fills: a list
+// fills a whole sub-aggregate, a string literal fills an array of char, and
+// anything else is a value the type converts to (6.7.8p11).
+@(private = "file")
+sema_init_item :: proc(s: ^Sema, type_id: TypeId, value: NodeId) {
+	types := &s.pool.types
+	if list, is_list := s.ast.nodes[value].data.(InitList); is_list {
+		sema_init_list(s, type_id, list)
+		return
 	}
-	item := s.ast.nodes[items[0]].data.(InitItem)
-	if len(ast_list(s.ast, item.designators)) != 0 {
-		return {}, false
+	if literal, is_literal := s.ast.nodes[value].data.(StringLiteral); is_literal {
+		if array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType); is_array {
+			sema_init_string(s, array, literal, value)
+			return
+		}
 	}
-	return s.ast.nodes[item.value].data.(StringLiteral)
+	checked := sema_value(s, value)
+	sema_check_assign(s, value, type_id, checked, "initializer")
 }
 
 // sema_init_string checks an array of char initialized from a string literal
@@ -558,193 +575,30 @@ sema_init_string :: proc(s: ^Sema, array: ArrayType, literal: StringLiteral, ini
 	}
 }
 
+// sema_init_designators checks each designator of an item against the type it picks
+// from, starting at the object the list initializes, and says whether the chain
+// names a place at all (6.7.8p6).
 @(private = "file")
-sema_init_array :: proc(s: ^Sema, type_id: TypeId, array: ArrayType, init: InitList) {
-	if sema_init_has_designators(s, init) {
-		sema_init_array_designated(s, type_id, array, init)
-		return
-	}
-	cursor := 0
-	sema_init_aggregate(s, type_id, init, &cursor)
-}
-
-// sema_init_array_designated checks a list whose items carry designators, one at a
-// time, each against the type its chain ends at.
-@(private = "file")
-sema_init_array_designated :: proc(s: ^Sema, type_id: TypeId, array: ArrayType, init: InitList) {
-	position := u64(0)
-	for item in ast_list(s.ast, init.items) {
-		data := s.ast.nodes[item].data.(InitItem)
-		position = sema_init_item_index(s, item, position)
-		if array.kind == .Fixed && position >= array.count {
-			sema_error(s, item, "this array has only %d elements", array.count)
-			return
-		}
-		if len(ast_list(s.ast, data.designators)) > 0 {
-			sema_init_designator_chain(s, type_id, item, data.value)
-			position += 1
-			continue
-		}
-		sema_init_value(s, array.element, data.value)
-		position += 1
-	}
-}
-
-// sema_init_has_designators says whether any item of a list carries a designator.
-@(private = "file")
-sema_init_has_designators :: proc(s: ^Sema, init: InitList) -> bool {
-	for item in ast_list(s.ast, init.items) {
-		if len(ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators)) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// sema_init_aggregate checks a list against an aggregate, taking as many items as
-// the aggregate needs. Braces left out of a nested aggregate are handled here: an
-// item that is not a list fills the first scalar the nested aggregate needs, and the
-// items after it fill the rest (6.7.8p20).
-sema_init_aggregate :: proc(s: ^Sema, type_id: TypeId, init: InitList, cursor: ^int) {
-	types := &s.pool.types
-	items := ast_list(s.ast, init.items)
-	#partial switch data in types_get(types, type_id).data {
-	case ArrayType:
-		count := data.count
-		if data.kind != .Fixed {
-			count = u64(len(items))
-		}
-		for index in u64(0) ..< count {
-			if cursor^ >= len(items) {
-				return
-			}
-			sema_init_element(s, data.element, init, cursor)
-		}
-	case RecordType:
-		for field in types_fields(types, data) {
-			if cursor^ >= len(items) {
-				return
-			}
-			sema_init_element(s, field.type, init, cursor)
-		}
-	}
-}
-
-// sema_init_element checks the item at the cursor against one element of an
-// aggregate: one item for a scalar, and as many as it needs for a nested aggregate.
-sema_init_element :: proc(s: ^Sema, type_id: TypeId, init: InitList, cursor: ^int) {
-	items := ast_list(s.ast, init.items)
-	value := s.ast.nodes[items[cursor^]].data.(InitItem).value
-	if _, is_list := s.ast.nodes[value].data.(InitList); is_list {
-		sema_init_value(s, type_id, value)
-		cursor^ += 1
-		return
-	}
-	// A string literal fills an array of char whole, even with the braces left off
-	// (6.7.8p14, p20).
-	if _, is_string := s.ast.nodes[value].data.(StringLiteral); is_string && sema_is_char_array(s, type_id) {
-		sema_init_value(s, type_id, value)
-		cursor^ += 1
-		return
-	}
-	if sema_is_aggregate(s, type_id) {
-		sema_init_aggregate(s, type_id, init, cursor)
-		return
-	}
-	sema_init_value(s, type_id, value)
-	cursor^ += 1
-}
-
-// sema_is_char_array says whether a type is an array whose elements are one byte
-// wide, which is what a string literal fills.
-sema_is_char_array :: proc(s: ^Sema, type_id: TypeId) -> bool {
-	types := &s.pool.types
-	array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
-	return is_array && type_size(types, array.element) == 1
-}
-
-// sema_is_aggregate says whether a type is an array or a record, which is what a
-// list can leave braces off.
-sema_is_aggregate :: proc(s: ^Sema, type_id: TypeId) -> bool {
-	types := &s.pool.types
-	#partial switch _ in types_get(types, type_strip_atomic(types, type_id)).data {
-	case ArrayType, RecordType:
-		return true
-	}
-	return false
-}
-
-// sema_init_designator_chain checks the value of an item against the type its whole
-// chain of designators ends at, starting from the aggregate being initialized: in
-// "[1][0] = 5" the 5 is checked against an element of an element (6.7.8).
-sema_init_designator_chain :: proc(s: ^Sema, type_id: TypeId, item: NodeId, value: NodeId) {
+sema_init_designators :: proc(s: ^Sema, type_id: TypeId, item: NodeId) -> bool {
 	current := type_id
 	for designator in ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators) {
 		next, ok := sema_designated_member(s, current, designator, item)
 		if !ok {
-			return
+			return false
 		}
 		current = next
 	}
-	sema_init_value(s, current, value)
-}
-
-@(private = "file")
-sema_init_record :: proc(s: ^Sema, type_id: TypeId, record: RecordType, init: InitList) {
-	if !sema_init_has_designators(s, init) {
-		cursor := 0
-		sema_init_aggregate(s, type_id, init, &cursor)
-		return
-	}
-	fields := types_fields(&s.pool.types, record)
-	position := 0
-	for item in ast_list(s.ast, init.items) {
-		data := s.ast.nodes[item].data.(InitItem)
-		position = sema_init_item_field(s, fields, item, position)
-		if position >= len(fields) {
-			sema_error(s, item, "%s has only %d member%s", type_string(s, type_id), len(fields), len(fields) == 1 ? "" : "s")
-			return
-		}
-		if len(ast_list(s.ast, data.designators)) > 0 {
-			sema_init_designator_chain(s, type_id, item, data.value)
-			position += 1
-			continue
-		}
-		sema_init_value(s, fields[position].type, data.value)
-		position += 1
-	}
-}
-
-// sema_init_designated_value checks the value of an initializer item against the
-// type its designators end at. The first designator already picked the member, so
-// the rest of the chain is followed here: in ".in.b = 8" the 8 is checked against
-// the type of b, not against the type of in (6.7.8).
-@(private = "file")
-sema_init_designated_value :: proc(s: ^Sema, type_id: TypeId, item: NodeId, value: NodeId) {
-	designators := ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators)
-	if len(designators) <= 1 {
-		sema_init_value(s, type_id, value)
-		return
-	}
-	current := type_id
-	for designator in designators[1:] {
-		next, ok := sema_designated_member(s, current, designator, item)
-		if !ok {
-			return
-		}
-		current = next
-	}
-	sema_init_value(s, current, value)
+	return true
 }
 
 // sema_designated_member is the type a designator picks inside a type, and it
-// reports a designator that names nothing there.
+// reports a designator that names nothing there (6.7.8p6).
 @(private = "file")
 sema_designated_member :: proc(s: ^Sema, type_id: TypeId, designator: NodeId, item: NodeId) -> (TypeId, bool) {
 	types := &s.pool.types
 	#partial switch data in s.ast.nodes[designator].data {
 	case FieldDesignator:
-		record, ok := types_get(types, type_id).data.(RecordType)
+		record, ok := types_get(types, type_strip_atomic(types, type_id)).data.(RecordType)
 		if !ok {
 			sema_error(s, item, "'%s' is not a member of %s", data.name, type_string(s, type_id))
 			return TYPE_INT, false
@@ -758,33 +612,21 @@ sema_designated_member :: proc(s: ^Sema, type_id: TypeId, designator: NodeId, it
 		sema_error(s, item, "there is no member named '%s'", data.name)
 		return TYPE_INT, false
 	case IndexDesignator:
-		array, ok := types_get(types, type_id).data.(ArrayType)
+		array, ok := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
 		if !ok {
 			sema_error(s, item, "an index designator needs an array, not %s", type_string(s, type_id))
 			return TYPE_INT, false
 		}
+		index, constant := sema_constant(s, data.index)
+		if constant && index < 0 {
+			sema_error(s, item, "an array index cannot be negative")
+			return array.element, false
+		}
+		if constant && array.kind == .Fixed && u64(index) >= array.count {
+			sema_error(s, item, "this array has only %d elements", array.count)
+			return array.element, false
+		}
 		return array.element, true
 	}
 	return type_id, true
-}
-
-// sema_init_item_field is the member an item of an initializer list fills,
-// taking its designator into account.
-@(private = "file")
-sema_init_item_field :: proc(s: ^Sema, fields: []RecordField, item: NodeId, position: int) -> int {
-	designators := ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators)
-	if len(designators) == 0 {
-		return position
-	}
-	#partial switch data in s.ast.nodes[designators[0]].data {
-	case FieldDesignator:
-		name := pool_intern_string(s.pool, data.name)
-		for field, i in fields {
-			if field.name == name {
-				return i
-			}
-		}
-		sema_error(s, item, "there is no member named '%s'", data.name)
-	}
-	return position
 }

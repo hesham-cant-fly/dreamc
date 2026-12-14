@@ -105,6 +105,23 @@ llvm_binary_op :: proc(op: AssignOp) -> BinaryOp {
 // which is then read: the two are only different paths through the same code.
 llvm_conditional :: proc(l: ^Llvm, expression: CondExpr) -> LLVMValueRef {
 	type_id := l.c.ast.nodes[expression.then_expr].type
+	if type_id == TYPE_VOID {
+		// A conditional whose arms are void has no value to carry: both sides are
+		// built for what they do, and nothing is stored or loaded.
+		then_block := llvm_new_block(l, "cond.then")
+		else_block := llvm_new_block(l, "cond.else")
+		after := llvm_new_block(l, "cond.end")
+		condition := llvm_condition(l, expression.cond)
+		LLVMBuildCondBr(l.builder, condition, then_block, else_block)
+		LLVMPositionBuilderAtEnd(l.builder, then_block)
+		llvm_value(l, expression.then_expr)
+		LLVMBuildBr(l.builder, after)
+		LLVMPositionBuilderAtEnd(l.builder, else_block)
+		llvm_value(l, expression.else_expr)
+		LLVMBuildBr(l.builder, after)
+		LLVMPositionBuilderAtEnd(l.builder, after)
+		return nil
+	}
 	slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "conditional")
 	then_block := llvm_new_block(l, "cond.then")
 	else_block := llvm_new_block(l, "cond.else")

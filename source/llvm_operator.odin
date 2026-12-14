@@ -28,13 +28,16 @@ llvm_unary :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> LLVMValueRe
 		if llvm_is_complex(types, l.c.ast.nodes[node].type) {
 			return llvm_complex_negate(l, llvm_value(l, expression.operand), l.c.ast.nodes[node].type)
 		}
-		value := llvm_value(l, expression.operand)
+		// The operand is promoted first, so -c on an unsigned char negates an int.
+		value := llvm_convert(l, llvm_value(l, expression.operand), l.c.ast.nodes[expression.operand].type, l.c.ast.nodes[node].type)
 		if llvm_is_float(types, l.c.ast.nodes[node].type) {
 			return LLVMBuildFNeg(l.builder, value, "")
 		}
 		return LLVMBuildNeg(l.builder, value, "")
 	case .BitNot:
-		return LLVMBuildNot(l.builder, llvm_value(l, expression.operand), "")
+		// The operand is promoted first, so ~c on an unsigned char is ~(int)c.
+		promoted := llvm_convert(l, llvm_value(l, expression.operand), l.c.ast.nodes[expression.operand].type, l.c.ast.nodes[node].type)
+		return LLVMBuildNot(l.builder, promoted, "")
 	case .LogicalNot:
 		truth := llvm_condition(l, expression.operand)
 		one := LLVMConstInt(LLVMTypeOf(truth), 1, 0)
@@ -68,8 +71,15 @@ llvm_increment :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> LLVMVal
 	}
 	amount: LLVMValueRef
 	if type_is_pointer(types, operand_type) || type_is_array(types, operand_type) {
+		// A pointer steps by whole elements, so its address is stepped as a number.
 		size := i64(type_size(types, llvm_element_type(types, operand_type)))
-		amount = LLVMConstInt(llvm_type(l, TYPE_LLONG), u64(step * size), 1)
+		integer_type := llvm_type(l, TYPE_LLONG)
+		base := LLVMBuildPtrToInt(l.builder, old, integer_type, "")
+		amount = LLVMConstInt(integer_type, u64(step * size), 1)
+		sum := before ? LLVMBuildAdd(l.builder, base, amount, "") : LLVMBuildSub(l.builder, base, amount, "")
+		made := LLVMBuildIntToPtr(l.builder, sum, llvm_type(l, operand_type), "")
+		llvm_store_object(l, expression.operand, address, made, operand_type)
+		return llvm_increment_result(expression.op, old, made, operand_type)
 	} else {
 		amount = LLVMConstInt(llvm_type(l, operand_type), u64(step), 1)
 	}
@@ -117,6 +127,13 @@ llvm_binary :: proc(l: ^Llvm, node: NodeId, expression: BinaryExpr) -> LLVMValue
 		return value
 	}
 	operand_type := sema_usual_arithmetic(l.c.sema, left_type, right_type)
+	// A pointer takes part in a comparison as a pointer, and an array stands for a
+	// pointer to its first element (6.5.9, 6.3.2.1).
+	if type_is_pointer(types, left_type) || type_is_array(types, left_type) {
+		operand_type = type_decay(types, left_type)
+	} else if type_is_pointer(types, right_type) || type_is_array(types, right_type) {
+		operand_type = type_decay(types, right_type)
+	}
 	left := llvm_convert(l, llvm_value(l, expression.left), left_type, operand_type)
 	right := llvm_convert(l, llvm_value(l, expression.right), right_type, operand_type)
 	if llvm_is_float(types, operand_type) {

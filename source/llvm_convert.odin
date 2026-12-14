@@ -117,6 +117,9 @@ llvm_convert :: proc(l: ^Llvm, value: LLVMValueRef, from: TypeId, to: TypeId) ->
 			return LLVMBuildFPToSI(l.builder, value, target, "")
 		}
 		return LLVMBuildFPToUI(l.builder, value, target, "")
+	case type_is_array(types, from) && type_is_pointer(types, to):
+		// An array stands for a pointer to its first element here too (6.3.2.1).
+		return llvm_decay(l, value, from)
 	case type_is_pointer(types, from) && type_is_pointer(types, to):
 		return value
 	case type_is_pointer(types, from) && llvm_is_integer(types, to):

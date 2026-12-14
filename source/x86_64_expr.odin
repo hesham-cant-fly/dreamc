@@ -671,7 +671,7 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 		x86_emit(f, "pushq %%rax")
 	}
 	x86_load_arguments(f, args, popped, node, first_integer)
-	x86_emit(f, "call %s", x86_callee_name(f, expression.callee))
+	x86_emit(f, "call %s", x86_call_target(f, expression.callee))
 	if stack_bytes + padding > 0 {
 		x86_emit(f, "addq $%d, %%rsp", stack_bytes + padding)
 	}
@@ -841,6 +841,36 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, fi
 }
 
 
+
+// x86_call_target names the thing a call goes to: a function by name, or the
+// value of a function pointer, which is loaded into %rax first. The arguments are
+// already in their registers by then, so %rax is free to hold the target.
+@(private = "file")
+x86_call_target :: proc(f: ^X86, callee: NodeId) -> string {
+	inner := callee
+	for {
+		#partial switch data in f.c.ast.nodes[inner].data {
+		case ParenExpr:
+			inner = data.inner
+			continue
+		case IdentExpr:
+			if x86_names_function(f, inner) {
+				return data.name
+			}
+		}
+		break
+	}
+	x86_expr(f, callee)
+	return "*%rax"
+}
+
+// x86_names_function reports whether an identifier names a function rather than
+// an object, which decides between a direct and an indirect call.
+@(private = "file")
+x86_names_function :: proc(f: ^X86, node: NodeId) -> bool {
+	symbol := f.c.ast.nodes[node].symbol
+	return symbol != NO_SYMBOL && f.c.sema.symbols[symbol].kind == .Function
+}
 
 // x86_callee_name is the symbol a call goes to. Only direct calls to a named
 // function are supported for now.

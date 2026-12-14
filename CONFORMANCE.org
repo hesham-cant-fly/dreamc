@@ -101,7 +101,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    backend moves every eightbyte in an integer register instead, which both
    sides of a call built here agree on
 ** TODO Bit-field access (reported as an error)
-** TODO Variable length arrays, compound literals, function pointers
+** DONE Function pointers: a pointer to a function, &f, and a call through one
+** TODO Variable length arrays, compound literals
 ** TODO #pragma, and the standard library, which the target does not have
 
 * Tests

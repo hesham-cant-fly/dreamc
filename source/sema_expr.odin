@@ -294,10 +294,23 @@ sema_unary_expr :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr) -> TypeId
 
 @(private = "file")
 sema_address_of :: proc(s: ^Sema, expression: UnaryExpr, operand: TypeId) -> TypeId {
-	if !sema_is_lvalue(s, expression.operand) {
+	if !sema_is_lvalue(s, expression.operand) && !sema_is_function_designator(s, expression.operand) {
 		sema_error(s, expression.operand, "the operand of '&' must be an object")
 	}
 	return types_add_pointer(&s.pool.types, operand)
+}
+
+// sema_is_function_designator reports whether an expression names a function.
+// '&' accepts one: a function designator already stands for its address, and C
+// says so explicitly (6.5.3.2), so &f and f are the same pointer.
+@(private = "file")
+sema_is_function_designator :: proc(s: ^Sema, node: NodeId) -> bool {
+	#partial switch data in s.ast.nodes[node].data {
+	case IdentExpr:
+		symbol := s.ast.nodes[node].symbol
+		return symbol != NO_SYMBOL && s.symbols[symbol].kind == .Function
+	}
+	return false
 }
 
 @(private = "file")

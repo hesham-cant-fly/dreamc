@@ -41,7 +41,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Usual arithmetic conversions, integer promotions, pointer arithmetic
 ** DONE lvalue checks, assignment compatibility, null pointer constant
 ** DONE Compound assignment, increment and decrement, sizeof, _Alignof
-** PART Casts between floating and integer types are typed, not generated
+** DONE Casts between floating point and integer types, in both directions, and
+   between integer types of every width
 
 * 6.6 Constant expressions
 ** DONE Integer constant expressions: literals, enumerators, unary and binary

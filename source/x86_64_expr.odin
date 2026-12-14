@@ -210,7 +210,7 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	case CharLiteral:
 		x86_emit(f, "movq $%d, %%rax", data.value)
 	case FloatLiteral:
-		codegen_error(f.c, node, "floating point is not supported by this backend yet")
+		x86_float_literal(f, node, data)
 	case StringLiteral:
 		label := codegen_string_label(f.c, data.value)
 		x86_emit(f, "leaq %s(%%rip), %%rax", label)
@@ -218,12 +218,11 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 		x86_expr(f, data.inner)
 	case IndexExpr, MemberExpr:
 		x86_addr(f, node)
-		x86_load(f, f.c.ast.nodes[node].type)
+		x86_load_typed(f, f.c.ast.nodes[node].type)
 	case UnaryExpr:
 		x86_unary(f, node, data)
 	case CastExpr:
-		x86_expr(f, data.operand)
-		x86_convert(f, f.c.ast.nodes[data.operand].type, f.c.ast.nodes[node].type)
+		x86_cast(f, data.operand, f.c.ast.nodes[data.operand].type, f.c.ast.nodes[node].type)
 	case BinaryExpr:
 		x86_binary(f, node, data)
 	case AssignExpr:
@@ -262,11 +261,15 @@ x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 		return
 	}
 	if symbol != NO_SYMBOL && symbol in f.frame {
+		if x86_is_float(&f.c.pool.types, type_id) {
+			x86_load_float_local(f, type_id, symbol)
+			return
+		}
 		x86_load_local(f, type_id, symbol)
 		return
 	}
 	x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
-	x86_load(f, type_id)
+	x86_load_typed(f, type_id)
 }
 
 // x86_convert turns the value in %rax from one type into another: a widening or
@@ -295,11 +298,16 @@ x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 	case .Deref:
 		x86_expr(f, expression.operand)
 		if type_size(types, f.c.ast.nodes[node].type) > 0 {
-			x86_load(f, f.c.ast.nodes[node].type)
+			x86_load_typed(f, f.c.ast.nodes[node].type)
 		}
 	case .Plus:
 		x86_expr(f, expression.operand)
 	case .Minus:
+		if x86_is_float(types, f.c.ast.nodes[node].type) {
+			x86_expr(f, expression.operand)
+			x86_float_negate(f)
+			return
+		}
 		x86_expr(f, expression.operand)
 		x86_emit(f, "negq %%rax")
 	case .BitNot:
@@ -351,6 +359,12 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 		return
 	case .LogicalOr:
 		x86_logical(f, expression, true)
+		return
+	}
+	left_type := f.c.ast.nodes[expression.left].type
+	right_type := f.c.ast.nodes[expression.right].type
+	if x86_is_float(types, left_type) || x86_is_float(types, right_type) {
+		x86_float_binary(f, node, expression)
 		return
 	}
 	x86_expr(f, expression.left)
@@ -442,10 +456,10 @@ x86_condition_code :: proc(op: BinaryOp, unsigned: bool) -> string {
 x86_logical :: proc(f: ^X86, expression: BinaryExpr, is_or: bool) {
 	short := codegen_label(f.c, is_or ? "or" : "and")
 	end := codegen_label(f.c, is_or ? "end_or" : "end_and")
-	x86_expr(f, expression.left)
+	x86_condition(f, expression.left)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, is_or ? "jnz %s" : "jz %s", short)
-	x86_expr(f, expression.right)
+	x86_condition(f, expression.right)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, is_or ? "jnz %s" : "jz %s", short)
 	x86_emit(f, "movq $%d, %%rax", is_or ? 0 : 1)
@@ -461,6 +475,14 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		x86_compound_assign(f, node, expression, type_id)
 		return
 	}
+	target_type := f.c.ast.nodes[expression.target].type
+	if x86_is_float(&f.c.pool.types, target_type) {
+		x86_expr_as_double(f, expression.value)
+		x86_addr(f, expression.target)
+		x86_emit(f, "movq %%rax, %%rcx")
+		x86_store_float(f, target_type)
+		return
+	}
 	x86_addr(f, expression.target)
 	x86_emit(f, "pushq %%rax")
 	x86_expr(f, expression.value)
@@ -471,6 +493,10 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 // x86_compound_assign writes "a += b" and its relatives: the value of the
 // target is read, combined with the right side and stored back.
 x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_id: TypeId) {
+	if x86_is_float(&f.c.pool.types, type_id) {
+		x86_float_compound_assign(f, expression, type_id)
+		return
+	}
 	x86_addr(f, expression.target)
 	x86_emit(f, "pushq %%rax")
 	x86_load(f, type_id)
@@ -519,7 +545,7 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 x86_cond :: proc(f: ^X86, expression: CondExpr) {
 	else_label := codegen_label(f.c, "cond_else")
 	end := codegen_label(f.c, "cond_end")
-	x86_expr(f, expression.cond)
+	x86_condition(f, expression.cond)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, "jz %s", else_label)
 	x86_expr(f, expression.then_expr)
@@ -534,29 +560,72 @@ x86_cond :: proc(f: ^X86, expression: CondExpr) {
 // first six are popped into their registers.
 x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	args := ast_list(f.c.ast, expression.args)
-	stack_args := max(len(args) - len(X86_ARG_REGS), 0)
-	if stack_args % 2 == 1 {
-		// Keep the stack 16 byte aligned at the call.
+	popped := x86_call_register_count(f, args)
+	// Whatever is left over goes on the stack, and the stack is padded so that
+	// it is 16 byte aligned at the call.
+	left_over := len(args) - popped
+	padding := left_over % 2 == 1 ? 8 : 0
+	if padding > 0 {
 		x86_emit(f, "subq $8, %%rsp")
 	}
+	// Right to left, so that the arguments are in the right order when they are
+	// popped into their registers.
 	index := len(args)
 	for index > 0 {
 		index -= 1
+		type_id := f.c.ast.nodes[args[index]].type
+		if x86_is_float(&f.c.pool.types, type_id) {
+			x86_expr_as_double(f, args[index])
+			x86_push_double(f)
+			continue
+		}
 		x86_expr(f, args[index])
 		x86_emit(f, "pushq %%rax")
 	}
-	for register, i in X86_ARG_REGS {
-		if i >= len(args) {
-			break
-		}
-		x86_emit(f, "popq %s", register)
-	}
+	x86_load_arguments(f, args, popped, node)
 	x86_emit(f, "call %s", x86_callee_name(f, expression.callee))
-	if stack_args > 0 {
-		x86_emit(f, "addq $%d, %%rsp", stack_args * 8)
+	if left_over + padding/8 > 0 {
+		x86_emit(f, "addq $%d, %%rsp", left_over * 8 + padding)
 	}
-	if stack_args % 2 == 1 {
-		x86_emit(f, "addq $8, %%rsp")
+}
+
+// x86_call_register_count is how many arguments fit in registers, counting from
+// the first: an integer and a floating point argument have their own sequence,
+// so a call can run out of one and still have room in the other, and everything
+// from there on goes on the stack.
+x86_call_register_count :: proc(f: ^X86, args: []NodeId) -> int {
+	integers := 0
+	floats := 0
+	for arg, i in args {
+		if x86_is_float(&f.c.pool.types, f.c.ast.nodes[arg].type) {
+			if floats >= len(X86_FLOAT_ARG_REGS) {
+				return i
+			}
+			floats += 1
+			continue
+		}
+		if integers >= len(X86_ARG_REGS) {
+			return i
+		}
+		integers += 1
+	}
+	return len(args)
+}
+
+// x86_load_arguments pops the arguments that fit in registers, in order, into
+// the registers of their class.
+x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId) {
+	integers := 0
+	floats := 0
+	for arg in args[:count] {
+		if x86_is_float(&f.c.pool.types, f.c.ast.nodes[arg].type) {
+			x86_emit(f, "movsd (%%rsp), %s", X86_FLOAT_ARG_REGS[floats])
+			x86_emit(f, "addq $8, %%rsp")
+			floats += 1
+			continue
+		}
+		x86_emit(f, "popq %s", X86_ARG_REGS[integers])
+		integers += 1
 	}
 	_ = node
 }
@@ -588,6 +657,11 @@ x86_callee_name :: proc(f: ^X86, callee: NodeId) -> string {
 x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId) {
 	init_list, is_list := f.c.ast.nodes[init].data.(InitList)
 	if !is_list {
+		if x86_is_float(&f.c.pool.types, type_id) {
+			x86_expr_as_double(f, init)
+			x86_store_float_local(f, type_id, symbol)
+			return
+		}
 		x86_expr(f, init)
 		x86_store_local(f, type_id, symbol)
 		return

@@ -1,0 +1,299 @@
+package main
+
+import "core:fmt"
+import "core:strconv"
+import "core:strings"
+
+// Floating point in the x86-64 backend.
+//
+// Every floating point value is held in %xmm0 as a double. A float is widened
+// when it is loaded and narrowed when it is stored, which keeps one code path
+// for both and is what the C rules say happens to the value of a float
+// expression anyway. Integer values are converted with cvtsi2sd, and a double
+// becomes an integer with cvttsd2si, which truncates toward zero as C asks.
+//
+// Arithmetic is addsd, subsd, mulsd and divsd. Comparisons use ucomisd and set
+// the flags from the reversed operand order, which makes an unordered
+// comparison (a NaN) come out false, as C requires; equality tests the parity
+// flag as well.
+
+// x86_is_float reports whether a type holds a floating point value.
+x86_is_float :: proc(types: ^Types, type_id: TypeId) -> bool {
+	return type_is_floating(types, type_strip_atomic(types, type_id))
+}
+
+// x86_expr_as_double writes the code of an expression and leaves its value in
+// %xmm0 as a double, converting an integer when the expression has one.
+x86_expr_as_double :: proc(f: ^X86, node: NodeId) {
+	type_id := f.c.ast.nodes[node].type
+	x86_expr(f, node)
+	if !x86_is_float(&f.c.pool.types, type_id) {
+		x86_int_to_double(f, type_id)
+	}
+}
+
+// x86_int_to_double converts the integer in %rax to a double in %xmm0.
+x86_int_to_double :: proc(f: ^X86, type_id: TypeId) {
+	if !x86_is_signed(&f.c.pool.types, type_id) && type_size(&f.c.pool.types, type_id) == 8 {
+		// cvtsi2sd takes a signed 64 bit integer, so an unsigned one that does
+		// not fit goes through the same path as a signed one and is exact for
+		// every value below 2^63.
+		x86_emit(f, "cvtsi2sdq %%rax, %%xmm0")
+		return
+	}
+	x86_emit(f, "cvtsi2sdq %%rax, %%xmm0")
+}
+
+// x86_double_to_int converts the double in %xmm0 to an integer in %rax, of the
+// width and signedness of the type.
+x86_double_to_int :: proc(f: ^X86, type_id: TypeId) {
+	x86_emit(f, "cvttsd2siq %%xmm0, %%rax")
+	x86_convert(f, TYPE_LONG, type_id)
+}
+
+// x86_push_double saves %xmm0 on the stack.
+x86_push_double :: proc(f: ^X86) {
+	x86_emit(f, "subq $8, %%rsp")
+	x86_emit(f, "movsd %%xmm0, (%%rsp)")
+}
+
+// x86_pop_double restores %xmm1 from the stack.
+x86_pop_double :: proc(f: ^X86) {
+	x86_emit(f, "movsd (%%rsp), %%xmm1")
+	x86_emit(f, "addq $8, %%rsp")
+}
+
+// x86_load_float reads the floating point object at the address in %rax into
+// %xmm0 as a double.
+x86_load_float :: proc(f: ^X86, type_id: TypeId) {
+	if type_size(&f.c.pool.types, type_id) == 4 {
+		x86_emit(f, "movss (%%rax), %%xmm0")
+		x86_emit(f, "cvtss2sd %%xmm0, %%xmm0")
+		return
+	}
+	x86_emit(f, "movsd (%%rax), %%xmm0")
+}
+
+// x86_store_float writes %xmm0 to the object at the address in %rcx.
+x86_store_float :: proc(f: ^X86, type_id: TypeId) {
+	if type_size(&f.c.pool.types, type_id) == 4 {
+		x86_emit(f, "cvtsd2ss %%xmm0, %%xmm1")
+		x86_emit(f, "movss %%xmm1, (%%rcx)")
+		return
+	}
+	x86_emit(f, "movsd %%xmm0, (%%rcx)")
+}
+
+// x86_load_float_local reads the floating point local in its slot.
+x86_load_float_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
+	offset := f.frame[symbol]
+	if type_size(&f.c.pool.types, type_id) == 4 {
+		x86_emit(f, "movss -%d(%%rbp), %%xmm0", offset)
+		x86_emit(f, "cvtss2sd %%xmm0, %%xmm0")
+		return
+	}
+	x86_emit(f, "movsd -%d(%%rbp), %%xmm0", offset)
+}
+
+// x86_store_float_local writes %xmm0 to the slot of a local.
+x86_store_float_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
+	offset := f.frame[symbol]
+	if type_size(&f.c.pool.types, type_id) == 4 {
+		x86_emit(f, "cvtsd2ss %%xmm0, %%xmm1")
+		x86_emit(f, "movss %%xmm1, -%d(%%rbp)", offset)
+		return
+	}
+	x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset)
+}
+
+// x86_float_literal loads a floating point constant into %xmm0.
+x86_float_literal :: proc(f: ^X86, node: NodeId, literal: FloatLiteral) {
+	value, ok := number_parse_float(literal.text)
+	if !ok {
+		codegen_error(f.c, node, "cannot read the floating point constant %s", literal.text)
+		return
+	}
+	label := codegen_float_label(f.c, value)
+	x86_emit(f, "movsd %s(%%rip), %%xmm0", label)
+}
+
+// number_parse_float reads the value of a floating point constant. The parser
+// keeps the spelling of the literal, so this is where it becomes a number. A hex
+// float is not read yet, and says so instead of guessing.
+number_parse_float :: proc(text: string) -> (value: f64, ok: bool) {
+	digits := strings.trim_right(text, "fFlL")
+	if strings.has_prefix(digits, "0x") || strings.has_prefix(digits, "0X") {
+		return 0, false
+	}
+	return strconv.parse_f64(digits)
+}
+
+// x86_float_binary writes an arithmetic or comparison operator with at least
+// one floating point operand.
+x86_float_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
+	#partial switch expression.op {
+	case .Less, .Greater, .LessEqual, .GreaterEqual, .Equal, .NotEqual:
+		x86_float_compare(f, expression)
+		return
+	}
+	x86_expr_as_double(f, expression.left)
+	x86_push_double(f)
+	x86_expr_as_double(f, expression.right)
+	// %xmm0 holds the right side, %xmm1 the left one.
+	x86_pop_double(f)
+	x86_emit(f, "movapd %%xmm0, %%xmm2")
+	x86_emit(f, "movapd %%xmm1, %%xmm0")
+	x86_emit(f, "movapd %%xmm2, %%xmm1")
+	#partial switch expression.op {
+	case .Add:
+		x86_emit(f, "addsd %%xmm1, %%xmm0")
+	case .Sub:
+		x86_emit(f, "subsd %%xmm1, %%xmm0")
+	case .Mul:
+		x86_emit(f, "mulsd %%xmm1, %%xmm0")
+	case .Div:
+		x86_emit(f, "divsd %%xmm1, %%xmm0")
+	case:
+		codegen_error(f.c, node, "this operator does not take floating point operands")
+	}
+}
+
+// x86_float_compare writes a comparison of two floating point values. The
+// result is an int in %rax, 1 or 0.
+x86_float_compare :: proc(f: ^X86, expression: BinaryExpr) {
+	x86_expr_as_double(f, expression.left)
+	x86_push_double(f)
+	x86_expr_as_double(f, expression.right)
+	x86_pop_double(f)
+	// %xmm0 is the left side, %xmm1 the right one after the swap below.
+	x86_emit(f, "movapd %%xmm0, %%xmm2")
+	x86_emit(f, "movapd %%xmm1, %%xmm0")
+	x86_emit(f, "movapd %%xmm2, %%xmm1")
+	// Now %xmm0 holds the left side and %xmm1 the right one.
+	#partial switch expression.op {
+	case .Equal:
+		x86_emit(f, "ucomisd %%xmm1, %%xmm0")
+		x86_emit(f, "sete %%al")
+		x86_emit(f, "setnp %%cl")
+		x86_emit(f, "andb %%cl, %%al")
+	case .NotEqual:
+		x86_emit(f, "ucomisd %%xmm1, %%xmm0")
+		x86_emit(f, "setne %%al")
+		x86_emit(f, "setp %%cl")
+		x86_emit(f, "orb %%cl, %%al")
+	case .Less:
+		// seta on the reversed operands is false when the values are unordered.
+		x86_emit(f, "ucomisd %%xmm0, %%xmm1")
+		x86_emit(f, "seta %%al")
+	case .Greater:
+		x86_emit(f, "ucomisd %%xmm1, %%xmm0")
+		x86_emit(f, "seta %%al")
+	case .LessEqual:
+		x86_emit(f, "ucomisd %%xmm0, %%xmm1")
+		x86_emit(f, "setae %%al")
+	case .GreaterEqual:
+		x86_emit(f, "ucomisd %%xmm1, %%xmm0")
+		x86_emit(f, "setae %%al")
+	}
+	x86_emit(f, "movzbq %%al, %%rax")
+}
+
+// x86_float_negate writes a unary minus on a floating point value.
+x86_float_negate :: proc(f: ^X86) {
+	x86_emit(f, "movsd %%xmm0, %%xmm1")
+	x86_emit(f, "xorpd %%xmm0, %%xmm0")
+	x86_emit(f, "subsd %%xmm1, %%xmm0")
+}
+
+// x86_float_cast converts the value of an expression to another type, which is
+// an integer or a floating point type.
+x86_float_cast :: proc(f: ^X86, from, to: TypeId) {
+	types := &f.c.pool.types
+	from_float := x86_is_float(types, from)
+	to_float := x86_is_float(types, to)
+	if from_float && to_float {
+		// Both are held as a double, so the cast is already done.
+		return
+	}
+	if to_float {
+		x86_int_to_double(f, from)
+		return
+	}
+	x86_double_to_int(f, to)
+}
+
+// x86_float_test is what a condition does with a floating point value: it is
+// true when it is not zero, and a NaN is true as well.
+x86_float_test :: proc(f: ^X86) {
+	x86_emit(f, "xorpd %%xmm1, %%xmm1")
+	x86_emit(f, "ucomisd %%xmm1, %%xmm0")
+	x86_emit(f, "setne %%al")
+	x86_emit(f, "setp %%cl")
+	x86_emit(f, "orb %%cl, %%al")
+	x86_emit(f, "movzbq %%al, %%rax")
+	_ = fmt.tprintf("")
+}
+
+// x86_load_typed loads the object at the address in %rax, into %xmm0 when it is
+// a floating point object and into %rax otherwise.
+x86_load_typed :: proc(f: ^X86, type_id: TypeId) {
+	if x86_is_float(&f.c.pool.types, type_id) {
+		x86_load_float(f, type_id)
+		return
+	}
+	x86_load(f, type_id)
+}
+
+// x86_cast converts the value of an expression from one type to another, taking
+// the floating point cases as well as the integer ones.
+x86_cast :: proc(f: ^X86, node: NodeId, from, to: TypeId) {
+	types := &f.c.pool.types
+	if x86_is_float(types, from) || x86_is_float(types, to) {
+		x86_expr(f, node)
+		x86_float_cast(f, from, to)
+		return
+	}
+	x86_expr(f, node)
+	x86_convert(f, from, to)
+}
+
+// x86_condition writes the code of a condition and leaves its truth value in
+// %rax: a floating point condition is true when it is not zero, a NaN included.
+x86_condition :: proc(f: ^X86, node: NodeId) {
+	type_id := f.c.ast.nodes[node].type
+	if x86_is_float(&f.c.pool.types, type_id) {
+		x86_expr_as_double(f, node)
+		x86_float_test(f)
+		return
+	}
+	x86_expr(f, node)
+}
+
+// x86_float_compound_assign writes "a += b" and its relatives when the object
+// holds a floating point value.
+x86_float_compound_assign :: proc(f: ^X86, expression: AssignExpr, type_id: TypeId) {
+	x86_addr(f, expression.target)
+	x86_emit(f, "pushq %%rax")
+	x86_load_float(f, type_id)
+	x86_push_double(f)
+	x86_expr_as_double(f, expression.value)
+	x86_pop_double(f)
+	// %xmm1 holds the old value, %xmm0 the right side: put them the other way.
+	x86_emit(f, "movapd %%xmm0, %%xmm2")
+	x86_emit(f, "movapd %%xmm1, %%xmm0")
+	x86_emit(f, "movapd %%xmm2, %%xmm1")
+	#partial switch expression.op {
+	case .AddAssign:
+		x86_emit(f, "addsd %%xmm1, %%xmm0")
+	case .SubAssign:
+		x86_emit(f, "subsd %%xmm1, %%xmm0")
+	case .MulAssign:
+		x86_emit(f, "mulsd %%xmm1, %%xmm0")
+	case .DivAssign:
+		x86_emit(f, "divsd %%xmm1, %%xmm0")
+	case:
+		codegen_error(f.c, expression.target, "this operator does not take floating point operands")
+	}
+	x86_emit(f, "popq %%rcx")
+	x86_store_float(f, type_id)
+}

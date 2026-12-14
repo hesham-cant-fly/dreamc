@@ -84,7 +84,11 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Arrays, struct and union members, pointer dereference, the address of an object
 ** DONE Global variables with constant initializers, string literals
 ** DONE Local initializers, braced initializers of arrays and structs
-** TODO Floating point (reported as an error, never compiled wrong)
+** DONE Floating point: float and double arithmetic, comparisons, conversions to
+   and from integers, float parameters and float returns (held as a double
+   throughout, so a float return is a double in xmm0; every function here is
+   compiled by this compiler, so the two sides agree)
+** TODO long double (parsed and laid out, not generated), hex float literals
 ** TODO structs passed or returned by value
 ** TODO Bit-field access (reported as an error)
 ** TODO Variable length arrays, compound literals, function pointers

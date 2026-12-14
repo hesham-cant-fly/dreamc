@@ -61,6 +61,9 @@ Codegen :: struct {
 	// The string literals of the file, by their text, so a literal is written
 	// once. The value is the label it was given.
 	string_labels: map[string]string,
+	// The floating point constants of the file, by their bits, so a constant is
+	// written once.
+	float_labels: map[u64]string,
 	// The functions and global variables of the file, by name, with the label
 	// they are known by.
 	functions: map[string]bool,
@@ -84,10 +87,12 @@ codegen_run :: proc(
 		target        = target,
 		out           = out,
 		string_labels = make(map[string]string),
+		float_labels  = make(map[u64]string),
 		functions     = make(map[string]bool),
 		globals       = make(map[string]bool),
 	}
 	defer delete(c.string_labels)
+	defer delete(c.float_labels)
 	defer delete(c.functions)
 	defer delete(c.globals)
 	codegen_collect_symbols(&c)
@@ -131,6 +136,18 @@ codegen_string_label :: proc(c: ^Codegen, text: string) -> string {
 	}
 	label := codegen_label(c, "str")
 	c.string_labels[text] = label
+	return label
+}
+
+// codegen_float_label is the label of a floating point constant, adding it the
+// first time it is seen.
+codegen_float_label :: proc(c: ^Codegen, value: f64) -> string {
+	bits := transmute(u64)value
+	if label, ok := c.float_labels[bits]; ok {
+		return label
+	}
+	label := codegen_label(c, "float")
+	c.float_labels[bits] = label
 	return label
 }
 

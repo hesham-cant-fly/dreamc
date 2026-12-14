@@ -27,6 +27,9 @@ X86_SLOT :: 8
 // The registers of the first six integer arguments, in order.
 X86_ARG_REGS := [6]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
 
+// The registers of the first eight floating point arguments.
+X86_FLOAT_ARG_REGS := [8]string{"%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7"}
+
 X86 :: struct {
 	c: ^Codegen,
 	b: ^strings.Builder,
@@ -102,10 +105,14 @@ x86_emit_file :: proc(f: ^X86) {
 // x86_emit_strings writes the string literals the program used.
 @(private = "file")
 x86_emit_strings :: proc(f: ^X86) {
-	if len(f.c.string_labels) == 0 {
+	if len(f.c.string_labels) == 0 && len(f.c.float_labels) == 0 {
 		return
 	}
 	strings.write_string(f.b, "\t.section .rodata\n")
+	for bits, label in f.c.float_labels {
+		x86_label_line(f, label)
+		fmt.sbprintf(f.b, "\t.quad 0x%x\n", bits)
+	}
 	for text, label in f.c.string_labels {
 		x86_label_line(f, label)
 		strings.write_string(f.b, "\t.string \"")
@@ -288,23 +295,32 @@ x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 		return
 	}
 	declarator := f.c.ast.nodes[node].data.(FuncDeclarator)
-	index := 0
+	// The integer and the floating point arguments have their own registers.
+	integers := 0
+	floats := 0
 	for param in ast_list(f.c.ast, declarator.params) {
 		param_decl := f.c.ast.nodes[param].data.(ParamDecl)
 		symbol := x86_symbol_of(f, param_decl.declarator)
 		if symbol == NO_SYMBOL {
 			continue
 		}
-		if index < len(X86_ARG_REGS) {
-			x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[index])
+		type_id := f.c.sema.symbols[symbol].type
+		if x86_is_float(&f.c.pool.types, type_id) {
+			x86_emit(f, "movsd %s, %%xmm0", X86_FLOAT_ARG_REGS[floats])
+			x86_store_float_local(f, type_id, symbol)
+			floats += 1
+			continue
+		}
+		if integers < len(X86_ARG_REGS) {
+			x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[integers])
 		} else {
 			// The rest of the arguments are on the stack, above the return
 			// address and the saved frame pointer.
-			offset := 16 + (index - len(X86_ARG_REGS)) * 8
+			offset := 16 + (integers - len(X86_ARG_REGS)) * 8
 			x86_emit(f, "movq %d(%%rbp), %%rax", offset)
 		}
-		x86_store_local(f, f.c.sema.symbols[symbol].type, symbol)
-		index += 1
+		x86_store_local(f, type_id, symbol)
+		integers += 1
 	}
 }
 
@@ -399,7 +415,7 @@ x86_jump_label :: proc(f: ^X86, name: string) -> string {
 x86_if :: proc(f: ^X86, statement: IfStmt) {
 	else_label := codegen_label(f.c, "else")
 	end_label := codegen_label(f.c, "endif")
-	x86_expr(f, statement.cond)
+	x86_condition(f, statement.cond)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, "jz %s", statement.else_body != NULL_NODE ? else_label : end_label)
 	x86_statement(f, statement.then_body)
@@ -416,7 +432,7 @@ x86_while :: proc(f: ^X86, statement: WhileStmt) {
 	start := codegen_label(f.c, "while")
 	end := codegen_label(f.c, "endwhile")
 	x86_label_line(f, start)
-	x86_expr(f, statement.cond)
+	x86_condition(f, statement.cond)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, "jz %s", end)
 	x86_push_loop(f, end, start)
@@ -436,7 +452,7 @@ x86_do_while :: proc(f: ^X86, statement: DoWhileStmt) {
 	x86_statement(f, statement.body)
 	x86_pop_loop(f)
 	x86_label_line(f, again)
-	x86_expr(f, statement.cond)
+	x86_condition(f, statement.cond)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, "jnz %s", start)
 	x86_label_line(f, end)
@@ -450,7 +466,7 @@ x86_for :: proc(f: ^X86, statement: ForStmt) {
 	x86_statement(f, statement.init)
 	x86_label_line(f, start)
 	if statement.cond != NULL_NODE {
-		x86_expr(f, statement.cond)
+		x86_condition(f, statement.cond)
 		x86_emit(f, "testq %%rax, %%rax")
 		x86_emit(f, "jz %s", end)
 	}

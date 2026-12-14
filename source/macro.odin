@@ -681,43 +681,84 @@ macro_param_separator :: proc(pp: ^Preprocessor, line: []Token, state: ^MacroPar
 
 // check_macro_body reports what can not be in a replacement list.
 check_macro_body :: proc(pp: ^Preprocessor, macro: Macro) -> bool {
-	body := macro.body
-	if len(body) > 0 {
-		if body[0].kind == .HashHash || body[len(body) - 1].kind == .HashHash {
-			bad := body[0].kind == .HashHash ? body[0] : body[len(body) - 1]
-			diag_error(pp.diags, bad.span, "'##' cannot appear at either end of a macro expansion")
+	if !check_glue_ends(pp, macro.body) {
+		return false
+	}
+	for token, i in macro.body {
+		if !check_macro_token(pp, macro, token, i) {
 			return false
 		}
 	}
-	for token, i in body {
-		if macro.function && token.kind == .Hash {
-			if i + 1 >= len(body) || param_index(pp, macro, body[i + 1]) < 0 {
-				diag_error(pp.diags, token.span, "'#' is not followed by a macro parameter")
-				return false
-			}
-		}
-		if token.kind != .Identifier {
-			continue
-		}
-		text := pp_text(pp, token)
-		if text == "__VA_ARGS__" && !macro.variadic {
-			diag_error(pp.diags, token.span, "__VA_ARGS__ can only appear in the expansion of a variadic macro")
-			return false
-		}
-		if text == "__VA_OPT__" {
-			if !macro.variadic {
-				diag_error(pp.diags, token.span, "__VA_OPT__ can only appear in the expansion of a variadic macro")
-				return false
-			}
-			if i + 1 >= len(body) || body[i + 1].kind != .LParen {
-				diag_error(pp.diags, token.span, "__VA_OPT__ must be followed by an opening parenthesis")
-				return false
-			}
-			if va_opt_end(body, i) < 0 {
-				diag_error(pp.diags, token.span, "unterminated __VA_OPT__")
-				return false
-			}
-		}
+	return true
+}
+
+// check_glue_ends reports a ## at either end of a replacement list.
+@(private = "file")
+check_glue_ends :: proc(pp: ^Preprocessor, body: []Token) -> bool {
+	if len(body) == 0 {
+		return true
+	}
+	if body[0].kind != .HashHash && body[len(body) - 1].kind != .HashHash {
+		return true
+	}
+	bad := body[0].kind == .HashHash ? body[0] : body[len(body) - 1]
+	diag_error(pp.diags, bad.span, "'##' cannot appear at either end of a macro expansion")
+	return false
+}
+
+// check_macro_token reports one token of a replacement list that may not be
+// there.
+@(private = "file")
+check_macro_token :: proc(pp: ^Preprocessor, macro: Macro, token: Token, i: int) -> bool {
+	if macro.function && token.kind == .Hash && !check_hash_operand(pp, macro, token, i) {
+		return false
+	}
+	if token.kind != .Identifier {
+		return true
+	}
+	text := pp_text(pp, token)
+	if text == "__VA_ARGS__" {
+		return check_va_args(pp, macro, token)
+	}
+	if text == "__VA_OPT__" {
+		return check_va_opt(pp, macro, token, i)
+	}
+	return true
+}
+
+// check_hash_operand reports a # that no parameter follows.
+@(private = "file")
+check_hash_operand :: proc(pp: ^Preprocessor, macro: Macro, token: Token, i: int) -> bool {
+	body := macro.body
+	if i + 1 < len(body) && param_index(pp, macro, body[i + 1]) >= 0 {
+		return true
+	}
+	diag_error(pp.diags, token.span, "'#' is not followed by a macro parameter")
+	return false
+}
+
+@(private = "file")
+check_va_args :: proc(pp: ^Preprocessor, macro: Macro, token: Token) -> bool {
+	if macro.variadic {
+		return true
+	}
+	diag_error(pp.diags, token.span, "__VA_ARGS__ can only appear in the expansion of a variadic macro")
+	return false
+}
+
+@(private = "file")
+check_va_opt :: proc(pp: ^Preprocessor, macro: Macro, token: Token, i: int) -> bool {
+	if !macro.variadic {
+		diag_error(pp.diags, token.span, "__VA_OPT__ can only appear in the expansion of a variadic macro")
+		return false
+	}
+	if i + 1 >= len(macro.body) || macro.body[i + 1].kind != .LParen {
+		diag_error(pp.diags, token.span, "__VA_OPT__ must be followed by an opening parenthesis")
+		return false
+	}
+	if va_opt_end(macro.body, i) < 0 {
+		diag_error(pp.diags, token.span, "unterminated __VA_OPT__")
+		return false
 	}
 	return true
 }

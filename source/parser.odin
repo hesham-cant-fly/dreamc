@@ -1185,30 +1185,8 @@ parse_for :: proc(p: ^Parser) -> NodeId {
 		return NULL_NODE
 	}
 	parser_push_scope(p)
-	init := NULL_NODE
-	// A declaration in the init brings its own ';', an expression does not.
-	if parser_at_decl_start(p) {
-		init = parse_declaration(p)
-	} else {
-		if !parser_at(p, .Semicolon) {
-			init = parse_expression(p)
-		}
-		if !parser_expect(p, .Semicolon) {
-			return NULL_NODE
-		}
-	}
-	cond := NULL_NODE
-	if !parser_at(p, .Semicolon) {
-		cond = parse_expression(p)
-	}
-	if !parser_expect(p, .Semicolon) {
-		return NULL_NODE
-	}
-	step := NULL_NODE
-	if !parser_at(p, .RParen) {
-		step = parse_expression(p)
-	}
-	if !parser_expect(p, .RParen) {
+	header, ok := parse_for_header(p)
+	if !ok {
 		return NULL_NODE
 	}
 	body := parse_statement(p)
@@ -1217,7 +1195,64 @@ parse_for :: proc(p: ^Parser) -> NodeId {
 		return NULL_NODE
 	}
 	span := parser_span(p, start)
-	return parser_node(p, span, ForStmt{init = init, cond = cond, step = step, body = body})
+	return parser_node(p, span, ForStmt{init = header.init, cond = header.cond, step = header.step, body = body})
+}
+
+// ForHeader is what a for statement has between its parentheses.
+@(private = "file")
+ForHeader :: struct {
+	init: NodeId,
+	cond: NodeId,
+	step: NodeId,
+}
+
+// parse_for_header reads "init? ; cond? ; step? )".
+@(private = "file")
+parse_for_header :: proc(p: ^Parser) -> (header: ForHeader, ok: bool) {
+	header.init, ok = parse_for_init(p)
+	if !ok {
+		return {}, false
+	}
+	header.cond, ok = parse_for_cond(p)
+	if !ok {
+		return {}, false
+	}
+	header.step, ok = parse_for_step(p)
+	return header, ok
+}
+
+// parse_for_init reads the first clause of a for statement, with its ';'. A
+// declaration brings its own ';', an expression does not.
+@(private = "file")
+parse_for_init :: proc(p: ^Parser) -> (init: NodeId, ok: bool) {
+	init = NULL_NODE
+	if parser_at_decl_start(p) {
+		return parse_declaration(p), true
+	}
+	if !parser_at(p, .Semicolon) {
+		init = parse_expression(p)
+	}
+	return init, parser_expect(p, .Semicolon)
+}
+
+// parse_for_cond reads the condition of a for statement, with its ';'.
+@(private = "file")
+parse_for_cond :: proc(p: ^Parser) -> (cond: NodeId, ok: bool) {
+	cond = NULL_NODE
+	if !parser_at(p, .Semicolon) {
+		cond = parse_expression(p)
+	}
+	return cond, parser_expect(p, .Semicolon)
+}
+
+// parse_for_step reads the step of a for statement, with the ')' that closes it.
+@(private = "file")
+parse_for_step :: proc(p: ^Parser) -> (step: NodeId, ok: bool) {
+	step = NULL_NODE
+	if !parser_at(p, .RParen) {
+		step = parse_expression(p)
+	}
+	return step, parser_expect(p, .RParen)
 }
 
 parse_goto :: proc(p: ^Parser) -> NodeId {

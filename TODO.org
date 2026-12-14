@@ -18,6 +18,11 @@
    arch_prctl(ARCH_SET_FS), and then an access is "%fs:<offset>" in place of the
    %rip-relative one. x86_ident_addr and x86_global_declaration are the two
    places that change.
+   A first attempt was thrown away rather than committed: the block, the self
+   pointer at its end and the %fs:0 addressing were written and the assembly
+   looked right, but the program segfaulted even for one int, which points at the
+   arch_prctl call being refused (a sandbox may deny it). Check that call's
+   result before trusting %fs.
    _Atomic after it: the object is already typed and laid out, so what is missing
    is the access. A load and a store of an _Atomic object want a plain move (x86
    already orders them), and the compound assignments, ++ and -- want a

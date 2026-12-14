@@ -476,6 +476,10 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		return
 	}
 	target_type := f.c.ast.nodes[expression.target].type
+	if x86_is_record(&f.c.pool.types, target_type) {
+		x86_copy_record(f, expression)
+		return
+	}
 	if x86_is_float(&f.c.pool.types, target_type) {
 		x86_expr_as_double(f, expression.value)
 		x86_addr(f, expression.target)
@@ -779,4 +783,25 @@ x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 strings_write_line :: proc(b: ^strings.Builder, line: string) {
 	strings.write_string(b, line)
 	strings.write_byte(b, '\n')
+}
+
+// x86_is_record reports whether a type is a struct or a union, which are copied
+// rather than loaded into a register.
+x86_is_record :: proc(types: ^Types, type_id: TypeId) -> bool {
+	_, ok := types_get(types, type_strip_atomic(types, type_id)).data.(RecordType)
+	return ok
+}
+
+// x86_copy_record writes "a = b" for a struct or a union: the bytes of b are
+// copied into a, which is what C says an assignment of those types does.
+x86_copy_record :: proc(f: ^X86, expression: AssignExpr) {
+	size := type_size(&f.c.pool.types, f.c.ast.nodes[expression.target].type)
+	x86_addr(f, expression.target)
+	x86_emit(f, "pushq %%rax")
+	x86_addr(f, expression.value)
+	x86_emit(f, "movq %%rax, %%rsi")
+	x86_emit(f, "popq %%rdi")
+	x86_emit(f, "movq %%rdi, %%rax")
+	x86_emit(f, "movq $%d, %%rcx", size)
+	x86_emit(f, "rep movsb")
 }

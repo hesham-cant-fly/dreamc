@@ -1,0 +1,121 @@
+translation_unit
+  declaration int add(int a, int b)
+  function_def int add(int a, int b)
+    compound_stmt
+      return_stmt
+        binary_expr +
+          ident_expr a
+          ident_expr b
+  function_def static int unused(void)
+    compound_stmt
+      return_stmt
+        int_literal 0
+  declaration int variadic(const char *format, ...)
+  function_def void takes_array(int values[], int count)
+    compound_stmt
+      for_stmt
+        init
+          declaration int i
+            init
+              int_literal 0
+        cond
+          binary_expr <
+            ident_expr i
+            ident_expr count
+        step
+          unary_expr ++ (postfix)
+            ident_expr i
+        body
+          compound_stmt
+            expr_stmt
+              assign_expr =
+                target
+                  index_expr
+                    array
+                      ident_expr values
+                    index
+                      ident_expr i
+                value
+                  int_literal 0
+  function_def int initializers(void)
+    compound_stmt
+      declaration int a[3]
+        init
+          init_list
+            init_item
+              int_literal 1
+            init_item
+              int_literal 2
+            init_item
+              int_literal 3
+      declaration int b[3]
+        init
+          init_list
+            init_item
+              index_designator
+                int_literal 2
+              int_literal 1
+      declaration struct Node n
+        init
+          init_list
+            init_item
+              field_designator .value
+              int_literal 1
+            init_item
+              field_designator .next
+              int_literal 0
+      declaration struct Node m
+        init
+          init_list
+            init_item
+              int_literal 0
+            init_item
+              int_literal 1
+      declaration int local
+        init
+          init_list
+            init_item
+              int_literal 7
+      return_stmt
+        binary_expr +
+          binary_expr +
+            binary_expr +
+              binary_expr +
+                index_expr
+                  array
+                    ident_expr a
+                  index
+                    int_literal 0
+                index_expr
+                  array
+                    ident_expr b
+                  index
+                    int_literal 2
+              member_expr .value
+                object
+                  ident_expr n
+            member_expr .value
+              object
+                ident_expr m
+          ident_expr local
+  function_def int recursion(int n)
+    compound_stmt
+      if_stmt
+        cond
+          binary_expr <=
+            ident_expr n
+            int_literal 1
+        then
+          compound_stmt
+            return_stmt
+              int_literal 1
+      return_stmt
+        binary_expr *
+          ident_expr n
+          call_expr
+            callee
+              ident_expr recursion
+            arg
+              binary_expr -
+                ident_expr n
+                int_literal 1

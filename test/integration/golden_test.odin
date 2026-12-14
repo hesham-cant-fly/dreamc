@@ -21,6 +21,10 @@ UPDATE_GOLDEN :: #config(UPDATE_GOLDEN, false)
 
 CASES_DIR :: "test/integration/cases"
 
+// The AST cases are in their own folder. Their golden file has the text
+// `dreamc --ast` prints, then the diagnostics under "# diagnostics".
+AST_CASES_DIR :: "test/integration/ast_cases"
+
 // The preprocessor cases are in their own folder. Their golden file has the
 // text `dreamc -E` prints, the tokens `dreamc --tokens -E` prints under
 // "# tokens", and the diagnostics under "# diagnostics".
@@ -145,6 +149,53 @@ run_golden_cases :: proc(t: ^testing.T, dir: string, convert: proc(path, source:
 			}
 		}
 	}
+}
+
+// ast_to_text parses source the way `dreamc --ast` does.
+ast_to_text :: proc(path: string, source: string) -> string {
+	manager: dreamc.SourceManager
+	dreamc.source_manager_init(&manager)
+	defer dreamc.source_manager_destroy(&manager)
+	id := dreamc.source_add(&manager, path, source)
+
+	report := strings.builder_make()
+	defer strings.builder_destroy(&report)
+	diags: dreamc.Diagnostics
+	dreamc.diagnostics_init(&diags, &manager)
+	defer dreamc.diagnostics_destroy(&diags)
+	diags.sink = &report
+	diags.panic_on_errors = false
+
+	pool: dreamc.Pool
+	dreamc.pool_init(&pool)
+	defer dreamc.pool_destroy(&pool)
+
+	ast: dreamc.Ast
+	dreamc.ast_init(&ast)
+	defer dreamc.ast_destroy(&ast)
+
+	pp: dreamc.Preprocessor
+	dreamc.pp_init(&pp, &diags, id, &pool)
+	defer dreamc.pp_destroy(&pp)
+
+	parser: dreamc.Parser
+	dreamc.parser_init(&parser, &pp, &ast)
+	defer dreamc.parser_destroy(&parser)
+
+	out := strings.builder_make()
+	if dreamc.parser_parse(&parser) {
+		dreamc.dump_ast(&out, &ast, &pool, &manager)
+	}
+	if len(report.buf) > 0 {
+		strings.write_string(&out, "# diagnostics\n")
+		strings.write_string(&out, strings.to_string(report))
+	}
+	return strings.to_string(out)
+}
+
+@(test)
+test_golden_ast_cases :: proc(t: ^testing.T) {
+	run_golden_cases(t, AST_CASES_DIR, ast_to_text)
 }
 
 @(test)

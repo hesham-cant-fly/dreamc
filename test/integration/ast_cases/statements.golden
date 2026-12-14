@@ -1,0 +1,143 @@
+translation_unit
+  function_def int control(int n)
+    compound_stmt
+      declaration int sum
+        init
+          int_literal 0
+      if_stmt
+        cond
+          binary_expr >
+            ident_expr n
+            int_literal 0
+        then
+          compound_stmt
+            expr_stmt
+              assign_expr =
+                target
+                  ident_expr sum
+                value
+                  int_literal 1
+        else
+          if_stmt
+            cond
+              binary_expr <
+                ident_expr n
+                int_literal 0
+            then
+              compound_stmt
+                expr_stmt
+                  assign_expr =
+                    target
+                      ident_expr sum
+                    value
+                      unary_expr -
+                        int_literal 1
+            else
+              compound_stmt
+                expr_stmt
+                  assign_expr =
+                    target
+                      ident_expr sum
+                    value
+                      int_literal 0
+      while_stmt
+        cond
+          binary_expr >
+            ident_expr n
+            int_literal 0
+        body
+          compound_stmt
+            expr_stmt
+              unary_expr -- (postfix)
+                ident_expr n
+            continue_stmt
+      do_while_stmt
+        body
+          compound_stmt
+            expr_stmt
+              unary_expr ++ (postfix)
+                ident_expr n
+        cond
+          binary_expr <
+            ident_expr n
+            int_literal 3
+      for_stmt
+        init
+          declaration int i
+            init
+              int_literal 0
+        cond
+          binary_expr <
+            ident_expr i
+            int_literal 10
+        step
+          unary_expr ++ (postfix)
+            ident_expr i
+        body
+          compound_stmt
+            if_stmt
+              cond
+                binary_expr ==
+                  ident_expr i
+                  int_literal 5
+              then
+                compound_stmt
+                  break_stmt
+            expr_stmt
+              assign_expr +=
+                target
+                  ident_expr sum
+                value
+                  ident_expr i
+      for_stmt
+        body
+          compound_stmt
+            break_stmt
+      switch_stmt
+        cond
+          ident_expr n
+        body
+          compound_stmt
+            case_stmt
+              value
+                int_literal 0
+              body
+                expr_stmt
+                  assign_expr =
+                    target
+                      ident_expr sum
+                    value
+                      int_literal 10
+            break_stmt
+            case_stmt
+              value
+                int_literal 1
+              body
+                case_stmt
+                  value
+                    int_literal 2
+                  body
+                    expr_stmt
+                      assign_expr =
+                        target
+                          ident_expr sum
+                        value
+                          int_literal 20
+            break_stmt
+            default_stmt
+              body
+                goto_stmt done
+      compound_stmt
+        declaration int inner
+          init
+            int_literal 1
+        expr_stmt
+          assign_expr +=
+            target
+              ident_expr sum
+            value
+              ident_expr inner
+      expr_stmt
+      labeled_stmt done
+        return_stmt
+          ident_expr sum

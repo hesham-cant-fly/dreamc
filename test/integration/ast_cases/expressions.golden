@@ -1,0 +1,284 @@
+translation_unit
+  function_def int arithmetic(int a, int b)
+    compound_stmt
+      declaration int c
+        init
+          binary_expr -
+            binary_expr +
+              ident_expr a
+              binary_expr *
+                ident_expr b
+                int_literal 2
+            binary_expr %
+              binary_expr /
+                ident_expr a
+                ident_expr b
+              int_literal 3
+      expr_stmt
+        assign_expr =
+          target
+            ident_expr c
+          value
+            binary_expr +
+              unary_expr -
+                ident_expr a
+              unary_expr +
+                ident_expr b
+      expr_stmt
+        assign_expr =
+          target
+            ident_expr c
+          value
+            binary_expr |
+              binary_expr <<
+                ident_expr a
+                int_literal 2
+              binary_expr ^
+                binary_expr &
+                  binary_expr >>
+                    ident_expr b
+                    int_literal 1
+                  unary_expr ~
+                    ident_expr a
+                ident_expr b
+      expr_stmt
+        assign_expr =
+          target
+            ident_expr c
+          value
+            binary_expr ||
+              binary_expr &&
+                unary_expr !
+                  ident_expr a
+                ident_expr b
+              binary_expr ==
+                ident_expr a
+                ident_expr b
+      expr_stmt
+        assign_expr =
+          target
+            ident_expr c
+          value
+            cond_expr
+              cond
+                binary_expr <
+                  ident_expr a
+                  ident_expr b
+              then
+                ident_expr a
+              else
+                ident_expr b
+      expr_stmt
+        assign_expr +=
+          target
+            ident_expr c
+          value
+            int_literal 1
+      expr_stmt
+        assign_expr -=
+          target
+            ident_expr c
+          value
+            int_literal 1
+      expr_stmt
+        assign_expr *=
+          target
+            ident_expr c
+          value
+            int_literal 2
+      expr_stmt
+        assign_expr /=
+          target
+            ident_expr c
+          value
+            int_literal 2
+      expr_stmt
+        assign_expr %=
+          target
+            ident_expr c
+          value
+            int_literal 3
+      expr_stmt
+        assign_expr <<=
+          target
+            ident_expr c
+          value
+            int_literal 1
+      expr_stmt
+        assign_expr >>=
+          target
+            ident_expr c
+          value
+            int_literal 1
+      expr_stmt
+        assign_expr &=
+          target
+            ident_expr c
+          value
+            int_literal 7
+      expr_stmt
+        assign_expr |=
+          target
+            ident_expr c
+          value
+            int_literal 8
+      expr_stmt
+        assign_expr ^=
+          target
+            ident_expr c
+          value
+            int_literal 15
+      return_stmt
+        ident_expr c
+  function_def int postfix(int *p, struct Node *n)
+    compound_stmt
+      declaration int a
+        init
+          binary_expr +
+            index_expr
+              array
+                ident_expr p
+              index
+                int_literal 1
+            unary_expr *
+              ident_expr p
+      expr_stmt
+        assign_expr =
+          target
+            ident_expr a
+          value
+            binary_expr +
+              member_expr ->value
+                object
+                  ident_expr n
+              member_expr .value
+                object
+                  paren_expr
+                    unary_expr *
+                      ident_expr n
+      expr_stmt
+        assign_expr +=
+          target
+            index_expr
+              array
+                ident_expr p
+              index
+                int_literal 0
+          value
+            int_literal 1
+      expr_stmt
+        unary_expr ++ (postfix)
+          ident_expr p
+      expr_stmt
+        unary_expr ++
+          ident_expr p
+      return_stmt
+        ident_expr a
+  function_def int calls(int (*f)(int), int x)
+    compound_stmt
+      return_stmt
+        binary_expr +
+          binary_expr +
+            binary_expr +
+              call_expr
+                callee
+                  ident_expr f
+                arg
+                  ident_expr x
+              cast_expr (int)
+                sizeof_type_expr int
+            cast_expr (int)
+              sizeof_expr
+                ident_expr x
+          cast_expr (int)
+            alignof_expr double
+  function_def int casts(void)
+    compound_stmt
+      declaration double d
+        init
+          float_literal 1.5
+      declaration int i
+        init
+          cast_expr (int)
+            ident_expr d
+      declaration long l
+        init
+          cast_expr (long)
+            paren_expr
+              binary_expr +
+                ident_expr i
+                int_literal 1
+      return_stmt
+        binary_expr +
+          ident_expr i
+          cast_expr (int)
+            ident_expr l
+  function_def int literals(void)
+    compound_stmt
+      declaration int a b c d e f
+        init
+          int_literal 42
+        init
+          int_literal 0x2a
+        init
+          int_literal 052
+        init
+          int_literal 42u
+        init
+          int_literal 42l
+        init
+          int_literal 42ll
+      declaration double g h i
+        init
+          float_literal 1.5
+        init
+          float_literal 1e9
+        init
+          float_literal 0x1p3
+      declaration float j
+        init
+          float_literal 1.5f
+      declaration long double k
+        init
+          float_literal 1.5l
+      declaration char l
+        init
+          char_literal 'a'
+      declaration char *m
+        init
+          string_literal "text joined"
+      return_stmt
+        binary_expr +
+          binary_expr +
+            binary_expr +
+              binary_expr +
+                binary_expr +
+                  binary_expr +
+                    binary_expr +
+                      binary_expr +
+                        binary_expr +
+                          binary_expr +
+                            binary_expr +
+                              binary_expr +
+                                ident_expr a
+                                ident_expr b
+                              ident_expr c
+                            ident_expr d
+                          ident_expr e
+                        ident_expr f
+                      cast_expr (int)
+                        ident_expr g
+                    cast_expr (int)
+                      ident_expr h
+                  cast_expr (int)
+                    ident_expr i
+                cast_expr (int)
+                  ident_expr j
+              cast_expr (int)
+                ident_expr k
+            ident_expr l
+          index_expr
+            array
+              ident_expr m
+            index
+              int_literal 0

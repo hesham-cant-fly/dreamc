@@ -1,0 +1,45 @@
+translation_unit
+  declaration typedef unsigned long size_t
+  declaration typedef struct Node Node
+  declaration struct Node
+    field_decl Node *next
+    field_decl int value
+    field_decl unsigned flags : 4
+      bit_width
+        int_literal 4
+    field_decl signed int sign : 1
+      bit_width
+        int_literal 1
+    field_decl char name[16]
+    field_decl const char *label
+  declaration union Value
+    field_decl int i
+    field_decl double d
+    field_decl struct parts
+      field_decl short lo, hi
+  declaration enum Color
+    enumerator Red
+    enumerator Green
+      value
+        int_literal 2
+    enumerator Blue
+  declaration static const char *names[]
+    init
+      init_list
+        init_item
+          string_literal "red"
+        init_item
+          string_literal "green"
+        init_item
+          string_literal "blue"
+  declaration int (*compare)(const void *, const void *)
+  declaration void (*handlers[4])(int)
+  declaration extern int global
+  declaration register int counter
+  declaration const volatile int fixed
+    init
+      int_literal 7
+  declaration int matrix[3][4]
+  declaration char *const fixed_pointer
+    init
+      int_literal 0

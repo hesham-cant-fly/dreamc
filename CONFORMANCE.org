@@ -72,10 +72,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Flexible array members: a member of unknown size is laid out as taking no
    room, so it is reached at the end of the object the struct starts, and the
    checker reports one that is not the last member or has nothing before it
-** DONE Variable length arrays of one dimension: the bound is typed as a value, the
-   size is computed at run time, and the object lives in memory taken from the
-   stack at its declaration. A VLA with more than one dimension is not laid out
-   yet, in either backend (see TODO.org)
+** DONE Variable length arrays, of one dimension and of more: the bound is typed as
+   a value and kept on the type, the size is computed at run time from every bound
+   the declaration gave, and the object lives in memory taken from the stack at
+   its declaration. sizeof of the array and of a row, and the stride from one row
+   to the next, are all values worked out while the program runs (6.5.3.4,
+   6.7.5.2). A parameter declared as one is still refused (see TODO.org)
 ** DONE Qualified types are typed and kept on the type; code generation ignores
    the qualifiers, which is what C says they are for
 
@@ -116,8 +118,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE switch with case and default, break, continue, goto and labels
 ** DONE Variable length array declarations at block scope: the frame holds the
    object's address and its size, so the declaration lowers the stack pointer,
-   and sizeof and the array expression read the size slot. One dimension only: the
-   stride of a VLA with more than one is not computed (see TODO.org)
+   and sizeof and the array expression read the size slot. The stride of an array
+   of arrays is a value too, worked out from the bound the type kept
 
 * 6.9 External definitions
 ** DONE Function definitions with prototypes

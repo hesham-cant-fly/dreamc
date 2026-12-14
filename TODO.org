@@ -48,12 +48,11 @@
    slot held the room the stack was lowered by, rounded up to sixteen bytes, where
    sizeof asks for the size of the object (6.5.3.4). The rounded size is now only
    what the stack pointer moves by.
-** TODO A variable length array with more than one dimension does not work, in
-   either backend: "int a[3][n]" with sizeof asks for zero bytes, and indexing one
-   reads the wrong element. The row stride comes from n at run time, so the address
-   of a[i] is a multiplication that neither backend does; the inner array's size is
-   known only through the declaration's slot. This is the same missing piece as the
-   two dimensional parameter, which is why that is still an error.
+** DONE A variable length array with more than one dimension: the bound is kept on
+   the type, the size of the object and of a row are worked out from it, and the
+   stride from one row to the next is a value in both backends. "int a[3][n]" is
+   now 3 * n * sizeof(int) bytes and a[i][j] reads the element the layout puts
+   there.
 
 * The x86_64 backend
 ** DONE A _Complex value compared with a real one read the imaginary half at the
@@ -178,13 +177,14 @@
 ** TODO "int double x;", "long long long x;" and "short short x;" are accepted; each
    is a constraint violation (6.7.2p2).
 ** TODO A two dimensional variable length array parameter, "int grid[rows][cols]".
-   Two things are missing and they must be done together: the type comparison
-   rejects "int (*)[3]" for "int (*)[]" although the size expressions of a
-   variable length array parameter are ignored for compatibility (6.7.6.3p5), and
-   the code generation steps a row by the wrong amount, because the stride has to
-   come from the parameter "cols" at run time. Making the types compatible alone
-   turns a clear error into wrong code, which is why the error is still there. A
-   one dimensional parameter works.
+   The stride now comes from the bound at run time, so one half is done. What is
+   left is where the bound is resolved: the type of a parameter is built in the
+   scope of the declarator, so its bound names a parameter of that scope, and the
+   body of the function has parameters of its own. Code generation therefore reads
+   the bound as a global that is not there ("undefined reference to cols"). The fix
+   is to resolve the bounds of a definition's parameter types again once the body's
+   parameters are declared, and then to let "int (*)[4]" convert to "int (*)[]"
+   (6.7.6.2p6, 6.7.6.3p15).
 ** TODO _Alignas on an object with automatic storage duration is limited to
    sixteen bytes, the alignment of the stack, and a stricter request is an error.
    Lifting it needs a frame that moves: the prologue would align the stack to the

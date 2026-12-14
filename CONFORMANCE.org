@@ -399,6 +399,17 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    pointers and with void arms, assignment as a value, compound assignment with a
    narrowing conversion (char += 257 wraps), the comma operator (6.5.10 to 6.5.14)
 ** DONE _Generic selects the association the checker chose (6.5.1.1)
+** DONE The address of an object declared register, and of a member of one, is
+   reported, which the rule forbids (6.5.3.2p1). What is still accepted is the
+   pointer a register *array* decays to when it is assigned or passed, which gcc
+   reports: the decay happens in the checker before it knows the context, so it is
+   recorded here rather than half fixed
+** DONE Assignment to a const object, to a member of one, through a pointer to one,
+   to an array, to a function result and to the result of an assignment; '++' and
+   '--' of a const object; '%' '&' '|' '^' '~' and a shift on a floating value; a
+   struct with an arithmetic operator, a comparison, a logical operator or a
+   conditional operator; assigning one struct type to another; a cast from a
+   floating value to a pointer (6.5.2 to 6.5.16), each probed against gcc
 ** DONE An integer constant expression in an array bound, a case label, an
    enumerator, a bit-field width, a static initializer and _Static_assert; sizeof
    of a type is one; a cast to an integer type is allowed and a cast to a floating

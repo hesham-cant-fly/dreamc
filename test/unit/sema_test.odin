@@ -579,3 +579,25 @@ int main(void) { return 0; }
 	defer delete(report)
 	testing.expectf(t, ok, "%s", report)
 }
+
+@(test)
+sema_reports_the_address_of_a_register_object :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// An object declared register is kept where the machine likes, so it has no
+	// address to give, and neither has a member of one (6.5.3.2p1).
+	report, ok := check_source(&f, "int main(void) { register int r = 1; int *p = &r; return *p; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "the address of an object declared register cannot be taken"))
+	parse_fixture_destroy(&f)
+	report2, ok2 := check_source(&f, "struct S { int a; };\nint main(void) { register struct S s; int *p = &s.a; return *p; }\n")
+	defer delete(report2)
+	testing.expect(t, !ok2)
+	testing.expect(t, strings.contains(report2, "the address of an object declared register cannot be taken"))
+	// The object itself is still usable.
+	parse_fixture_destroy(&f)
+	report3, ok3 := check_source(&f, "int main(void) { register int r = 1; return r; }\n")
+	defer delete(report3)
+	testing.expectf(t, ok3, "%s", report3)
+}

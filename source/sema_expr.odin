@@ -362,8 +362,35 @@ sema_address_of :: proc(s: ^Sema, expression: UnaryExpr, operand: TypeId) -> Typ
 		sema_error(s, expression.operand, "a bit-field has no address, so '&' cannot be applied to it")
 	} else if !sema_is_lvalue(s, expression.operand) && !sema_is_function_designator(s, expression.operand) {
 		sema_error(s, expression.operand, "the operand of '&' must be an object")
+	} else if sema_is_register_object(s, expression.operand) {
+		// An object declared register is kept where the machine likes, so it has no
+		// address to take (6.5.3.2p1).
+		sema_error(s, expression.operand, "the address of an object declared register cannot be taken")
 	}
 	return types_add_pointer(&s.pool.types, operand)
+}
+
+// sema_is_register_object reports whether an lvalue names an object declared
+// register, or a member of one, which may not have its address taken either
+// (6.5.3.2p1).
+@(private = "file")
+sema_is_register_object :: proc(s: ^Sema, node: NodeId) -> bool {
+	current := node
+	for {
+		#partial switch data in s.ast.nodes[current].data {
+		case IdentExpr:
+			symbol := s.ast.nodes[current].symbol
+			return symbol != NO_SYMBOL && s.symbols[symbol].storage == .Register
+		case MemberExpr:
+			current = data.object
+		case IndexExpr:
+			current = data.array
+		case ParenExpr:
+			current = data.inner
+		case:
+			return false
+		}
+	}
 }
 
 // sema_element_type is the type an index of an array or a pointer selects.

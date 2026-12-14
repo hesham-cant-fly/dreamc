@@ -89,7 +89,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    and from integers, float parameters and float returns (held as a double
    throughout, so a float return is a double in xmm0; every function here is
    compiled by this compiler, so the two sides agree)
-** TODO long double (parsed and laid out, not generated), hex float literals
+** DONE long double holds and computes like a double (its own 16 byte layout is
+   kept, only the low 8 bytes are used), so it is not the x87 extended type
+** TODO hex float literals are parsed and typed but not turned into a value
 ** TODO structs passed or returned by value
 ** TODO Bit-field access (reported as an error)
 ** TODO Variable length arrays, compound literals, function pointers

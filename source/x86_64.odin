@@ -61,6 +61,9 @@ X86 :: struct {
 	// The thread-local objects in the order they are written, and how far each one
 	// is from the end of the block the thread pointer points at, by label.
 	tls_items: [dynamic]TlsItem,
+	// The objects with static storage duration that are declared inside a block,
+	// written out with the other objects of the file.
+	static_locals: [dynamic]SymbolId,
 	tls:       map[string]int,
 	// Where the register save area of a variadic function is, as a positive offset
 	// below %rbp, and how many of its named parameters arrived in an integer and
@@ -98,6 +101,7 @@ x86_64_emit :: proc(c: ^Codegen) {
 	defer delete(f.initialized)
 	defer delete(f.emitted)
 	defer delete(f.jumps)
+	defer delete(f.static_locals)
 	defer delete(f.breaks)
 	defer delete(f.continues)
 	defer delete(f.case_labels)
@@ -255,6 +259,58 @@ x86_emit_tls :: proc(f: ^X86) {
 	strings_write_line(f.b, "\t.quad __tls_end")
 }
 
+// x86_emit_static_locals writes the objects with static storage duration that
+// were declared inside a block: one label each, under the name the checker gave
+// them, with their initial value or zero.
+x86_emit_static_locals :: proc(f: ^X86) {
+	for symbol in f.static_locals {
+		types := &f.c.pool.types
+		type_id := f.c.sema.symbols[symbol].type
+		label := x86_symbol_label(f, symbol)
+		size := type_size(types, type_id)
+		init := x86_static_local_init(f, symbol)
+		if init == NULL_NODE {
+			strings_write_line(f.b, "\t.bss")
+			strings_write_line(f.b, "\t.align 8")
+			fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", label, size)
+			continue
+		}
+		strings_write_line(f.b, "\t.data")
+		strings_write_line(f.b, "\t.align 8")
+		fmt.sbprintf(f.b, "%s:\n", label)
+		if list, is_list := f.c.ast.nodes[init].data.(InitList); is_list {
+			x86_global_list(f, list, type_id)
+			continue
+		}
+		x86_global_value(f, init, type_id)
+	}
+	// What comes next is code again: this is written between the functions and the
+	// startup code.
+	strings_write_line(f.b, "\t.text")
+}
+
+// x86_symbol_label is the assembly label of an object: the name it is emitted
+// under, which is a name of its own for an object declared static in a block.
+x86_symbol_label :: proc(f: ^X86, symbol: SymbolId) -> string {
+	if f.c.sema.symbols[symbol].block_static {
+		return pool_string(f.c.pool, f.c.sema.symbols[symbol].link_name)
+	}
+	return pool_string(f.c.pool, f.c.sema.symbols[symbol].name)
+}
+
+// x86_static_local_init is the initializer of a static object declared in a block,
+// found by the symbol's declaration.
+x86_static_local_init :: proc(f: ^X86, symbol: SymbolId) -> NodeId {
+	declarator := f.c.sema.symbols[symbol].decl
+	if declarator == NULL_NODE {
+		return NULL_NODE
+	}
+	if init_declarator, ok := f.c.ast.nodes[declarator].data.(InitDeclarator); ok {
+		return init_declarator.init
+	}
+	return NULL_NODE
+}
+
 @(private = "file")
 x86_emit_file :: proc(f: ^X86) {
 	unit := f.c.ast.nodes[f.c.ast.root].data.(TranslationUnit)
@@ -266,6 +322,7 @@ x86_emit_file :: proc(f: ^X86) {
 			x86_global_declaration(f, data)
 		}
 	}
+	x86_emit_static_locals(f)
 }
 
 // x86_emit_strings writes the string literals the program used.
@@ -527,6 +584,15 @@ x86_allocate_declaration :: proc(f: ^X86, declaration: Declaration) {
 			// byte size that sizeof and the declaration itself need.
 			f.frame[symbol] = x86_allocate_bytes(f, 8)
 			f.vla_sizes[symbol] = x86_allocate_bytes(f, 8)
+			continue
+		}
+		if f.c.sema.symbols[symbol].static_storage {
+			// An object with static storage duration is not in the frame: one
+			// declared here lives in .data or .bss (6.2.4p3), and one declared at
+			// file scope and named by an extern declaration here is already there.
+			if f.c.sema.symbols[symbol].block_static {
+				append(&f.static_locals, symbol)
+			}
 			continue
 		}
 		x86_allocate_slot(f, symbol, init_declarator.declarator)
@@ -1049,6 +1115,10 @@ x86_local_declaration :: proc(f: ^X86, declaration: Declaration) {
 		}
 		symbol := x86_symbol_of(f, init_declarator.declarator)
 		if symbol == NO_SYMBOL {
+			continue
+		}
+		if f.c.sema.symbols[symbol].block_static {
+			// Its value is written into the object itself, once (6.7.8p4).
 			continue
 		}
 		x86_initializer(f, init_declarator.init, f.c.sema.symbols[symbol].type, symbol)

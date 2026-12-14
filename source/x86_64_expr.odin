@@ -171,8 +171,16 @@ x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 		x86_tls_address(f, offset)
 		return
 	}
-	// A global variable, a string literal or a function: its name is its label.
-	x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
+	// A global variable, a string literal or a function: its name is its label, and
+	// an object with static storage duration declared in a block is emitted under
+	// the name the checker gave it.
+	label := expression.name
+	if symbol := f.c.ast.nodes[node].symbol; symbol != NO_SYMBOL {
+		if f.c.sema.symbols[symbol].block_static {
+			label = x86_symbol_label(f, symbol)
+		}
+	}
+	x86_emit(f, "leaq %s(%%rip), %%rax", label)
 }
 
 x86_index_addr :: proc(f: ^X86, node: NodeId, expression: IndexExpr) {
@@ -401,7 +409,13 @@ x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 		x86_load_typed(f, type_id)
 		return
 	}
-	x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
+	// A global object is named by its label, which is a name of its own for an
+	// object declared static in a block.
+	label := expression.name
+	if symbol != NO_SYMBOL && f.c.sema.symbols[symbol].block_static {
+		label = x86_symbol_label(f, symbol)
+	}
+	x86_emit(f, "leaq %s(%%rip), %%rax", label)
 	x86_load_typed(f, type_id)
 }
 

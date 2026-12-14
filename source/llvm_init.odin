@@ -20,6 +20,17 @@ llvm_local_declaration :: proc(l: ^Llvm, declaration: Declaration) {
 			llvm_declare_vla(l, symbol, type_id, bound)
 			continue
 		}
+		if l.c.sema.symbols[symbol].block_static {
+			// An object with static storage duration declared in a block is a global
+			// of the module, under the name the checker gave it (6.2.4p3).
+			l.values[symbol] = llvm_block_static(l, symbol, type_id, init_declarator.init)
+			continue
+		}
+		if l.c.sema.symbols[symbol].static_storage {
+			// An extern declaration in a block names the object at file scope, which
+			// is already a global of the module (6.2.2p4).
+			continue
+		}
 		slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
 		l.values[symbol] = slot
 		if init_declarator.init == NULL_NODE {
@@ -27,6 +38,19 @@ llvm_local_declaration :: proc(l: ^Llvm, declaration: Declaration) {
 		}
 		llvm_initialize(l, slot, type_id, init_declarator.init)
 	}
+}
+
+// llvm_block_static makes the global an object with static storage duration
+// declared in a block is emitted as: internal to the module, under a name of its
+// own, with the value its initializer gives it.
+llvm_block_static :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, init: NodeId) -> LLVMValueRef {
+	name := pool_string(l.c.pool, l.c.sema.symbols[symbol].link_name)
+	global := LLVMAddGlobal(l.module, llvm_type(l, type_id), clone_cstring(name))
+	LLVMSetLinkage(global, .Internal)
+	LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
+	LLVMSetAlignment(global, u32(max(type_align(&l.c.pool.types, type_id), 1)))
+	l.globals[name] = global
+	return global
 }
 
 // llvm_declare_vla allocates a variable length array, whose length is only known

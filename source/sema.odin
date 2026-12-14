@@ -1,5 +1,7 @@
 package main
 
+import "core:fmt"
+
 // Semantic analysis (ISO/IEC 9899:2011 6.2 and 6.7): turns the names of the
 // tree into symbols, gives every declaration and expression a type, and reports
 // what does not make sense.
@@ -43,6 +45,10 @@ Symbol :: struct {
 	static_storage: bool,
 	// Enumerators: the value.
 	value:   i64,
+	// An object with static storage duration declared inside a block: it is
+	// emitted under a name of its own, and it is not a local.
+	block_static: bool,
+	link_name:    StringId,
 }
 
 Sema :: struct {
@@ -68,6 +74,8 @@ Sema :: struct {
 	// matched once the whole body was seen.
 	labels: map[StringId]NodeId,
 	gotos:  [dynamic]Goto,
+	// How many static objects declared in blocks have been named.
+	static_count: int,
 	// The case values and the default of every switch being checked, innermost
 	// last: one switch may not repeat a value and may have only one default.
 	switch_labels: [dynamic]SwitchLabels,
@@ -314,6 +322,19 @@ sema_define_symbol :: proc(s: ^Sema, name: StringId, type_id: TypeId, declarator
 		storage        = storage,
 		static_storage = len(s.scopes) == 1 || storage == .Static,
 	}
+	// "extern int x;" inside a block refers to the x declared at file scope; it
+	// does not make a new object (6.2.2p4).
+	if storage == .Extern && len(s.scopes) > 1 {
+		if outer := sema_lookup_outer(s, name); outer != NO_SYMBOL && s.symbols[outer].static_storage {
+			return outer
+		}
+	}
+	// An object with static storage duration declared in a block lives on its own,
+	// so it is emitted under a name of its own (6.2.4p3).
+	if storage == .Static && len(s.scopes) > 1 {
+		symbol.block_static = true
+		symbol.link_name = sema_static_name(s, name)
+	}
 	if existing, redeclared := sema_redeclaration(s, symbol, has_init); redeclared {
 		return existing
 	}
@@ -323,6 +344,25 @@ sema_define_symbol :: proc(s: ^Sema, name: StringId, type_id: TypeId, declarator
 		s.symbols[id].defined = true
 	}
 	return id
+}
+
+// sema_static_name is the name a static object declared in a block is emitted
+// under: the name it was given and a number, so two blocks may use the same one.
+sema_static_name :: proc(s: ^Sema, name: StringId) -> StringId {
+	s.static_count += 1
+	text := fmt.tprintf("%s.%d", pool_string(s.pool, name), s.static_count)
+	return pool_intern_string(s.pool, text)
+}
+
+// sema_lookup_outer is the symbol a name has outside the innermost block, which is
+// what a block-scope "extern" declaration refers to.
+sema_lookup_outer :: proc(s: ^Sema, name: StringId) -> SymbolId {
+	for index := len(s.scopes) - 2; index >= 0; index -= 1 {
+		if id, found := s.scopes[index][name]; found {
+			return id
+		}
+	}
+	return NO_SYMBOL
 }
 
 // sema_define_typedef defines the name a typedef declares.

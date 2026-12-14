@@ -79,6 +79,15 @@ x86_load_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
 
 // x86_is_signed reports whether a type holds signed values, which is what
 // decides between a sign extending and a zero extending load.
+// x86_is_bool reports whether a type is _Bool, whose value is always 0 or 1.
+x86_is_bool :: proc(types: ^Types, type_id: TypeId) -> bool {
+	if type_id == TYPE_NONE {
+		return false
+	}
+	_, ok := types_get(types, type_strip_atomic(types, type_id)).data.(BoolType)
+	return ok
+}
+
 x86_is_signed :: proc(types: ^Types, type_id: TypeId) -> bool {
 	#partial switch data in types_get(types, type_id).data {
 	case IntType:
@@ -641,7 +650,19 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		x86_expr(f, expression.value)
 	}
 	x86_emit(f, "popq %%rcx")
+	x86_bool_value(f, target_type)
 	x86_store(f, type_id)
+}
+
+// x86_bool_value turns the value in %rax into a _Bool: zero stays zero and every
+// other value becomes one (6.3.1.2).
+x86_bool_value :: proc(f: ^X86, type_id: TypeId) {
+	if !x86_is_bool(&f.c.pool.types, type_id) {
+		return
+	}
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "setne %%al")
+	x86_emit(f, "movzbq %%al, %%rax")
 }
 
 // x86_compound_assign writes "a += b" and its relatives: the value of the
@@ -1042,6 +1063,7 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 			return
 		}
 		x86_expr(f, init)
+		x86_bool_value(f, type_id)
 		x86_store_local(f, type_id, symbol)
 		return
 	}
@@ -1320,6 +1342,10 @@ x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 	if !ok {
 		codegen_error(f.c, init, "the initial value of a global variable must be a constant")
 		value = 0
+	}
+	// A _Bool object holds 0 or 1 whatever the constant was (6.3.1.2).
+	if x86_is_bool(&f.c.pool.types, type_id) && value != 0 {
+		value = 1
 	}
 	size := max(type_size(&f.c.pool.types, type_id), 1)
 	switch size {

@@ -202,8 +202,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    storage: both are accepted today instead of being reported
 ** DONE A nested designator with two subscripts, "[1][0] = 5", is refused today
    rather than accepted
-** TODO _Bool takes 0 or 1 from any scalar (6.3.1.2): "_Bool b = 2;" leaves a value
-   that is not 1
+** DONE _Bool takes 0 or 1 from any scalar (6.3.1.2), in an initializer, in an
+   assignment, in a cast and in the initial value of a global object
 ** DONE A string literal initializes an array of char, with or without braces on
    the array, and adjacent string literals are joined before that
 ** TODO A string literal in braces, "char s[3] = {\"ab\"}", is refused

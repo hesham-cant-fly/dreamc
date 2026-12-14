@@ -328,6 +328,7 @@ x86_cast :: proc(f: ^X86, node: NodeId, operand: NodeId, from, to: TypeId) {
 	}
 	x86_expr(f, operand)
 	x86_convert(f, from, to)
+	x86_bool_value(f, to)
 }
 
 // x86_condition writes the code of a condition and leaves its truth value in

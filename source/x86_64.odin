@@ -58,6 +58,11 @@ X86 :: struct {
 	// is from the end of the block the thread pointer points at, by label.
 	tls_items: [dynamic]TlsItem,
 	tls:       map[string]int,
+	// The objects whose initial value is written somewhere, and the ones already
+	// written: a declaration may be repeated, and the object is written once
+	// (6.9.2).
+	initialized: map[SymbolId]bool,
+	emitted:     map[SymbolId]bool,
 }
 
 // TlsItem is a thread-local object. The program has one thread, so all of them
@@ -76,11 +81,14 @@ x86_64_emit :: proc(c: ^Codegen) {
 	defer delete(f.vla_sizes)
 	defer delete(f.tls_items)
 	defer delete(f.tls)
+	defer delete(f.initialized)
+	defer delete(f.emitted)
 	defer delete(f.jumps)
 	defer delete(f.breaks)
 	defer delete(f.continues)
 	defer delete(f.case_labels)
 	strings.write_string(f.b, "\t.text\n")
+	x86_collect_initialized(&f)
 	x86_collect_tls(&f)
 	x86_emit_file(&f)
 	x86_emit_start(&f)
@@ -137,6 +145,28 @@ x86_emit_thread_pointer :: proc(f: ^X86) {
 	x86_emit(f, "movq $60, %%rax")
 	x86_emit(f, "syscall")
 	x86_label_line(f, "1")
+}
+
+// x86_collect_initialized notes which objects have an initial value somewhere, so
+// that the declaration that repeats another one is not written out as well.
+@(private = "file")
+x86_collect_initialized :: proc(f: ^X86) {
+	unit := f.c.ast.nodes[f.c.ast.root].data.(TranslationUnit)
+	for decl in ast_list(f.c.ast, unit.decls) {
+		data, is_declaration := f.c.ast.nodes[decl].data.(Declaration)
+		if !is_declaration {
+			continue
+		}
+		for item in ast_list(f.c.ast, data.items) {
+			init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
+			if init_declarator.init == NULL_NODE {
+				continue
+			}
+			if symbol := x86_symbol_of(f, init_declarator.declarator); symbol != NO_SYMBOL {
+				f.initialized[symbol] = true
+			}
+		}
+	}
 }
 
 // x86_collect_tls walks the file for thread-local objects before any function is
@@ -490,6 +520,13 @@ x86_symbol_of :: proc(f: ^X86, declarator: NodeId) -> SymbolId {
 	}
 	for &symbol, id in f.c.sema.symbols {
 		if symbol.name == name && symbol.decl == declarator {
+			return SymbolId(id)
+		}
+	}
+	// A declaration that repeats another one has a declarator of its own, while the
+	// symbol is the one the first declaration made.
+	for &symbol, id in f.c.sema.symbols {
+		if symbol.name == name && (symbol.kind == .Variable || symbol.kind == .Function) {
 			return SymbolId(id)
 		}
 	}

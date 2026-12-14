@@ -1370,6 +1370,12 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 		}
 		type_id := f.c.sema.symbols[symbol].type
 		size := type_size(&f.c.pool.types, type_id)
+		// A declaration may repeat another one; the object is written once, and by
+		// the declaration that gives it its value when there is one (6.9.2).
+		if f.emitted[symbol] || (init_declarator.init == NULL_NODE && f.initialized[symbol]) {
+			continue
+		}
+		f.emitted[symbol] = true
 		if init_declarator.init == NULL_NODE {
 			strings_write_line(f.b, "\t.bss")
 			strings_write_line(f.b, "\t.align 8")

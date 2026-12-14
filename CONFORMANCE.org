@@ -231,13 +231,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 * Audit of 6.7.9 tentative definitions and composite types, and 6.3 conversions
 ** DONE Two tentative definitions of the same object are one object, and it is zero
    initialized
-** TODO "extern int x; int x = 5;" is refused: a declaration and the definition that
-   follows it should be one object (6.9.2)
+** DONE "extern int x; int x = 5;" is one object, written once, by the declaration
+   that gives it its value (6.9.2)
 ** DONE Two definitions of the same object are reported
-** TODO "int a[]; int a[3];" is refused: the two declarations should be made into one
-   composite type with the size of the second (6.2.7)
-** TODO "static int x; int x;" is accepted, though the two declarations disagree
-   about the linkage of x (6.2.2)
+** DONE "int a[]; int a[3];" is one object of three elements: a declaration that
+   gives an array the size another left unknown completes it (6.2.7)
+** DONE "static int x; int x;" is reported: two declarations of one object may not
+   disagree about its linkage (6.2.2)
 ** DONE A floating point value converted to an integer truncates toward zero
    (6.3.1.4), in an initializer and in a cast
 ** DONE A float literal is a float: 1.1f and 1.1 are different numbers, and a float

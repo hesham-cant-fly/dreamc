@@ -182,6 +182,18 @@ sema_redeclaration_error :: proc(s: ^Sema, symbol, existing: Symbol) {
 	sema_error_at_decl(s, symbol.decl, "'%s' is already declared in this scope", name)
 }
 
+// sema_completes_array says whether a declaration gives an array the size another
+// declaration left unknown, which makes the two one object of that size (6.2.7).
+sema_completes_array :: proc(s: ^Sema, previous, declared: TypeId) -> bool {
+	types := &s.pool.types
+	before, was_array := types_get(types, type_strip_atomic(types, previous)).data.(ArrayType)
+	after, is_array := types_get(types, type_strip_atomic(types, declared)).data.(ArrayType)
+	if !was_array || !is_array || before.kind != .Incomplete || after.kind != .Fixed {
+		return false
+	}
+	return before.element == after.element
+}
+
 sema_symbol :: proc(s: ^Sema, id: SymbolId) -> ^Symbol {
 	assert(id != NO_SYMBOL && int(id) < len(s.symbols))
 	return &s.symbols[id]
@@ -498,6 +510,18 @@ sema_redeclaration :: proc(s: ^Sema, symbol: Symbol, has_initializer: bool) -> (
 	previous := s.symbols[id]
 	if previous.kind != .Variable || symbol.kind != .Variable {
 		return NO_SYMBOL, false
+	}
+	// Two declarations of one object may not disagree about its linkage (6.2.2).
+	if (previous.storage == .Static) != (symbol.storage == .Static) {
+		sema_error_at_decl(s, symbol.decl, "'%s' is declared both static and not static", sema_name(s, symbol.name))
+		return NO_SYMBOL, true
+	}
+	// A declaration of unknown size and one that gives the size make one object of
+	// the size the second one names (6.2.7).
+	if sema_completes_array(s, previous.type, symbol.type) {
+		s.symbols[id].type = symbol.type
+		s.symbols[id].defined = s.symbols[id].defined || has_initializer
+		return id, true
 	}
 	if !type_same_unqualified(&s.pool.types, previous.type, symbol.type) {
 		sema_error_at_decl(s, symbol.decl, "'%s' is declared with two different types: %s and %s", sema_name(s, symbol.name), type_string(s, previous.type), type_string(s, symbol.type))

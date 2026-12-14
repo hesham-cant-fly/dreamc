@@ -1487,14 +1487,15 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 			continue
 		}
 		f.emitted[symbol] = true
+		alignment := max(max(f.c.sema.symbols[symbol].alignment, type_align(&f.c.pool.types, type_id)), u64(X86_SLOT))
 		if init_declarator.init == NULL_NODE {
 			strings_write_line(f.b, "\t.bss")
-			strings_write_line(f.b, "\t.align 8")
+			fmt.sbprintf(f.b, "\t.align %d\n", alignment)
 			fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", label, size)
 			continue
 		}
 		strings_write_line(f.b, "\t.data")
-		strings_write_line(f.b, "\t.align 8")
+		fmt.sbprintf(f.b, "\t.align %d\n", alignment)
 		fmt.sbprintf(f.b, "%s:\n", label)
 		if list, is_list := f.c.ast.nodes[init_declarator.init].data.(InitList); is_list {
 			if literal, is_string := x86_braced_string(f, list); is_string && x86_is_char_array(f, type_id) {

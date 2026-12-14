@@ -92,6 +92,12 @@ float_type_layout :: proc(float: FloatType) -> Layout {
 	return Layout{size = 8, align = 8}
 }
 
+// member_alignment is how strictly a member is aligned: the alignment its type
+// needs, or the stricter one its _Alignas asked for (6.7.5).
+member_alignment :: proc(types: ^Types, field: RecordField) -> u64 {
+	return max(type_layout(types, field.type).align, field.alignment)
+}
+
 // record_layout lays out the members of a struct or union.
 record_layout :: proc(types: ^Types, record: RecordType) -> Layout {
 	r := types_record(types, record)
@@ -114,11 +120,12 @@ struct_layout :: proc(types: ^Types, fields: []RecordField) -> Layout {
 	unit_used: u64 = 0
 	for field in fields {
 		member := type_layout(types, field.type)
-		align = max(align, member.align)
+		member_align := member_alignment(types, field)
+		align = max(align, member_align)
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
 			if unit_size == 0 || unit_used + width > unit_size * 8 {
-				offset = align_up(offset, member.align)
+				offset = align_up(offset, member_align)
 				unit_offset = offset
 				unit_size = member.size
 				unit_used = 0
@@ -128,7 +135,7 @@ struct_layout :: proc(types: ^Types, fields: []RecordField) -> Layout {
 			continue
 		}
 		unit_size = 0
-		offset = align_up(offset, member.align)
+		offset = align_up(offset, member_align)
 		offset += member.size
 	}
 	return Layout{size = align_up(offset, align), align = align}
@@ -139,7 +146,7 @@ union_layout :: proc(types: ^Types, fields: []RecordField) -> Layout {
 	align: u64 = 1
 	for field in fields {
 		member := type_layout(types, field.type)
-		align = max(align, member.align)
+		align = max(align, member_alignment(types, field))
 		size = max(size, member.size)
 	}
 	return Layout{size = align_up(size, align), align = align}
@@ -171,10 +178,11 @@ bit_field_layout :: proc(types: ^Types, record: RecordType, index: int) -> BitFi
 	unit_used: u64 = 0
 	for field, i in fields {
 		member := type_layout(types, field.type)
+		member_align := member_alignment(types, field)
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
 			if unit_size == 0 || unit_used + width > unit_size * 8 {
-				offset = align_up(offset, member.align)
+				offset = align_up(offset, member_align)
 				unit_offset = offset
 				unit_size = member.size
 				unit_used = 0
@@ -187,7 +195,7 @@ bit_field_layout :: proc(types: ^Types, record: RecordType, index: int) -> BitFi
 			continue
 		}
 		unit_size = 0
-		offset = align_up(offset, member.align)
+		offset = align_up(offset, member_align)
 		offset += member.size
 	}
 	return {}
@@ -204,10 +212,11 @@ field_offset :: proc(types: ^Types, record: RecordType, index: int) -> u64 {
 	unit_used: u64 = 0
 	for field, i in fields {
 		member := type_layout(types, field.type)
+		member_align := member_alignment(types, field)
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
 			if unit_size == 0 || unit_used + width > unit_size * 8 {
-				offset = align_up(offset, member.align)
+				offset = align_up(offset, member_align)
 				if i == index {
 					return offset
 				}
@@ -221,7 +230,7 @@ field_offset :: proc(types: ^Types, record: RecordType, index: int) -> u64 {
 			continue
 		}
 		unit_size = 0
-		offset = align_up(offset, member.align)
+		offset = align_up(offset, member_align)
 		if i == index {
 			return offset
 		}

@@ -140,6 +140,9 @@ sema_function_type :: proc(s: ^Sema, result: TypeId, function: FuncDeclarator) -
 	defer sema_pop_scope(s)
 	for param in ast_list(s.ast, function.params) {
 		param_decl := s.ast.nodes[param].data.(ParamDecl)
+		if param_decl.specs.alignment != NULL_NODE {
+			sema_error(s, param_decl.specs.alignment, "a parameter cannot ask for an alignment")
+		}
 		base := sema_specs_type(s, param_decl.specs)
 		type_id := sema_declarator_type(s, base, param_decl.declarator)
 		if name, has_name := declarator_name(s.ast, s.pool, param_decl.declarator); has_name {
@@ -292,7 +295,15 @@ sema_fields :: proc(s: ^Sema, fields: ^[dynamic]RecordField, id: NodeId, base: T
 				bit_width = i32(width)
 			}
 		}
-		append(fields, RecordField{name = name, type = type_id, bit_width = bit_width})
+		alignment: u64 = 0
+		if field_decl.specs.alignment != NULL_NODE {
+			if bit_width >= 0 {
+				sema_error(s, field_decl.specs.alignment, "a bit-field cannot ask for an alignment")
+			} else {
+				alignment = sema_alignment(s, field_decl.specs.alignment, type_id)
+			}
+		}
+		append(fields, RecordField{name = name, type = type_id, bit_width = bit_width, alignment = alignment})
 	}
 	_ = id
 }

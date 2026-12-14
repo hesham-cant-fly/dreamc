@@ -45,6 +45,9 @@ Symbol :: struct {
 	static_storage: bool,
 	// Enumerators: the value.
 	value:   i64,
+	// The alignment the object was asked for with _Alignas, or 0 for the one its
+	// type gives it (6.7.5).
+	alignment: u64,
 	// An object with static storage duration declared inside a block: it is
 	// emitted under a name of its own, and it is not a local.
 	block_static: bool,
@@ -268,6 +271,9 @@ sema_declared_item :: proc(s: ^Sema, declaration: Declaration, item: NodeId, bas
 	declarator := init_declarator.declarator
 	type_id := declared_type(s, base, init_declarator)
 	if declaration.specs.storage == .Typedef {
+		if declaration.specs.alignment != NULL_NODE {
+			sema_error(s, declaration.specs.alignment, "a typedef cannot ask for an alignment")
+		}
 		sema_define_typedef(s, declarator, type_id)
 		return
 	}
@@ -276,6 +282,12 @@ sema_declared_item :: proc(s: ^Sema, declaration: Declaration, item: NodeId, bas
 		return // A declaration with no name declares nothing, as in "struct S;".
 	}
 	id := sema_define_symbol(s, name, type_id, declarator, declaration.specs.storage, init_declarator.init != NULL_NODE)
+	if id != NO_SYMBOL {
+		// A declaration may repeat another one, and the strictest alignment any of
+		// them asks for is the one the object gets (6.7.5, 6.2.7).
+		alignment := sema_alignment_object(s, declaration, type_id, !s.symbols[id].static_storage)
+		s.symbols[id].alignment = max(s.symbols[id].alignment, alignment)
+	}
 	sema_check_vla(s, item, type_id, declaration.specs.storage, init_declarator.init != NULL_NODE)
 	if init_declarator.init != NULL_NODE {
 		sema_initializer(s, id, type_id, init_declarator.init)
@@ -344,6 +356,61 @@ sema_define_symbol :: proc(s: ^Sema, name: StringId, type_id: TypeId, declarator
 		s.symbols[id].defined = true
 	}
 	return id
+}
+
+// MAX_AUTOMATIC_ALIGNMENT is the strictest alignment an object with automatic
+// storage duration can be given: the stack is sixteen byte aligned, which is
+// what the ABI promises and what every slot of a frame sits on.
+MAX_AUTOMATIC_ALIGNMENT :: 16
+
+// sema_alignment is the alignment an _Alignas asks for: the alignment of a type
+// name, or a constant that is a power of two, and it may not be weaker than the
+// alignment the type needs on its own (6.7.5).
+sema_alignment :: proc(s: ^Sema, node: NodeId, type_id: TypeId) -> u64 {
+	natural := type_align(&s.pool.types, type_id)
+	if _, is_type_name := s.ast.nodes[node].data.(TypeName); is_type_name {
+		requested := type_align(&s.pool.types, sema_type_name_type(s, node))
+		if requested < natural {
+			sema_error(s, node, "the alignment is weaker than the one the type needs")
+			return natural
+		}
+		return requested
+	}
+	value, ok := sema_constant(s, node)
+	if !ok || value <= 0 || u64(value) & (u64(value) - 1) != 0 {
+		sema_error(s, node, "an alignment must be a positive power of two")
+		return natural
+	}
+	if u64(value) < natural {
+		sema_error(s, node, "the alignment is weaker than the one the type needs")
+		return natural
+	}
+	return u64(value)
+}
+
+// sema_alignment_object is the alignment an object is declared with, after the
+// declaration has been checked for the shapes an alignment may not be given to
+// (6.7.5p2). It is 0 when the declaration asked for none, and the object keeps
+// the alignment of its type.
+sema_alignment_object :: proc(s: ^Sema, declaration: Declaration, type_id: TypeId, is_automatic: bool) -> u64 {
+	node := declaration.specs.alignment
+	if node == NULL_NODE {
+		return 0
+	}
+	if type_is_function(&s.pool.types, type_id) {
+		sema_error(s, node, "a function cannot ask for an alignment")
+		return 0
+	}
+	if declaration.specs.storage == .Register {
+		sema_error(s, node, "an object declared register cannot ask for an alignment")
+		return 0
+	}
+	alignment := sema_alignment(s, node, type_id)
+	if is_automatic && alignment > MAX_AUTOMATIC_ALIGNMENT {
+		sema_error(s, node, "this implementation aligns an automatic object to at most %d bytes", MAX_AUTOMATIC_ALIGNMENT)
+		return 0
+	}
+	return alignment
 }
 
 // sema_static_name is the name a static object declared in a block is emitted
@@ -440,6 +507,9 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 	if !type_is_function(&s.pool.types, type_id) {
 		sema_error(s, function.declarator, "'%s' is defined as a function but has type %s", sema_name(s, name), type_string(s, type_id))
 		return
+	}
+	if function.specs.alignment != NULL_NODE {
+		sema_error(s, function.specs.alignment, "a function cannot ask for an alignment")
 	}
 	// A definition may only be extern or static (6.9.1p2).
 	if function.specs.storage == .Typedef || function.specs.storage == .Auto || function.specs.storage == .Register {

@@ -117,6 +117,9 @@ RecordField :: struct {
 	type:      TypeId,
 	// Width in bits, or -1 when the field is not a bit-field.
 	bit_width: i32,
+	// The alignment the member asked for with _Alignas, or 0 for the one its type
+	// gives it (6.7.5).
+	alignment: u64,
 }
 
 // An enum type. The declaration itself is in Types.enums.

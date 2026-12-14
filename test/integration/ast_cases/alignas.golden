@@ -1,0 +1,124 @@
+{
+  "kind": "translation_unit",
+  "decls": [
+    {
+      "kind": "declaration",
+      "text": "int counter",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ],
+        "alignment": {
+          "kind": "int_literal",
+          "value": 16,
+          "base": "decimal",
+          "suffix": ""
+        }
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "counter",
+            "pointers": [],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "counter"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "struct line",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "struct line",
+        "qualifiers": [],
+        "builtins": [],
+        "type": {
+          "kind": "struct_type",
+          "tag": "line",
+          "has_body": true,
+          "members": [
+            {
+              "kind": "field_decl",
+              "text": "char tag",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "char",
+                "qualifiers": [],
+                "builtins": [
+                  "char"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "tag",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "tag"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "int value",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ],
+                "alignment": {
+                  "kind": "type_name",
+                  "text": "double",
+                  "specs": {
+                    "kind": "decl_specs",
+                    "text": "double",
+                    "qualifiers": [],
+                    "builtins": [
+                      "double"
+                    ]
+                  },
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "",
+                    "pointers": []
+                  }
+                }
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "value",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "value"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "declarators": []
+    }
+  ]
+}

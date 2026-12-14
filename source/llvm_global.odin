@@ -5,6 +5,13 @@ package main
 // addresses in it as LLVM's own address constants, which is what makes the
 // linker fix them up.
 
+// llvm_alignment is how strictly an object is aligned: the alignment its
+// _Alignas asked for when it asked for one, and the one its type needs
+// otherwise (6.7.2.1).
+llvm_alignment :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId) -> u64 {
+	return max(l.c.sema.symbols[symbol].alignment, type_align(&l.c.pool.types, type_id))
+}
+
 // llvm_global writes one global object: its type, its starting value, and
 // whether anything outside this file can see it.
 llvm_global :: proc(l: ^Llvm, symbol: SymbolId, storage: StorageClass, init: NodeId) {
@@ -31,7 +38,7 @@ llvm_global :: proc(l: ^Llvm, symbol: SymbolId, storage: StorageClass, init: Nod
 	// A thread-local object is a plain object here: the program has one thread, so
 	// nothing else could see a second copy of it, and the object needs no thread
 	// pointer to be found through.
-	LLVMSetAlignment(global, u32(max(type_align(&l.c.pool.types, type_id), 1)))
+	LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 	l.globals[name] = global
 }
 

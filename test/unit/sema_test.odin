@@ -90,6 +90,101 @@ sema_reports_unknown_member :: proc(t: ^testing.T) {
 }
 
 @(test)
+sema_alignas_lays_out_a_member :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// The member that asks for sixteen bytes moves the member after it past its
+	// own four, and the record is aligned to sixteen with it (6.7.5).
+	report, ok := check_source(&f, `struct line { char tag; _Alignas(16) int value; char tail; };
+_Static_assert(sizeof(struct line) == 32, "the record is thirty two bytes");
+_Static_assert(_Alignof(struct line) == 16, "the record is aligned to sixteen");
+int main(void) { return 0; }
+`)
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}
+
+@(test)
+sema_reports_alignas_weaker_than_the_type :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "_Alignas(2) int x;\nint main(void) { return x; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "the alignment is weaker than the one the type needs"))
+}
+
+@(test)
+sema_reports_alignas_that_is_not_a_power_of_two :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "_Alignas(3) int x;\nint main(void) { return x; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "an alignment must be a positive power of two"))
+}
+
+@(test)
+sema_reports_alignas_on_a_typedef :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "typedef _Alignas(16) int T;\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a typedef cannot ask for an alignment"))
+}
+
+@(test)
+sema_reports_alignas_on_a_function :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "_Alignas(16) int f(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a function cannot ask for an alignment"))
+}
+
+@(test)
+sema_reports_alignas_on_a_parameter :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "void f(_Alignas(16) int p) { (void)p; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a parameter cannot ask for an alignment"))
+}
+
+@(test)
+sema_reports_alignas_on_a_register_object :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { register _Alignas(16) int r; r = 1; return r; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "an object declared register cannot ask for an alignment"))
+}
+
+@(test)
+sema_reports_alignas_on_a_bit_field :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "struct S { _Alignas(8) int b : 3; };\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a bit-field cannot ask for an alignment"))
+}
+
+@(test)
+sema_reports_alignas_above_the_automatic_limit :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { _Alignas(32) int local; local = 1; return local; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "this implementation aligns an automatic object to at most 16 bytes"))
+}
+
+@(test)
 sema_reports_bad_assignment :: proc(t: ^testing.T) {
 	f: ParseFixture
 	defer parse_fixture_destroy(&f)

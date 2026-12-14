@@ -32,6 +32,7 @@ llvm_local_declaration :: proc(l: ^Llvm, declaration: Declaration) {
 			continue
 		}
 		slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
+		LLVMSetAlignment(slot, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 		l.values[symbol] = slot
 		if init_declarator.init == NULL_NODE {
 			continue
@@ -48,7 +49,7 @@ llvm_block_static :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, init: Nod
 	global := LLVMAddGlobal(l.module, llvm_type(l, type_id), clone_cstring(name))
 	LLVMSetLinkage(global, .Internal)
 	LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
-	LLVMSetAlignment(global, u32(max(type_align(&l.c.pool.types, type_id), 1)))
+	LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 	l.globals[name] = global
 	return global
 }

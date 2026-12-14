@@ -269,14 +269,15 @@ x86_emit_static_locals :: proc(f: ^X86) {
 		label := x86_symbol_label(f, symbol)
 		size := type_size(types, type_id)
 		init := x86_static_local_init(f, symbol)
+		alignment := max(max(f.c.sema.symbols[symbol].alignment, type_align(types, type_id)), u64(X86_SLOT))
 		if init == NULL_NODE {
 			strings_write_line(f.b, "\t.bss")
-			strings_write_line(f.b, "\t.align 8")
+			fmt.sbprintf(f.b, "\t.align %d\n", alignment)
 			fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", label, size)
 			continue
 		}
 		strings_write_line(f.b, "\t.data")
-		strings_write_line(f.b, "\t.align 8")
+		fmt.sbprintf(f.b, "\t.align %d\n", alignment)
 		fmt.sbprintf(f.b, "%s:\n", label)
 		if list, is_list := f.c.ast.nodes[init].data.(InitList); is_list {
 			x86_global_list(f, list, type_id)
@@ -604,7 +605,11 @@ x86_allocate_declaration :: proc(f: ^X86, declaration: Declaration) {
 x86_allocate_slot :: proc(f: ^X86, symbol: SymbolId, declarator: NodeId) {
 	size := type_size(&f.c.pool.types, f.c.sema.symbols[symbol].type)
 	size = align_up(max(size, 1), X86_SLOT)
-	f.frame_size += size
+	// A slot starts at -frame_size, so its offset is what has to be a multiple of
+	// the alignment the object asked for, and %rbp is sixteen byte aligned.
+	types := &f.c.pool.types
+	alignment := max(max(f.c.sema.symbols[symbol].alignment, type_align(types, f.c.sema.symbols[symbol].type)), u64(X86_SLOT))
+	f.frame_size = align_up(f.frame_size + size, alignment)
 	f.frame[symbol] = f.frame_size
 	_ = declarator
 }

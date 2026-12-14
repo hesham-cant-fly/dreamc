@@ -192,13 +192,19 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    mode with a diagnostic that names the feature. __STDC_VERSION__ is 201112L
    under C11 and 199901L under C99
 ** DONE _Static_assert, at file scope and in a block
-** PART _Alignof is done, on a type and on an object. _Alignas is parsed and then
-   ignored: the object keeps its natural alignment, so a global declared
-   "_Alignas(16) int n;" is written with .align 8 and the LLVM backend gives it no
-   alignment at all. What is missing is an alignment override on the symbol that
-   both backends read when they place the object, and the composite rule of
-   6.7.2.1 with its errors (an alignment weaker than the type's, a requested
-   alignment that is not a power of two). See TODO.org.
+** DONE _Alignof, which takes a type name, the only form C11 gives it (6.5.3.4).
+   Applying it to an expression is a GCC extension and is not taken.
+** DONE _Alignas (6.7.5). The alignment is worked out from a type name or from an
+   integer constant expression, which must be a positive power of two and never
+   weaker than the alignment of the type, and it is kept on the symbol: a global,
+   a static local and a local are placed at it by both backends, and a member
+   moves the member after it and raises the record's own alignment with it. A
+   declaration may not be a typedef, a bit-field, a function, a parameter or a
+   register object, and each of those is reported. Two limits: an object with
+   automatic storage duration is aligned to at most sixteen bytes, which is what
+   the stack is aligned to, so a stricter request is an error rather than a frame
+   that moves; and two alignment specifiers in one declaration keep the last one
+   rather than the strictest. See TODO.org.
 ** DONE _Noreturn, which is a promise about control flow and changes no code
 ** DONE _Atomic: an object of an atomic type is read and written as one
    operation. A compound assignment and ++ or -- are a locked compare-and-exchange

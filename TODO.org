@@ -151,9 +151,12 @@
    come from the parameter "cols" at run time. Making the types compatible alone
    turns a clear error into wrong code, which is why the error is still there. A
    one dimensional parameter works.
-** TODO _Alignas does nothing: the declaration's alignment is parsed into
-   DeclSpecs.alignment and then never used. It needs a per-symbol alignment that
-   both backends apply to globals and locals, the composite rule of 6.7.2.1 (the
-   stricter of the requested and the natural alignment), and the two errors: an
-   alignment weaker than the type's, and one that is not a power of two. The
-   CONFORMANCE line for it is PART until then.
+** TODO _Alignas on an object with automatic storage duration is limited to
+   sixteen bytes, the alignment of the stack, and a stricter request is an error.
+   Lifting it needs a frame that moves: the prologue would align the stack to the
+   strictest object the function holds and take the frame from there, and every
+   stack argument, which is read at a fixed offset above %rbp today, would have to
+   be read through a saved pointer instead. One run of its own.
+** TODO two _Alignas specifiers in one declaration keep the last one, where C asks
+   for the strictest. DeclSpecs holds one node, so the fix is a list of them and a
+   maximum over it in the checker.

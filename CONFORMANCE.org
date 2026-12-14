@@ -32,6 +32,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 
 * Deviations
 
+** DONE A complex object is a scalar for initialization, so its initializer is one
+   expression, optionally in braces (6.7.9p11), and a brace-enclosed pair of reals
+   is a constraint violation, reported as excess elements in a scalar initializer
+   the way gcc reports it. The portable way to build one from two reals is CMPLX,
+   CMPLXF and CMPLXL in <complex.h> (7.3.9), which belongs with the freestanding
+   <complex.h> work.
 ** DONE _Complex long double is laid out with 80 bit parts, but the arithmetic on
    those parts is done in double precision by the x86-64 backend. The scalar long
    double is held and computed in 80 bits.

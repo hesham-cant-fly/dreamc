@@ -535,7 +535,14 @@ sema_init_list :: proc(s: ^Sema, type_id: TypeId, init: InitList) {
 			init_cursor_designate(w, type_id, data.designators, &cursor)
 		}
 		if cursor.done {
-			sema_error(s, item, "there is no place left in %s for this value", type_string(s, type_id))
+			// A list that fills more than the object holds is too long; one that
+			// holds more than one value for a scalar is a scalar initializer with
+			// excess elements (6.7.9p11), which is how gcc words it too.
+			if init_is_aggregate(w, type_id) {
+				sema_error(s, item, "there is no place left in %s for this value", type_string(s, type_id))
+			} else {
+				sema_error(s, item, "excess elements in a scalar initializer")
+			}
 			return
 		}
 		place, _ := init_cursor_place(w, type_id, cursor)

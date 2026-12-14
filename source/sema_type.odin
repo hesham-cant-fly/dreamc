@@ -174,6 +174,7 @@ sema_record_type :: proc(s: ^Sema, id: NodeId, record: StructType) -> TypeId {
 		return type_id
 	}
 	fields := sema_record_fields(s, record)
+	defer delete(fields)
 	types_complete_record(&s.pool.types, type_id, fields[:])
 	return type_id
 }
@@ -255,6 +256,7 @@ sema_enum_type :: proc(s: ^Sema, id: NodeId, enum_type: EnumType) -> TypeId {
 		})
 		append(&enumerators, EnumConstant{name = name_id, value = value})
 	}
+	defer delete(enumerators)
 	type_id := types_add_enum(&s.pool.types, name, TYPE_INT, enumerators[:])
 	s.tags[name] = type_id
 	return type_id
@@ -340,6 +342,13 @@ sema_complex_type :: proc(s: ^Sema, counts: [BuiltinType]int, span_node: NodeId)
 // ---------------------------------------------------------------------------
 // Types as text, for diagnostics
 // ---------------------------------------------------------------------------
+
+// type_text is the C spelling of a type, for diagnostics and for tests that
+// look at what an expression's type came out as.
+type_text :: proc(pool: ^Pool, id: TypeId) -> string {
+	s := Sema{pool = pool}
+	return type_string(&s, id)
+}
 
 type_string :: proc(s: ^Sema, id: TypeId) -> string {
 	b := strings.builder_make(context.temp_allocator)

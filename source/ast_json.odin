@@ -580,6 +580,5 @@ field_decl_text_of :: proc(j: ^AstJson, field_decl: FieldDecl) -> string {
 
 // type_string_of is the C spelling of a type, for the "type" member.
 type_string_of :: proc(j: ^AstJson, id: TypeId) -> string {
-	sema := Sema{pool = j.pool, ast = j.ast}
-	return type_string(&sema, id)
+	return type_text(j.pool, id)
 }

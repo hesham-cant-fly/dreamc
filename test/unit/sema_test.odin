@@ -1,0 +1,256 @@
+package unit
+
+import "core:strings"
+import "core:testing"
+import dreamc "dreamc:."
+
+// check_source parses and checks source, and returns the diagnostics it printed.
+check_source :: proc(f: ^ParseFixture, source: string) -> (report: string, ok: bool) {
+	parse_fixture_init(f, source)
+	if !dreamc.parser_parse(&f.parser) {
+		return strings.clone(strings.to_string(f.report)), false
+	}
+	sema: dreamc.Sema
+	ok = dreamc.sema_check(&sema, &f.ast, &f.pool, &f.diags)
+	return strings.clone(strings.to_string(f.report)), ok
+}
+
+// return_type_of checks source and returns the C spelling of the type of the
+// expression of the first return statement of its first function, which is the
+// expression the tests below care about. The caller owns the result.
+return_type_of :: proc(source: string) -> string {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	parse_fixture_init(&f, source)
+	if !dreamc.parser_parse(&f.parser) {
+		return strings.clone("<parse error>")
+	}
+	sema: dreamc.Sema
+	dreamc.sema_check(&sema, &f.ast, &f.pool, &f.diags)
+	unit := f.ast.nodes[f.ast.root].data.(dreamc.TranslationUnit)
+	decls := dreamc.ast_list(&f.ast, unit.decls)
+	function := f.ast.nodes[decls[0]].data.(dreamc.FunctionDef)
+	body := f.ast.nodes[function.body].data.(dreamc.CompoundStmt)
+	for item in dreamc.ast_list(&f.ast, body.items) {
+		statement, is_return := f.ast.nodes[item].data.(dreamc.ReturnStmt)
+		if is_return && statement.value != dreamc.NULL_NODE {
+			return strings.clone(dreamc.type_text(&f.pool, f.ast.nodes[statement.value].type))
+		}
+	}
+	return strings.clone("<no return>")
+}
+
+@(test)
+sema_accepts_valid_code :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, `typedef struct Point { int x, y; } Point;
+int add(int a, int b);
+int main(void) {
+	Point p = {.x = 1, .y = 2};
+	int total = 0;
+	for (int i = 0; i < 3; i++) {
+		total += add(p.x, p.y);
+	}
+	return total;
+}
+`)
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}
+
+@(test)
+sema_reports_undeclared_name :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { return missing; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "'missing' is not declared"))
+}
+
+@(test)
+sema_reports_wrong_argument_count :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int add(int a, int b);\nint main(void) { return add(1); }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "this function takes 2 arguments, but 1 were given"))
+}
+
+@(test)
+sema_reports_unknown_member :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "struct P { int x; };\nint main(void) { struct P p; return p.y; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "struct P has no member named 'y'"))
+}
+
+@(test)
+sema_reports_bad_assignment :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { int x; x = \"text\"; return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "cannot use a value of type char * for the assignment of type int"))
+}
+
+@(test)
+sema_allows_the_null_pointer_constant :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { int *p = 0; p = 0; return p == 0; }\n")
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}
+
+@(test)
+sema_reports_break_outside_loop :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { break; return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "'break' outside of a loop or a switch"))
+}
+
+@(test)
+sema_reports_missing_return_value :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int f(void) { return; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "the function must return a value of type int"))
+}
+
+@(test)
+sema_reports_undefined_label :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int main(void) { goto nowhere; return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "the label 'nowhere' is not defined"))
+}
+
+@(test)
+sema_reports_static_assert_failure :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "_Static_assert(sizeof(int) == 8, \"int is 8 bytes\");\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "static assertion failed: int is 8 bytes"))
+}
+
+@(test)
+sema_promotes_char_to_int :: proc(t: ^testing.T) {
+	got := return_type_of("int f(char a, char b) { return a + b; }\n")
+	defer delete(got)
+	testing.expect_value(t, got, "int")
+}
+
+@(test)
+sema_converts_to_unsigned :: proc(t: ^testing.T) {
+	got := return_type_of("int f(unsigned a, int b) { return a + b; }\n")
+	defer delete(got)
+	testing.expect_value(t, got, "unsigned int")
+}
+
+@(test)
+sema_widens_to_the_longer_type :: proc(t: ^testing.T) {
+	integer := return_type_of("int f(long a, int b) { return a + b; }\n")
+	defer delete(integer)
+	testing.expect_value(t, integer, "long")
+	floating := return_type_of("int f(float a, double b) { return a + b; }\n")
+	defer delete(floating)
+	testing.expect_value(t, floating, "double")
+}
+
+@(test)
+sema_pointer_arithmetic_keeps_the_pointer :: proc(t: ^testing.T) {
+	got := return_type_of("int f(int *p) { return p + 1; }\n")
+	defer delete(got)
+	testing.expect_value(t, got, "int *")
+}
+
+@(test)
+sema_arrays_decay_to_pointers :: proc(t: ^testing.T) {
+	got := return_type_of("int f(void) { int a[4]; return a[0]; }\n")
+	defer delete(got)
+	testing.expect_value(t, got, "int")
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+
+layout_fixture :: proc(t: ^testing.T) -> (dreamc.Pool, bool) {
+	pool: dreamc.Pool
+	dreamc.pool_init(&pool)
+	return pool, true
+}
+
+@(test)
+layout_pads_the_members_of_a_struct :: proc(t: ^testing.T) {
+	pool, _ := layout_fixture(t)
+	defer dreamc.pool_destroy(&pool)
+	types := &pool.types
+	record := dreamc.types_add_record(types, .Struct, dreamc.NULL_STRING)
+	fields := []dreamc.RecordField{
+		{name = dreamc.NULL_STRING, type = dreamc.TYPE_CHAR, bit_width = -1},
+		{name = dreamc.NULL_STRING, type = dreamc.TYPE_INT, bit_width = -1},
+	}
+	dreamc.types_complete_record(types, record, fields)
+	testing.expect_value(t, dreamc.type_size(types, record), u64(8))
+	testing.expect_value(t, dreamc.type_align(types, record), u64(4))
+}
+
+@(test)
+layout_of_a_union_is_its_largest_member :: proc(t: ^testing.T) {
+	pool, _ := layout_fixture(t)
+	defer dreamc.pool_destroy(&pool)
+	types := &pool.types
+	array := dreamc.types_add_array(types, dreamc.TYPE_CHAR, 8)
+	record := dreamc.types_add_record(types, .Union, dreamc.NULL_STRING)
+	fields := []dreamc.RecordField{
+		{name = dreamc.NULL_STRING, type = dreamc.TYPE_INT, bit_width = -1},
+		{name = dreamc.NULL_STRING, type = array, bit_width = -1},
+	}
+	dreamc.types_complete_record(types, record, fields)
+	testing.expect_value(t, dreamc.type_size(types, record), u64(8))
+	testing.expect_value(t, dreamc.type_align(types, record), u64(4))
+}
+
+@(test)
+layout_packs_bit_fields :: proc(t: ^testing.T) {
+	pool, _ := layout_fixture(t)
+	defer dreamc.pool_destroy(&pool)
+	types := &pool.types
+	record := dreamc.types_add_record(types, .Struct, dreamc.NULL_STRING)
+	fields := []dreamc.RecordField{
+		{name = dreamc.NULL_STRING, type = dreamc.TYPE_UINT, bit_width = 4},
+		{name = dreamc.NULL_STRING, type = dreamc.TYPE_UINT, bit_width = 4},
+	}
+	dreamc.types_complete_record(types, record, fields)
+	testing.expect_value(t, dreamc.type_size(types, record), u64(4))
+}
+
+@(test)
+layout_of_the_builtin_types :: proc(t: ^testing.T) {
+	pool, _ := layout_fixture(t)
+	defer dreamc.pool_destroy(&pool)
+	types := &pool.types
+	testing.expect_value(t, dreamc.type_size(types, dreamc.TYPE_CHAR), u64(1))
+	testing.expect_value(t, dreamc.type_size(types, dreamc.TYPE_SHORT), u64(2))
+	testing.expect_value(t, dreamc.type_size(types, dreamc.TYPE_INT), u64(4))
+	testing.expect_value(t, dreamc.type_size(types, dreamc.TYPE_LONG), u64(8))
+	testing.expect_value(t, dreamc.type_size(types, dreamc.TYPE_LDOUBLE), u64(16))
+	pointer := dreamc.types_add_pointer(types, dreamc.TYPE_INT)
+	testing.expect_value(t, dreamc.type_size(types, pointer), u64(8))
+}

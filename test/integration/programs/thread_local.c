@@ -1,4 +1,5 @@
 _Thread_local int counter;
+_Thread_local int start = 7;
 _Thread_local int values[4];
 
 int add(int by) {
@@ -8,6 +9,9 @@ int add(int by) {
 }
 
 int main(void) {
+	if (start != 7) return 6;
+	start += 1;
+	if (start != 8) return 7;
 	if (add(1) != 2) return 1;
 	if (add(2) != 6) return 2;
 	if (values[0] != 3) return 3;

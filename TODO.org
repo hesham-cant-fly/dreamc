@@ -8,10 +8,11 @@
    anonymous members of both kinds, _Atomic (a locked compare-and-exchange,
    retried), _Thread_local (a block, %fs set at startup, access through %fs:0)
    and the freestanding library note.
-** NEXT Nothing is left in CONFORMANCE.org for either standard. The open work is
-   the rest of TODO.org: _Generic association rules beyond the exact type match,
-   an initial value for a thread-local object, a bigger _Atomic (a lock or a fence
-   beyond the locked instruction), and the items further down the file.
+** NEXT Nothing is left in CONFORMANCE.org for either standard. What is left is
+   in this file: an initial value for a thread-local object bigger than one slot,
+   a fence or memory order for _Atomic beyond the locked instruction, notes in
+   diagnostics for tokens that came from a macro, and whatever else this file
+   still marks TODO.
 * Lexer
 ** TODO Preprocessor support
 *** DONE -isystem, searched after the -I directories

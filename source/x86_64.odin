@@ -63,8 +63,10 @@ X86 :: struct {
 // TlsItem is a thread-local object. The program has one thread, so all of them
 // live in one block, and an access is the thread pointer plus a distance.
 TlsItem :: struct {
-	label: string,
-	size:  u64,
+	label:   string,
+	type_id: TypeId,
+	init:    NodeId,
+	size:    u64,
 }
 
 x86_64_emit :: proc(c: ^Codegen) {
@@ -174,12 +176,12 @@ x86_collect_tls_declaration :: proc(f: ^X86, declaration: Declaration) {
 		if symbol == NO_SYMBOL {
 			continue
 		}
-		if init_declarator.init != NULL_NODE {
-			codegen_error(f.c, item, "a thread-local object can not have an initial value yet")
+		type_id := f.c.sema.symbols[symbol].type
+		if init_declarator.init != NULL_NODE && type_size(&f.c.pool.types, type_id) > X86_SLOT {
+			codegen_error(f.c, item, "a thread-local object bigger than one slot can not have an initial value yet")
 			continue
 		}
-		size := type_size(&f.c.pool.types, f.c.sema.symbols[symbol].type)
-		append(&f.tls_items, TlsItem{label = pool_string(f.c.pool, name), size = size})
+		append(&f.tls_items, TlsItem{label = pool_string(f.c.pool, name), type_id = type_id, init = init_declarator.init, size = type_size(&f.c.pool.types, type_id)})
 	}
 }
 
@@ -195,8 +197,18 @@ x86_emit_tls :: proc(f: ^X86) {
 	strings_write_line(f.b, "\t.align 16")
 	strings_write_line(f.b, "__tls_block:")
 	for item in f.tls_items {
-		fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", item.label, align_up(item.size, X86_SLOT))
+		// The slot is a whole number of eightbytes, so an item of less than that is
+		// padded up to the next one, which is where the next label goes.
+		fmt.sbprintf(f.b, "\t.align 8\n%s:\n", item.label)
+		if item.init == NULL_NODE {
+			fmt.sbprintf(f.b, "\t.zero %d\n", item.size)
+		} else {
+			x86_global_value(f, item.init, item.type_id)
+		}
 	}
+	// The last object is padded to its whole slot as well, since the distances were
+	// worked out in whole slots.
+	strings_write_line(f.b, "\t.align 8")
 	strings_write_line(f.b, "__tls_end:")
 	strings_write_line(f.b, "\t.quad __tls_end")
 }

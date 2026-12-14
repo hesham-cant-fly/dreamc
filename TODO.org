@@ -137,3 +137,7 @@
    so a variadic function can be written and not only called
 ** TODO A test that compiles and runs a program using each of the seven headers,
    on both targets
+** TODO The x86-64 backend segfaults on "int *q = (int[]){3, 4, 5};" and on
+   "(int[]){3, 4, 5} + 1": taking the address of a compound literal array, and
+   pointer arithmetic on one. The LLVM backend is right, and a subscripted
+   compound literal like "(int[]){8, 9}[0]" works in both.

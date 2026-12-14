@@ -75,7 +75,9 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 	case CommaExpr:
 		return sema_comma_expr(s, data)
 	case CompoundLiteral:
-		return sema_type_name_type(s, data.type)
+		// A compound literal of unknown array size takes the size of its
+		// initializer, as any array with one does (6.7.9p22).
+		return sema_complete_array(s, sema_type_name_type(s, data.type), data.init)
 	case GenericExpr:
 		return sema_generic_expr(s, node, data)
 	}

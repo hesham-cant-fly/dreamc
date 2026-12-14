@@ -1586,7 +1586,9 @@ parse_cast :: proc(p: ^Parser) -> NodeId {
 	if parser_at(p, .LBrace) {
 		init := parse_init_list(p)
 		span := parser_span(p, start)
-		return parser_node(p, span, CompoundLiteral{type = type_name, init = init})
+		// A compound literal is a postfix expression, so its suffixes follow it
+		// (6.5.2): (int []){1, 2}[1] is the second element.
+		return parse_postfix_suffixes(p, parser_node(p, span, CompoundLiteral{type = type_name, init = init}))
 	}
 	operand := parse_cast(p)
 	if p.failed {
@@ -1673,7 +1675,13 @@ parse_alignof :: proc(p: ^Parser) -> NodeId {
 // parse_postfix reads a primary expression and the suffixes that apply to it:
 // [], (), . , -> , ++ and --.
 parse_postfix :: proc(p: ^Parser) -> NodeId {
-	expr := parse_primary(p)
+	return parse_postfix_suffixes(p, parse_primary(p))
+}
+
+// parse_postfix_suffixes reads the suffixes that may follow a primary expression:
+// [], (), . , -> , ++ and --.
+parse_postfix_suffixes :: proc(p: ^Parser, start_expr: NodeId) -> NodeId {
+	expr := start_expr
 	for !p.failed {
 		#partial switch p.tok.kind {
 		case .LBracket:

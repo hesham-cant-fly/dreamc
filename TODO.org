@@ -1,21 +1,20 @@
 #+TITLE: dreamc TODO
 
 * Where the work stands (restart note)
-** DONE C99 is complete: every line in the C99 part of CONFORMANCE.org is DONE.
-** DONE C11 is complete too: --std=c99 and --std=c11 with C11 the default, every
-   keyword C11 added refused in c99 mode, and the C11 section of CONFORMANCE.org
-   has no open line: _Static_assert, _Alignas, _Alignof, _Noreturn, _Generic,
-   anonymous members of both kinds, _Atomic (a locked compare-and-exchange,
-   retried), _Thread_local (a block, %fs set at startup, access through %fs:0)
-   and the freestanding library note.
-** DONE A thread-local object of any size takes its initial value, braced lists
-   included.
-** DONE A char array initialized from a string literal (6.7.8p14), with the size
-   taken from the string when the array has none, in a local and in a global.
-** DONE A fence and the memory orders: __atomic_thread_fence is an mfence,
-   __atomic_signal_fence is a compiler barrier with nothing to emit, and the six
-   memory_order names are predefined under C11, since there is no <stdatomic.h>
-   to declare them.
+** DONE C99 and C11 are complete against CONFORMANCE.org, and the small remainder
+   of this file is done: macro-expansion notes in diagnostics, thread-local
+   initial values of any size, the atomic fences and memory orders, flexible array
+   members, the block-scope redeclaration check, and an array of char initialized
+   from a string literal.
+** NEXT The audit the user asked for, because the checklist missed a rule (an array
+   of char from a string literal was never listed): walk 6.7.8 (initialization),
+   6.7.9 (tentative definitions and composite types) and 6.3 (conversions) rule by
+   rule against the implementation, and add a CONFORMANCE.org line for every rule,
+   DONE or not. The point is that a checklist which missed one rule cannot be
+   trusted to have caught the rest, so the audit is of the standard's text against
+   the code, not of the checklist against itself.
+** NEXT After that: the C11 sections of the standard in the same way if the audit
+   finds the checklist thin there.
 * Lexer
 ** TODO Preprocessor support
 *** DONE -isystem, searched after the -I directories

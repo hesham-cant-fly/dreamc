@@ -1019,7 +1019,7 @@ x86_callee_name :: proc(f: ^X86, callee: NodeId) -> string {
 // x86_initializer stores the initializer of a local object in its slot. A
 // braced initializer fills the object member by member.
 x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId) {
-	if literal, is_literal := f.c.ast.nodes[init].data.(StringLiteral); is_literal {
+	if literal, is_literal := f.c.ast.nodes[init].data.(StringLiteral); is_literal && x86_is_char_array(f, type_id) {
 		x86_init_string(f, literal, type_id, symbol)
 		return
 	}
@@ -1050,6 +1050,14 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 	x86_emit(f, "pushq %%rax")
 	x86_init_list(f, init_list, type_id, 0)
 	x86_emit(f, "popq %%rax")
+}
+
+// x86_is_char_array says whether a type is an array whose elements are one byte
+// wide, which is what a string literal can fill.
+x86_is_char_array :: proc(f: ^X86, type_id: TypeId) -> bool {
+	types := &f.c.pool.types
+	array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
+	return is_array && type_size(types, array.element) == 1
 }
 
 // x86_init_string fills an array of char with a string literal: the characters,
@@ -1212,7 +1220,7 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 			x86_global_list(f, list, type_id)
 			continue
 		}
-		if literal, is_literal := f.c.ast.nodes[init_declarator.init].data.(StringLiteral); is_literal {
+		if literal, is_literal := f.c.ast.nodes[init_declarator.init].data.(StringLiteral); is_literal && x86_is_char_array(f, type_id) {
 			x86_global_string(f, literal, type_id)
 			continue
 		}

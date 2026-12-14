@@ -244,7 +244,7 @@ parse_recovers_at_a_block_boundary :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, "int f(void) { return 0 }\nint g(void) { return 1; }\n")
 	defer delete(text)
 	testing.expect(t, !ok)
-	testing.expect(t, strings.contains(strings.to_string(f.report), "expected Semicolon"))
+	testing.expect(t, strings.contains(strings.to_string(f.report), "expected ';'"))
 	testing.expect(t, strings.contains(text, `"text": "int g(void)"`))
 }
 
@@ -255,7 +255,7 @@ parse_needs_the_semicolon :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, "int f(void) { return 0 }\n")
 	defer delete(text)
 	testing.expect(t, !ok)
-	testing.expect(t, strings.contains(strings.to_string(f.report), "expected Semicolon"))
+	testing.expect(t, strings.contains(strings.to_string(f.report), "expected ';'"))
 }
 
 @(test)

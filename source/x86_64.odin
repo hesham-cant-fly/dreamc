@@ -328,22 +328,17 @@ x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 // Statements
 // ---------------------------------------------------------------------------
 
-@(private = "file")
 x86_statement :: proc(f: ^X86, stmt: NodeId) {
 	if stmt == NULL_NODE {
 		return
 	}
 	#partial switch data in f.c.ast.nodes[stmt].data {
 	case CompoundStmt:
-		for item in ast_list(f.c.ast, data.items) {
-			x86_statement(f, item)
-		}
+		x86_compound_statement(f, data)
 	case Declaration:
 		x86_local_declaration(f, data)
 	case ExprStmt:
-		if data.expr != NULL_NODE {
-			x86_expr(f, data.expr)
-		}
+		x86_expr_statement(f, data)
 	case IfStmt:
 		x86_if(f, data)
 	case WhileStmt:
@@ -357,31 +352,68 @@ x86_statement :: proc(f: ^X86, stmt: NodeId) {
 	case ReturnStmt:
 		x86_return(f, data)
 	case BreakStmt:
-		if len(f.breaks) > 0 {
-			x86_emit(f, "jmp %s", f.breaks[len(f.breaks) - 1])
-		}
+		x86_break(f)
 	case ContinueStmt:
-		if len(f.continues) > 0 {
-			x86_emit(f, "jmp %s", f.continues[len(f.continues) - 1])
-		}
+		x86_continue(f)
 	case GotoStmt:
-		x86_emit(f, "jmp %s", x86_jump_label(f, data.label))
+		x86_goto(f, data)
 	case LabeledStmt:
-		x86_label_line(f, x86_jump_label(f, data.label))
-		x86_statement(f, data.body)
+		x86_labeled(f, data)
 	case CaseStmt:
-		// The switch put the label of this case here.
-		if label, ok := f.case_labels[stmt]; ok {
-			x86_label_line(f, label)
-		}
-		x86_statement(f, data.body)
+		x86_case_body(f, stmt, data.body)
 	case DefaultStmt:
-		if label, ok := f.case_labels[stmt]; ok {
-			x86_label_line(f, label)
-		}
-		x86_statement(f, data.body)
+		x86_case_body(f, stmt, data.body)
 	case StaticAssert:
 	}
+}
+
+@(private = "file")
+x86_compound_statement :: proc(f: ^X86, compound: CompoundStmt) {
+	for item in ast_list(f.c.ast, compound.items) {
+		x86_statement(f, item)
+	}
+}
+
+@(private = "file")
+x86_expr_statement :: proc(f: ^X86, statement: ExprStmt) {
+	if statement.expr != NULL_NODE {
+		x86_expr(f, statement.expr)
+	}
+}
+
+@(private = "file")
+x86_break :: proc(f: ^X86) {
+	if len(f.breaks) > 0 {
+		x86_emit(f, "jmp %s", f.breaks[len(f.breaks) - 1])
+	}
+}
+
+@(private = "file")
+x86_continue :: proc(f: ^X86) {
+	if len(f.continues) > 0 {
+		x86_emit(f, "jmp %s", f.continues[len(f.continues) - 1])
+	}
+}
+
+@(private = "file")
+x86_goto :: proc(f: ^X86, statement: GotoStmt) {
+	x86_emit(f, "jmp %s", x86_jump_label(f, statement.label))
+}
+
+@(private = "file")
+x86_labeled :: proc(f: ^X86, statement: LabeledStmt) {
+	x86_label_line(f, x86_jump_label(f, statement.label))
+	x86_statement(f, statement.body)
+}
+
+// x86_case_body writes the body of a case or default label. The switch put the
+// label itself in front of it.
+@(private = "file")
+x86_case_body :: proc(f: ^X86, stmt: NodeId, body: NodeId) {
+	if label, ok := f.case_labels[stmt]; ok {
+		x86_label_line(f, label)
+	}
+	x86_statement(f, body)
 }
 
 // x86_local_declaration stores the initializer of a local object in its slot.

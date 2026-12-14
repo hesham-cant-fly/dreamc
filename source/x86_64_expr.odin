@@ -212,13 +212,11 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	case FloatLiteral:
 		x86_float_literal(f, node, data)
 	case StringLiteral:
-		label := codegen_string_label(f.c, data.value)
-		x86_emit(f, "leaq %s(%%rip), %%rax", label)
+		x86_string_literal(f, data)
 	case ParenExpr:
 		x86_expr(f, data.inner)
 	case IndexExpr, MemberExpr:
-		x86_addr(f, node)
-		x86_load_typed(f, f.c.ast.nodes[node].type)
+		x86_load_object(f, node)
 	case UnaryExpr:
 		x86_unary(f, node, data)
 	case CastExpr:
@@ -230,22 +228,55 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	case CondExpr:
 		x86_cond(f, data)
 	case CommaExpr:
-		for item in ast_list(f.c.ast, data.exprs) {
-			x86_expr(f, item)
-		}
+		x86_comma_expr(f, data)
 	case CallExpr:
 		x86_call(f, node, data)
 	case SizeofExpr:
-		x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, f.c.ast.nodes[data.operand].type))
+		x86_sizeof_expr(f, data)
 	case SizeofTypeExpr:
-		type_id := sema_type_name_type(f.c.sema, data.type)
-		x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, type_id))
+		x86_sizeof_type_expr(f, data)
 	case AlignofExpr:
-		type_id := sema_type_name_type(f.c.sema, data.type)
-		x86_emit(f, "movq $%d, %%rax", type_align(&f.c.pool.types, type_id))
+		x86_alignof_expr(f, data)
 	case:
 		codegen_error(f.c, node, "this expression is not supported by this backend yet")
 	}
+}
+
+@(private = "file")
+x86_string_literal :: proc(f: ^X86, expression: StringLiteral) {
+	label := codegen_string_label(f.c, expression.value)
+	x86_emit(f, "leaq %s(%%rip), %%rax", label)
+}
+
+// x86_load_object loads the object that an lvalue expression names.
+@(private = "file")
+x86_load_object :: proc(f: ^X86, node: NodeId) {
+	x86_addr(f, node)
+	x86_load_typed(f, f.c.ast.nodes[node].type)
+}
+
+@(private = "file")
+x86_comma_expr :: proc(f: ^X86, expression: CommaExpr) {
+	for item in ast_list(f.c.ast, expression.exprs) {
+		x86_expr(f, item)
+	}
+}
+
+@(private = "file")
+x86_sizeof_expr :: proc(f: ^X86, expression: SizeofExpr) {
+	x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, f.c.ast.nodes[expression.operand].type))
+}
+
+@(private = "file")
+x86_sizeof_type_expr :: proc(f: ^X86, expression: SizeofTypeExpr) {
+	type_id := sema_type_name_type(f.c.sema, expression.type)
+	x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, type_id))
+}
+
+@(private = "file")
+x86_alignof_expr :: proc(f: ^X86, expression: AlignofExpr) {
+	type_id := sema_type_name_type(f.c.sema, expression.type)
+	x86_emit(f, "movq $%d, %%rax", type_align(&f.c.pool.types, type_id))
 }
 
 x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
@@ -529,42 +560,64 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 	x86_expr(f, expression.value)
 	x86_emit(f, "movq %%rax, %%rcx")
 	x86_emit(f, "popq %%rax")
+	x86_compound_apply(f, expression.op, type_id)
+	x86_emit(f, "popq %%rcx")
+	x86_store(f, type_id)
+}
+
+// x86_compound_apply combines %rax with the right side in %rcx, for one of the
+// compound assignment operators.
+@(private = "file")
+x86_compound_apply :: proc(f: ^X86, op: AssignOp, type_id: TypeId) {
+	if opcode := x86_compound_opcode(op); opcode != "" {
+		x86_emit(f, "%s %%rcx, %%rax", opcode)
+		return
+	}
 	unsigned := !x86_is_signed(&f.c.pool.types, type_id)
-	step := type_size(&f.c.pool.types, x86_element_type(&f.c.pool.types, type_id))
-	#partial switch expression.op {
-	case .AddAssign:
-		x86_emit(f, "addq %%rcx, %%rax")
-	case .SubAssign:
-		x86_emit(f, "subq %%rcx, %%rax")
-	case .MulAssign:
-		x86_emit(f, "imulq %%rcx, %%rax")
+	#partial switch op {
 	case .DivAssign, .ModAssign:
-		x86_emit(f, "movq %%rcx, %%r8")
-		if unsigned {
-			x86_emit(f, "xorq %%rdx, %%rdx")
-			x86_emit(f, "divq %%r8")
-		} else {
-			x86_emit(f, "cqto")
-			x86_emit(f, "idivq %%r8")
-		}
-		if expression.op == .ModAssign {
-			x86_emit(f, "movq %%rdx, %%rax")
-		}
+		x86_compound_divide(f, op, unsigned)
 	case .ShiftLeftAssign:
 		x86_emit(f, "shlq %%cl, %%rax")
 	case .ShiftRightAssign:
 		x86_emit(f, unsigned ? "shrq %%cl, %%rax" : "sarq %%cl, %%rax")
-	case .BitAndAssign:
-		x86_emit(f, "andq %%rcx, %%rax")
-	case .BitOrAssign:
-		x86_emit(f, "orq %%rcx, %%rax")
-	case .BitXorAssign:
-		x86_emit(f, "xorq %%rcx, %%rax")
-	case .Assign:
 	}
-	x86_emit(f, "popq %%rcx")
-	x86_store(f, type_id)
-	_ = step
+}
+
+// x86_compound_opcode names the instruction of the compound assignments that
+// have no special case, or "" for the others.
+@(private = "file")
+x86_compound_opcode :: proc(op: AssignOp) -> string {
+	#partial switch op {
+	case .AddAssign:
+		return "addq"
+	case .SubAssign:
+		return "subq"
+	case .MulAssign:
+		return "imulq"
+	case .BitAndAssign:
+		return "andq"
+	case .BitOrAssign:
+		return "orq"
+	case .BitXorAssign:
+		return "xorq"
+	}
+	return ""
+}
+
+@(private = "file")
+x86_compound_divide :: proc(f: ^X86, op: AssignOp, unsigned: bool) {
+	x86_emit(f, "movq %%rcx, %%r8")
+	if unsigned {
+		x86_emit(f, "xorq %%rdx, %%rdx")
+		x86_emit(f, "divq %%r8")
+	} else {
+		x86_emit(f, "cqto")
+		x86_emit(f, "idivq %%r8")
+	}
+	if op == .ModAssign {
+		x86_emit(f, "movq %%rdx, %%rax")
+	}
 }
 
 x86_cond :: proc(f: ^X86, expression: CondExpr) {

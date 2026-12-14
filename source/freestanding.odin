@@ -2,7 +2,7 @@ package main
 
 // The headers a freestanding implementation still has to provide (C99 4p6:
 // <float.h>, <iso646.h>, <limits.h>, <stdarg.h>, <stdbool.h>, <stddef.h> and
-// <stdint.h>). The compiler carries their text, so a program that includes one
+// <stdint.h>; C11 4p6 adds <stdalign.h> and <stdnoreturn.h>). The compiler carries their text, so a program that includes one
 // of them compiles with no library on disk, which is what "freestanding" means.
 // A file of that name on the search path wins: the compiler's copy is the last
 // place an #include looks.
@@ -117,6 +117,23 @@ typedef __va_list_tag va_list[1];
 #define or_eq |=
 #define xor ^
 #define xor_eq ^=
+
+#endif
+`},
+	{"stdalign.h", `#ifndef __STDALIGN_H
+#define __STDALIGN_H
+
+#define alignas _Alignas
+#define alignof _Alignof
+#define __alignas_is_defined 1
+#define __alignof_is_defined 1
+
+#endif
+`},
+	{"stdnoreturn.h", `#ifndef __STDNORETURN_H
+#define __STDNORETURN_H
+
+#define noreturn _Noreturn
 
 #endif
 `},

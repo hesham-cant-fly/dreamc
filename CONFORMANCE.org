@@ -152,8 +152,6 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    and from integers, float parameters and float returns (held as a double
    throughout, so a float return is a double in xmm0; every function here is
    compiled by this compiler, so the two sides agree)
-** DONE long double holds and computes like a double (its own 16 byte layout is
-   kept, only the low 8 bytes are used), so it is not the x87 extended type
 ** DONE Hexadecimal floating constants are turned into their value: the
    significand is read in hex and the exponent after 'p' scales it
 ** DONE structs passed and returned by value: an aggregate of two eightbytes or
@@ -174,7 +172,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE The target has no standard library, and C99 4p6 lets a freestanding
    implementation stop there, but not at nothing: it must still accept a program
    that uses <float.h>, <iso646.h>, <limits.h>, <stdarg.h>, <stdbool.h>,
-   <stddef.h> and <stdint.h>. The compiler carries all seven as text
+   <stddef.h> and <stdint.h>, and C11 4p6 adds <stdalign.h> and <stdnoreturn.h>.
+   The compiler carries all nine as text
    (source/freestanding.odin), found when no file on the search path has the name,
    so a real header on the path still wins. <stdarg.h> is the va_list of the
    System V ABI and three builtins: __builtin_va_start fills the va_list from the
@@ -198,7 +197,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 
 * Backends
 ** DONE A target is a name and one emit procedure, listed in TARGETS (codegen.odin)
-** DONE --target picks one; x86_64-linux is the only one so far
+** DONE --target picks one: llvm, which is the default when the compiler was built
+   with LLVM, and x86_64-linux, which writes its own assembly. Every program of
+   the integration suite runs through both
 
 * C11 (ISO/IEC 9899:2011), behind --std=c11, which is the default
 ** DONE --std=c99 and --std=c11, and every keyword C11 added is rejected in c99
@@ -237,8 +238,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    list for an array or a struct. There is one block because there is one thread:
    <threads.h> is not there, so nothing makes another
 ** DONE The standard library is not there at all: this is a freestanding
-   implementation, so <stdalign.h>, <stdatomic.h> and <threads.h> are not
-   provided
+   implementation, so <stdatomic.h> and <threads.h> are not provided. The nine
+   headers 4p6 names are, including <stdalign.h> (alignas, alignof) and
+   <stdnoreturn.h> (noreturn)
 
 * Audit of 6.7.8 initialization, rule by rule (a checklist that missed one rule
   cannot be trusted to have caught the rest, so these were checked against the
@@ -283,7 +285,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE An address constant with an index, "int *p = &arr[2];", is written as the
    label plus the distance into the object
 ** DONE "2 + arr" steps by whole elements as "arr + 3" does (6.5.6)
-** TODO "3[arr]" is refused, though C makes it the same as "arr[3]" (6.5.2.1)
+** DONE "3[arr]" and "i[arr]" are the same as "arr[3]" and "arr[i]" (6.5.2.1), on
+   an array and on a pointer
 ** DONE A struct takes its initial value from a compound literal of its own type
 ** DONE An empty initializer list, "int a[2] = {};", is reported: C11 has no such
    thing, though C23 does

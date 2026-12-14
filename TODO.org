@@ -112,8 +112,9 @@
    designator chains, an address constant with a subscript, tentative definitions
    and composite array types, a linkage conflict, the truncation of a double to an
    integer, a float literal written as a double, and a signed/unsigned comparison.
-** NEXT What CONFORMANCE.org still marks open: "3[arr]" refused, and a list that
-   mixes a designator with items that have none. Both are small.
+** NEXT What CONFORMANCE.org still marks open: a list that mixes a designator with
+   items that have none. It is small. ("3[arr]" works now, and so do the two
+   headers C11 4p6 adds to the freestanding set.)
 ** NEXT Then the same rule by rule audit for the sections that have not been walked
    yet, which is the point of the exercise: a checklist that missed one rule cannot
    be trusted to have caught the rest. 6.5 (expressions), 6.8 (statements) and 6.10

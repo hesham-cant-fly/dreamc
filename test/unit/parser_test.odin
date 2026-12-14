@@ -45,9 +45,9 @@ parse_fixture_destroy :: proc(f: ^ParseFixture) {
 parse_and_dump :: proc(f: ^ParseFixture, source: string) -> (text: string, ok: bool) {
 	parse_fixture_init(f, source)
 	ok = dreamc.parser_parse(&f.parser)
-	if ok {
-		text = dump_json(f)
-	}
+	// The tree is dumped even when the parse reported errors: what could be read
+	// is in it, which is what the recovery tests look at.
+	text = dump_json(f)
 	return text, ok
 }
 
@@ -213,13 +213,39 @@ parse_initializers :: proc(t: ^testing.T) {
 }
 
 @(test)
-parse_reports_one_error_and_stops :: proc(t: ^testing.T) {
+parse_reports_an_error_and_keeps_the_rest :: proc(t: ^testing.T) {
 	f: ParseFixture
 	defer parse_fixture_destroy(&f)
 	text, ok := parse_and_dump(&f, "int f( { return 0; }\n")
 	defer delete(text)
 	testing.expect(t, !ok)
 	testing.expect(t, strings.contains(strings.to_string(f.report), "expected"))
+}
+
+@(test)
+parse_reports_several_errors :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	source := "int f(void) {\n\tint x = ;\n\tint y = 2;\n\treturn y +;\n}\n\nint g(void) { return 0; }\n"
+	text, ok := parse_and_dump(&f, source)
+	defer delete(text)
+	testing.expect(t, !ok)
+	report := strings.to_string(f.report)
+	testing.expect(t, strings.contains(report, "expected an expression, found Semicolon"))
+	// Both errors are reported, and what comes after them is still parsed.
+	testing.expect(t, strings.contains(text, `"name": "y"`))
+	testing.expect(t, strings.contains(text, `"text": "int g(void)"`))
+}
+
+@(test)
+parse_recovers_at_a_block_boundary :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	text, ok := parse_and_dump(&f, "int f(void) { return 0 }\nint g(void) { return 1; }\n")
+	defer delete(text)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(strings.to_string(f.report), "expected Semicolon"))
+	testing.expect(t, strings.contains(text, `"text": "int g(void)"`))
 }
 
 @(test)

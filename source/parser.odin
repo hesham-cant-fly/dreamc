@@ -10,8 +10,10 @@ import "core:strings"
 // from an ordinary identifier, so the parser keeps the typedef names of every
 // open scope (Parser.scopes) and asks parser_is_typedef.
 //
-// Errors: the first syntax error is reported and parsing stops, so later phases
-// never see a tree that was not built to the end.
+// Errors: a syntax error is reported and the parser then skips to the end of the
+// statement or declaration it was reading, so one run reports every error in
+// the file, not only the first. What it could not read is left out of the tree,
+// and a file with errors is never handed to the later phases.
 
 Parser :: struct {
 	pp:     ^Preprocessor,
@@ -20,7 +22,12 @@ Parser :: struct {
 	diags:  ^Diagnostics,
 	tok:    Token, // the token being looked at
 	prev:   Token, // the token before it, the last one that was consumed
+	// Set when the construct being read can not go on. The loops that read
+	// statements and declarations then recover and keep going.
 	failed: bool,
+	// How many errors were reported, so a loop can tell whether the item it just
+	// read went wrong.
+	errors: int,
 	// The typedef names of every open scope, innermost last. A map per scope
 	// keeps the search short and lets a block hide an outer typedef.
 	scopes: [dynamic]map[StringId]bool,
@@ -78,6 +85,10 @@ parser_accept :: proc(p: ^Parser, kind: TokenKind) -> bool {
 
 // parser_expect consumes the token, or reports that it was needed and stops.
 parser_expect :: proc(p: ^Parser, kind: TokenKind) -> bool {
+	if p.failed {
+		// The construct is already lost; leave the tokens for the recovery.
+		return false
+	}
 	if parser_accept(p, kind) {
 		return true
 	}
@@ -85,10 +96,46 @@ parser_expect :: proc(p: ^Parser, kind: TokenKind) -> bool {
 	return false
 }
 
-// parser_error_at reports a syntax error at a token and stops the parser.
+// parser_error_at reports a syntax error at a token and stops the construct
+// being read. The enclosing loop recovers and reads the next one.
 parser_error_at :: proc(p: ^Parser, token: Token, format: string, args: ..any) {
 	diag_error(p.diags, pp_location(token), format, ..args)
 	p.failed = true
+	p.errors += 1
+}
+
+// parser_recover skips what is left of the statement or declaration that went
+// wrong: everything up to the next ';' at the same depth, or the '}' that ends
+// the block. It always moves at least one token, so a loop that recovers can
+// not spin in place.
+// With stop_at_brace the '}' that ends a block is left for the block to close,
+// which is what the loop of a compound statement wants; without it a stray '}'
+// is skipped, which is what the loop over the file wants.
+parser_recover :: proc(p: ^Parser, stop_at_brace := false) {
+	depth := 0
+	for !parser_at(p, .Eof) {
+		#partial switch p.tok.kind {
+		case .LBrace:
+			depth += 1
+		case .RBrace:
+			if depth == 0 {
+				p.failed = false
+				if !stop_at_brace {
+					parser_advance(p)
+				}
+				return
+			}
+			depth -= 1
+		case .Semicolon:
+			if depth == 0 {
+				parser_advance(p)
+				p.failed = false
+				return
+			}
+		}
+		parser_advance(p)
+	}
+	p.failed = false
 }
 
 // parser_error is parser_error_at for the token being looked at.
@@ -165,19 +212,21 @@ parser_is_typedef :: proc(p: ^Parser, name: StringId) -> bool {
 parser_parse :: proc(p: ^Parser) -> bool {
 	first := parser_here(p)
 	decls := make([dynamic]NodeId, context.temp_allocator)
-	for !p.failed && !parser_at(p, .Eof) {
+	for !parser_at(p, .Eof) {
 		if parser_accept(p, .Semicolon) {
 			continue
 		}
 		decl := parse_external_declaration(p)
-		if decl == NULL_NODE {
-			break
+		if p.failed {
+			parser_recover(p)
 		}
-		append(&decls, decl)
+		if decl != NULL_NODE {
+			append(&decls, decl)
+		}
 	}
 	list := ast_add_list(p.ast, decls[:])
 	p.ast.root = parser_node(p, parser_span(p, first), TranslationUnit{decls = list})
-	return !p.failed
+	return p.errors == 0
 }
 
 // parse_external_declaration reads one function definition or declaration.
@@ -1025,15 +1074,22 @@ parse_compound_stmt :: proc(p: ^Parser) -> NodeId {
 	}
 	parser_push_scope(p)
 	items := make([dynamic]NodeId, context.temp_allocator)
-	for !p.failed && !parser_at(p, .RBrace) {
+	for !parser_at(p, .RBrace) {
 		if parser_at(p, .Eof) {
 			parser_error(p, "unexpected end of file, expected '}'")
 			break
 		}
+		item: NodeId
 		if parser_at_decl_start(p) || parser_at(p, .KwStaticAssert) {
-			append(&items, parse_declaration(p))
+			item = parse_declaration(p)
 		} else {
-			append(&items, parse_statement(p))
+			item = parse_statement(p)
+		}
+		if p.failed {
+			parser_recover(p, stop_at_brace = true)
+		}
+		if item != NULL_NODE {
+			append(&items, item)
 		}
 	}
 	parser_pop_scope(p)

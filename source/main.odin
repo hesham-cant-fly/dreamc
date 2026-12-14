@@ -131,10 +131,7 @@ command_ast :: proc(path: string, include_dirs: []string, check: bool) -> int {
 	parser: Parser
 	parser_init(&parser, &pp, &ast)
 	defer parser_destroy(&parser)
-	if !parser_parse(&parser) {
-		diag_abort_if_errors(&front.diags)
-		return 1
-	}
+	parsed := parser_parse(&parser)
 
 	if check {
 		sema: Sema
@@ -144,11 +141,13 @@ command_ast :: proc(path: string, include_dirs: []string, check: bool) -> int {
 		}
 	}
 
+	// With a syntax error the tree holds what could be read, which is printed
+	// too: it shows where the parser gave up.
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
 	dump_ast_json(&out, &ast, &front.pool, &front.manager)
 	fmt.print(strings.to_string(out))
-	return 0
+	return parsed && !diag_has_errors(&front.diags) ? 0 : 1
 }
 
 // command_check parses and checks the file, printing the diagnostics, and

@@ -174,8 +174,12 @@
 ** TODO A variable length array parameter may be declared with the size of an
    earlier parameter, "int f(int n, int a[n])"; the name is not in scope when the
    parameter is declared (6.7.5.2).
-** TODO "int double x;", "long long long x;" and "short short x;" are accepted; each
-   is a constraint violation (6.7.2p2).
+** DONE "int double x;", "long long long x;" and "short short x;" were reported as
+   constraint violations in 5c2bdfa; this entry was stale and is struck rather than
+   reopened. What was really missing went with it: a repeated "signed" or
+   "unsigned", "long float", "long short" and "long long double" were accepted, and
+   are now reported too (sema_builtin_specifiers), with a unit test for all seven
+   and for the combinations that are types (6.7.2p2).
 ** DONE A two dimensional variable length array parameter, "int grid[rows][cols]":
    the bounds of a definition's parameter types are checked again once the body's
    parameters are declared, so they name the parameters that have a place in the

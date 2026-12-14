@@ -528,3 +528,38 @@ int main(void) { return (int)(a + b + c + d + e + g); }
 	defer delete(report)
 	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
 }
+
+@(test)
+sema_reports_type_specifiers_that_name_no_type :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// Every one of these is a list of type specifiers that names no type, and
+	// each is a constraint violation of its own (6.7.2p2).
+	cases := []struct {
+		source: string,
+		report: string,
+	}{
+		{"int double x;", "a type cannot be more than one of void, _Bool, char, int, float and double"},
+		{"long long long x;", "'long' may appear at most twice in a type"},
+		{"short short x;", "'short' may appear only once in a type"},
+		{"unsigned unsigned x;", "'unsigned' may appear only once in a type"},
+		{"signed signed x;", "'signed' may appear only once in a type"},
+		{"long float x;", "'long' cannot be used with the other type specifiers here"},
+		{"long short x;", "'short' and 'long' cannot be used together"},
+	}
+	for one in cases {
+		report, ok := check_source(&f, one.source)
+		testing.expectf(t, !ok, "%s was accepted", one.source)
+		testing.expectf(t, strings.contains(report, one.report), "%s: %s", one.source, report)
+		delete(report)
+		parse_fixture_destroy(&f)
+	}
+	// And the combinations that are types stay accepted.
+	accepted := []string{"long double x;", "long long int x;", "unsigned long long x;", "signed char x;", "long double _Complex x;"}
+	for source in accepted {
+		report, ok := check_source(&f, source)
+		testing.expectf(t, ok, "%s was rejected: %s", source, report)
+		delete(report)
+		parse_fixture_destroy(&f)
+	}
+}

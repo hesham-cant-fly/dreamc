@@ -374,22 +374,8 @@ sema_builtin_type :: proc(s: ^Sema, builtins: []NodeId, span_node: NodeId) -> Ty
 		sema_error(s, span_node, "a type cannot be both signed and unsigned")
 		return TYPE_INT
 	}
-	// A declaration may name one type, and "long" at most twice (6.7.2p2).
-	if counts[.Long] > 2 {
-		sema_error(s, span_node, "'long' may appear at most twice in a type")
-	}
-	if counts[.Short] > 1 {
-		sema_error(s, span_node, "'short' may appear only once in a type")
-	}
-	families := 0
-	families += sema_count_once(s, counts, .Void, span_node)
-	families += sema_count_once(s, counts, .Bool, span_node)
-	families += sema_count_once(s, counts, .Char, span_node)
-	families += sema_count_once(s, counts, .Int, span_node)
-	families += sema_count_once(s, counts, .Float, span_node)
-	families += sema_count_once(s, counts, .Double, span_node)
-	if families > 1 {
-		sema_error(s, span_node, "a type cannot be more than one of void, _Bool, char, int, float and double")
+	if !sema_builtin_specifiers(s, counts, signed, unsigned, span_node) {
+		return TYPE_INT
 	}
 	if type_id, ok := builtin_other_type(s, counts, span_node); ok {
 		return type_id
@@ -397,13 +383,61 @@ sema_builtin_type :: proc(s: ^Sema, builtins: []NodeId, span_node: NodeId) -> Ty
 	return builtin_integer_type(s, counts, signed, unsigned)
 }
 
-// sema_count_once reports a keyword that appears twice in one type, and says
-// whether it appeared at all.
-sema_count_once :: proc(s: ^Sema, counts: [BuiltinType]int, kind: BuiltinType, span_node: NodeId) -> int {
-	if counts[kind] > 1 {
-		sema_error(s, span_node, "'%s' may appear only once in a type", builtin_spelling(kind))
+// sema_builtin_specifiers reports the lists of type specifiers that name no type:
+// a keyword that appears more often than it may, more than one type named, and the
+// combinations the standard does not have, such as "long float" or "short double"
+// (6.7.2p2). It says whether the list names a type.
+@(private = "file")
+sema_builtin_specifiers :: proc(s: ^Sema, counts: [BuiltinType]int, signed, unsigned: bool, span_node: NodeId) -> bool {
+	ok := true
+	// "long" may appear twice, to write "long long", and every other keyword once.
+	for kind in BuiltinType {
+		limit := kind == .Long ? 2 : 1
+		if counts[kind] <= limit {
+			continue
+		}
+		ok = false
+		if limit == 2 {
+			sema_error(s, span_node, "'long' may appear at most twice in a type")
+		} else {
+			sema_error(s, span_node, "'%s' may appear only once in a type", builtin_spelling(kind))
+		}
 	}
-	return counts[kind] > 0 ? 1 : 0
+	// The type the list names, of the ones a declaration may name: at most one of
+	// them, and none means int.
+	family := BuiltinType.Int
+	families := 0
+	for kind in ([]BuiltinType{.Void, .Bool, .Char, .Int, .Float, .Double}) {
+		if counts[kind] > 0 {
+			family = kind
+			families += 1
+		}
+	}
+	if families > 1 {
+		sema_error(s, span_node, "a type cannot be more than one of void, _Bool, char, int, float and double")
+		return false
+	}
+	// "short" and "long" narrow and widen an integer, and "long" doubles a double
+	// once: nothing else goes with them.
+	names_int := family == .Int
+	if counts[.Short] > 0 && !names_int {
+		sema_error(s, span_node, "'short' cannot be used with the other type specifiers here")
+		ok = false
+	}
+	if counts[.Long] > 0 && !names_int && !(family == .Double && counts[.Long] == 1) {
+		sema_error(s, span_node, "'long' cannot be used with the other type specifiers here")
+		ok = false
+	}
+	if counts[.Short] > 0 && counts[.Long] > 0 {
+		sema_error(s, span_node, "'short' and 'long' cannot be used together")
+		ok = false
+	}
+	// "signed" and "unsigned" apply to an integer type.
+	if (signed || unsigned) && !names_int && family != .Char {
+		sema_error(s, span_node, "'signed' and 'unsigned' apply to an integer type")
+		ok = false
+	}
+	return ok
 }
 
 // builtin_spelling is the keyword a builtin type is written with.
@@ -421,6 +455,16 @@ builtin_spelling :: proc(kind: BuiltinType) -> string {
 		return "float"
 	case .Double:
 		return "double"
+	case .Signed:
+		return "signed"
+	case .Unsigned:
+		return "unsigned"
+	case .Short:
+		return "short"
+	case .Long:
+		return "long"
+	case .Complex:
+		return "_Complex"
 	}
 	return "type"
 }

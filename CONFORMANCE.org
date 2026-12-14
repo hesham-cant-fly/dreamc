@@ -442,7 +442,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Storage durations: static objects start zeroed, a static object declared in
    a block keeps its value between calls, and an automatic object has none (6.2.4)
 ** DONE Type specifiers in every legal combination, and "int double", "long long
-   long", "short short" and a repeated "char" or "int" reported (6.7.2)
+   long", "short short", a repeated "char", "int", "signed", "unsigned", "float",
+   "double", "void" or "_Bool", "long float", "long short" and "long long double"
+   reported (6.7.2p2)
 ** DONE const and volatile on objects and array elements, and "restrict" reported
    on anything that is not a pointer (6.7.3)
 ** DONE Declarators: pointer to function, function returning a pointer to a

@@ -133,10 +133,23 @@ sema_array_type :: proc(s: ^Sema, element: TypeId, id: NodeId, array: ArrayDecla
 sema_function_type :: proc(s: ^Sema, result: TypeId, function: FuncDeclarator) -> TypeId {
 	params := make([dynamic]TypeId, context.temp_allocator)
 	has_prototype := true
+	// A parameter may be named in the size of one that comes after it, "int f(int
+	// n, int a[n])", so the parameters are declared as their types are worked out
+	// (6.7.5.2). They are in a scope of their own, which ends with the list.
+	sema_push_scope(s)
+	defer sema_pop_scope(s)
 	for param in ast_list(s.ast, function.params) {
 		param_decl := s.ast.nodes[param].data.(ParamDecl)
 		base := sema_specs_type(s, param_decl.specs)
 		type_id := sema_declarator_type(s, base, param_decl.declarator)
+		if name, has_name := declarator_name(s.ast, s.pool, param_decl.declarator); has_name {
+			sema_define(s, Symbol{
+				name = name,
+				kind = .Parameter,
+				type = type_decay(&s.pool.types, type_id),
+				decl = param,
+			})
+		}
 		append(&params, type_decay(&s.pool.types, type_id))
 	}
 	if len(params) == 1 && type_is_void(&s.pool.types, params[0]) {

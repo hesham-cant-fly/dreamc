@@ -145,3 +145,8 @@
    is a constraint violation (6.7.2p2).
 ** TODO The x86-64 backend miscompiles "_Complex double d = 0;" (the program
    segfaults).
+** TODO A two dimensional variable length array parameter, "int grid[rows][cols]",
+   is typed "int (*)[]" and an argument of type "int (*)[3]" is rejected as
+   incompatible, although the size expressions of a variable length array
+   parameter are ignored for compatibility (6.7.6.3p5). A one dimensional one
+   works.

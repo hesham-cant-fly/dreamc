@@ -271,6 +271,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    storage: both are reported now (6.7.8p3, 6.7.9p2)
 ** DONE A designator chain reaches into a nested aggregate, "[1][0] = 5" and
    ".in.y = 4" alike, in a local
+** DONE An item with no designator after one that has it carries on from the place
+   the designator named: "[2] = 5, 6" fills element three, ".b = 2, 3" the member
+   after b (6.7.8p17)
+** TODO An item with no designator after one that names a place inside a *nested*
+   aggregate is still misplaced: "{.a[0] = 1, 2}" puts the 2 in the member after a
+   instead of the next element of a, and the same list for an array of arrays is
+   refused. The place a designator leaves is a path, not one index (6.7.8p17, p20)
 ** DONE A designator in the initializer of an object with static storage duration
    (6.7.8p6): the object is built in a buffer and written out, since .data goes in
    order and a designator can name a place before the one already written
@@ -279,7 +286,14 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE A string literal initializes an array of char, with or without braces on
    the array, and adjacent string literals are joined before that
 ** DONE A string literal in braces, "char s[3] = {\"ab\"}", fills the array as the
-   literal alone does
+   literal alone does, and so does one with the braces of the enclosing aggregate
+   left off: "struct S { char name[4]; int n; } s = {\"ab\", 1}" fills the member
+** DONE An address constant inside a list that carries a designator, at file scope:
+   the object is built in a buffer, and the address is written as a .quad where it
+   stands instead of as bytes
+** DONE A struct whose first member is a pointer, at file scope: the address is the
+   constant of that member, not of the whole object (the LLVM backend used to
+   write the address in place of the struct and refuse its own module)
 ** DONE A constant expression in an initializer is worked out, "static int x = 1 +
    2 * 3" gives 7
 ** DONE An address constant with an index, "int *p = &arr[2];", is written as the

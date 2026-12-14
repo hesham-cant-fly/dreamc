@@ -640,12 +640,27 @@ sema_init_element :: proc(s: ^Sema, type_id: TypeId, init: InitList, cursor: ^in
 		cursor^ += 1
 		return
 	}
+	// A string literal fills an array of char whole, even with the braces left off
+	// (6.7.8p14, p20).
+	if _, is_string := s.ast.nodes[value].data.(StringLiteral); is_string && sema_is_char_array(s, type_id) {
+		sema_init_value(s, type_id, value)
+		cursor^ += 1
+		return
+	}
 	if sema_is_aggregate(s, type_id) {
 		sema_init_aggregate(s, type_id, init, cursor)
 		return
 	}
 	sema_init_value(s, type_id, value)
 	cursor^ += 1
+}
+
+// sema_is_char_array says whether a type is an array whose elements are one byte
+// wide, which is what a string literal fills.
+sema_is_char_array :: proc(s: ^Sema, type_id: TypeId) -> bool {
+	types := &s.pool.types
+	array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
+	return is_array && type_size(types, array.element) == 1
 }
 
 // sema_is_aggregate says whether a type is an array or a record, which is what a

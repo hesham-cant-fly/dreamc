@@ -76,6 +76,9 @@ llvm_image_list :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, i
 			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
 				element, at := llvm_init_designators(l, item_data.designators, type_id, 0)
 				llvm_image_item(l, image, element, offset + at, item_data.value)
+				// The items after a designator carry on from the element it named
+				// (6.7.8p17).
+				index = llvm_init_designated_index(l, item_data.designators) + 1
 				continue
 			}
 			llvm_image_item(l, image, data.element, offset + index * element_size, item_data.value)
@@ -88,6 +91,7 @@ llvm_image_list :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, i
 			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
 				member, at := llvm_init_designators(l, item_data.designators, type_id, 0)
 				llvm_image_item(l, image, member, offset + at, item_data.value)
+				index = u64(llvm_init_designated_field(l, item_data.designators, fields) + 1)
 				continue
 			}
 			if index >= u64(len(fields)) {
@@ -147,6 +151,13 @@ llvm_image_element :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64
 	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
 		cursor^ += 1
 		llvm_image_list(l, image, type_id, offset, list)
+		return
+	}
+	// A string literal fills an array of char whole, even with the braces left off
+	// (6.7.8p14, p20).
+	if _, is_string := l.c.ast.nodes[value].data.(StringLiteral); is_string && llvm_is_char_array(l, type_id) {
+		cursor^ += 1
+		llvm_image_item(l, image, type_id, offset, value)
 		return
 	}
 	// Braces left out of a nested aggregate: it takes the items it needs from

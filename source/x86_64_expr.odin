@@ -1290,6 +1290,9 @@ x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
 			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
 				element, at := x86_init_designators(f, item_data.designators, type_id, offset)
 				x86_init_item(f, item_data.value, element, at)
+				// The items after a designator carry on from the element it named
+				// (6.7.8p17).
+				index = x86_init_designated_index(f, item_data.designators) + 1
 				continue
 			}
 			x86_init_item(f, item_data.value, data.element, offset + index * type_size(types, data.element))
@@ -1302,6 +1305,7 @@ x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
 			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
 				member, at := x86_init_designators(f, item_data.designators, type_id, offset)
 				x86_init_item(f, item_data.value, member, at)
+				index = u64(x86_init_designated_field(f, item_data.designators, fields) + 1)
 				continue
 			}
 			if index >= u64(len(fields)) {
@@ -1371,6 +1375,44 @@ x86_field_index :: proc(f: ^X86, record: RecordType, name: string) -> int {
 	return -1
 }
 
+// x86_init_designated_index is the element a designator names, which is where the
+// items after it carry on from (6.7.8p17).
+x86_init_designated_index :: proc(f: ^X86, designators: List) -> u64 {
+	list := ast_list(f.c.ast, designators)
+	if len(list) == 0 {
+		return 0
+	}
+	data, is_index := f.c.ast.nodes[list[0]].data.(IndexDesignator)
+	if !is_index {
+		return 0
+	}
+	value, ok := sema_constant(f.c.sema, data.index)
+	if !ok || value < 0 {
+		return 0
+	}
+	return u64(value)
+}
+
+// x86_init_designated_field is the position of the member a designator names,
+// which is where the items after it carry on from (6.7.8p17).
+x86_init_designated_field :: proc(f: ^X86, designators: List, fields: []RecordField) -> int {
+	list := ast_list(f.c.ast, designators)
+	if len(list) == 0 {
+		return 0
+	}
+	data, is_field := f.c.ast.nodes[list[0]].data.(FieldDesignator)
+	if !is_field {
+		return 0
+	}
+	key := pool_intern_string(f.c.pool, data.name)
+	for field, i in fields {
+		if field.name == key {
+			return i
+		}
+	}
+	return 0
+}
+
 // x86_init_has_designators says whether any item of a list carries a designator.
 x86_init_has_designators :: proc(f: ^X86, init: InitList) -> bool {
 	for item in ast_list(f.c.ast, init.items) {
@@ -1428,6 +1470,13 @@ x86_init_element :: proc(f: ^X86, type_id: TypeId, init: InitList, offset: u64, 
 		cursor^ += 1
 		return
 	}
+	// A string literal fills an array of char whole, even with the braces left off
+	// (6.7.8p14, p20).
+	if _, is_string := f.c.ast.nodes[value].data.(StringLiteral); is_string && x86_is_char_array(f, type_id) {
+		x86_init_item(f, value, type_id, offset)
+		cursor^ += 1
+		return
+	}
 	if x86_is_aggregate(f, type_id) {
 		x86_init_aggregate(f, type_id, init, offset, cursor)
 		return
@@ -1451,6 +1500,25 @@ x86_is_aggregate :: proc(f: ^X86, type_id: TypeId) -> bool {
 x86_init_item :: proc(f: ^X86, value: NodeId, type_id: TypeId, offset: u64) {
 	if _, is_list := f.c.ast.nodes[value].data.(InitList); is_list {
 		x86_init_list(f, f.c.ast.nodes[value].data.(InitList), type_id, offset)
+		return
+	}
+	// A string literal fills an array of char with its characters, wherever the
+	// array stands in the object (6.7.8p14).
+	if literal, is_string := f.c.ast.nodes[value].data.(StringLiteral); is_string && x86_is_char_array(f, type_id) {
+		size := int(type_size(&f.c.pool.types, type_id))
+		copied := min(size, len(literal.value) + 1)
+		x86_emit(f, "movq (%%rsp), %%r11")
+		if offset > 0 {
+			x86_emit(f, "addq $%d, %%r11", offset)
+		}
+		x86_emit(f, "leaq %s(%%rip), %%r10", codegen_string_label(f.c, literal.value))
+		x86_copy_bytes(f, copied)
+		if rest := size - copied; rest > 0 {
+			x86_emit(f, "leaq %d(%%r11), %%rdi", copied)
+			x86_emit(f, "xorl %%eax, %%eax")
+			x86_emit(f, "movq $%d, %%rcx", rest)
+			x86_emit(f, "rep stosb")
+		}
 		return
 	}
 	if x86_is_float(&f.c.pool.types, type_id) {
@@ -1595,6 +1663,12 @@ x86_global_item :: proc(f: ^X86, value: NodeId, type_id: TypeId) -> u64 {
 	if list, is_list := f.c.ast.nodes[value].data.(InitList); is_list {
 		return x86_global_list(f, list, type_id)
 	}
+	// A string literal fills an array of char with its characters, even with the
+	// braces left off (6.7.8p14, p20).
+	if literal, is_string := f.c.ast.nodes[value].data.(StringLiteral); is_string && x86_is_char_array(f, type_id) {
+		x86_global_string(f, literal, type_id)
+		return type_size(&f.c.pool.types, type_id)
+	}
 	x86_global_value(f, value, type_id)
 	return type_size(&f.c.pool.types, type_id)
 }
@@ -1605,24 +1679,110 @@ x86_global_item :: proc(f: ^X86, value: NodeId, type_id: TypeId) -> u64 {
 x86_global_designated_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
 	size := int(type_size(&f.c.pool.types, type_id))
 	bytes := make([]u8, size, context.temp_allocator)
-	for item in ast_list(f.c.ast, init.items) {
-		data := f.c.ast.nodes[item].data.(InitItem)
-		if len(ast_list(f.c.ast, data.designators)) == 0 {
-			codegen_error(f.c, item, "a list with a designator must have one on every item")
+	fixups := make([dynamic]X86Fixup, context.temp_allocator)
+	x86_global_list_bytes(f, init, type_id, 0, bytes, &fixups)
+	// The bytes go out in order, and an address takes eight of them: it is written
+	// as a .quad where it stands, and the bytes under it are skipped.
+	at := u64(0)
+	for at < u64(size) {
+		label := ""
+		found := false
+		for fixup in fixups {
+			if fixup.at == at {
+				label = fixup.label
+				found = true
+			}
+		}
+		if found {
+			fmt.sbprintf(f.b, "\t.quad %s\n", label)
+			at += 8
 			continue
 		}
-		member, at := x86_init_designators(f, data.designators, type_id, 0)
-		x86_global_bytes(f, data.value, member, at, bytes)
-	}
-	for byte in bytes {
-		fmt.sbprintf(f.b, "\t.byte %d\n", byte)
+		fmt.sbprintf(f.b, "\t.byte %d\n", bytes[at])
+		at += 1
 	}
 	return u64(size)
 }
 
+// X86Fixup is an address in a buffer an object with static storage duration is
+// built in: the distance from the start of the object, and the address itself as
+// the label and the distance into the object it names.
+X86Fixup :: struct {
+	at:    u64,
+	label: string,
+}
+
+// x86_global_list_bytes writes a braced initializer into the buffer an object with
+// static storage duration is built in, at a distance from its start: the buffer
+// form of x86_global_list, which writes .data in order and cannot go back for a
+// designator (6.7.8p6). An item with no designator after one that has it carries
+// on from the place the designator named (6.7.8p17).
+x86_global_list_bytes :: proc(f: ^X86, init: InitList, type_id: TypeId, at: u64, bytes: []u8, fixups: ^[dynamic]X86Fixup) {
+	types := &f.c.pool.types
+	index := u64(0)
+	#partial switch data in types_get(types, type_id).data {
+	case ArrayType:
+		element_size := type_size(types, data.element)
+		for item in ast_list(f.c.ast, init.items) {
+			item_data := f.c.ast.nodes[item].data.(InitItem)
+			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
+				member, place := x86_init_designators(f, item_data.designators, type_id, at)
+				x86_global_bytes(f, item_data.value, member, place, bytes, fixups)
+				index = x86_init_designated_index(f, item_data.designators) + 1
+				continue
+			}
+			if data.kind == .Fixed && index >= data.count {
+				break
+			}
+			x86_global_bytes(f, item_data.value, data.element, at + index * element_size, bytes, fixups)
+			index += 1
+		}
+	case RecordType:
+		fields := types_fields(types, data)
+		for item in ast_list(f.c.ast, init.items) {
+			item_data := f.c.ast.nodes[item].data.(InitItem)
+			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
+				member, place := x86_init_designators(f, item_data.designators, type_id, at)
+				x86_global_bytes(f, item_data.value, member, place, bytes, fixups)
+				index = u64(x86_init_designated_field(f, item_data.designators, fields) + 1)
+				continue
+			}
+			if index >= u64(len(fields)) {
+				break
+			}
+			x86_global_bytes(f, item_data.value, fields[index].type, at + field_offset(types, data, int(index)), bytes, fixups)
+			index += 1
+		}
+	}
+}
+
 // x86_global_bytes writes one constant of a list into the buffer an object with
 // static storage duration is built in, at its place in the object.
-x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes: []u8) {
+x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes: []u8, fixups: ^[dynamic]X86Fixup) {
+	if list, is_list := f.c.ast.nodes[init].data.(InitList); is_list {
+		x86_global_list_bytes(f, list, type_id, at, bytes, fixups)
+		return
+	}
+	// A string literal fills an array of char with its characters; anywhere else it
+	// is the address of the first one, which is the case below.
+	if literal, is_string := f.c.ast.nodes[init].data.(StringLiteral); is_string && x86_is_char_array(f, type_id) {
+		// The characters, then the null that ends them, then zeroes to the end of
+		// the array.
+		size := int(type_size(&f.c.pool.types, type_id))
+		for index in 0 ..< min(size, len(literal.value) + 1) {
+			byte := index < len(literal.value) ? literal.value[index] : u8(0)
+			if at + u64(index) < u64(len(bytes)) {
+				bytes[at + u64(index)] = byte
+			}
+		}
+		return
+	}
+	// An address is not made of bytes: it is recorded where it stands, and written
+	// as a .quad when the object goes out.
+	if label, is_address := x86_global_address(f, init); is_address {
+		append(fixups, X86Fixup{at = at, label = label})
+		return
+	}
 	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
 		value, ok := number_parse_float(literal.text)
 		if !ok {

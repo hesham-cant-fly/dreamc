@@ -112,9 +112,19 @@
    designator chains, an address constant with a subscript, tentative definitions
    and composite array types, a linkage conflict, the truncation of a double to an
    integer, a float literal written as a double, and a signed/unsigned comparison.
-** NEXT What CONFORMANCE.org still marks open: a list that mixes a designator with
-   items that have none. It is small. ("3[arr]" works now, and so do the two
-   headers C11 4p6 adds to the freestanding set.)
+** DONE An item with no designator after one that has it carries on from the place
+   the designator named (6.7.8p17): "[2] = 5, 6" fills element three, and
+   ".b = 2, 3" fills the member after b. It used to start again at the first item.
+** TODO A designator that names a place inside a nested aggregate, followed by an
+   item with no designator, is still wrong: "struct pair { int a[2]; int b; } s =
+   {.a[0] = 1, 2}" puts the 2 in s.b instead of s.a[1], and "int h[2][2] = {[1][0]
+   = 5, 6}" is refused where the 6 belongs in h[1][1]. The place a designator
+   leaves has to be a path, not one index: the items after it fill the rest of the
+   sub-aggregate first and then go on in the one that holds it (6.7.8p17, p20).
+   Both backends and the checker walk the list, so all three need the same cursor.
+** NEXT What CONFORMANCE.org still marks open after that: nothing else in the
+   initialization rules. ("3[arr]" works now, and so do the two headers C11 4p6
+   adds to the freestanding set.)
 ** NEXT Then the same rule by rule audit for the sections that have not been walked
    yet, which is the point of the exercise: a checklist that missed one rule cannot
    be trusted to have caught the rest. 6.5 (expressions), 6.8 (statements) and 6.10

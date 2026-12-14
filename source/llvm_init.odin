@@ -141,6 +141,9 @@ llvm_init_list :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: I
 			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
 				element, at := llvm_init_designators(l, item_data.designators, type_id, 0)
 				llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), element, item_data.value)
+				// The items after a designator carry on from the element it named
+				// (6.7.8p17).
+				index = llvm_init_designated_index(l, item_data.designators) + 1
 				continue
 			}
 			llvm_init_item(l, llvm_byte_offset(l, address, i64(index * element_size)), data.element, item_data.value)
@@ -153,6 +156,7 @@ llvm_init_list :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: I
 			if len(ast_list(l.c.ast, item_data.designators)) > 0 {
 				member, at := llvm_init_designators(l, item_data.designators, type_id, 0)
 				llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), member, item_data.value)
+				index = u64(llvm_init_designated_field(l, item_data.designators, fields) + 1)
 				continue
 			}
 			if index >= u64(len(fields)) {
@@ -168,6 +172,44 @@ llvm_init_list :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: I
 			llvm_init_item(l, address, type_id, l.c.ast.nodes[items[0]].data.(InitItem).value)
 		}
 	}
+}
+
+// llvm_init_designated_index is the element a designator names, which is where the
+// items after it carry on from (6.7.8p17).
+llvm_init_designated_index :: proc(l: ^Llvm, designators: List) -> u64 {
+	list := ast_list(l.c.ast, designators)
+	if len(list) == 0 {
+		return 0
+	}
+	data, is_index := l.c.ast.nodes[list[0]].data.(IndexDesignator)
+	if !is_index {
+		return 0
+	}
+	value, ok := sema_constant(l.c.sema, data.index)
+	if !ok || value < 0 {
+		return 0
+	}
+	return u64(value)
+}
+
+// llvm_init_designated_field is the position of the member a designator names,
+// which is where the items after it carry on from (6.7.8p17).
+llvm_init_designated_field :: proc(l: ^Llvm, designators: List, fields: []RecordField) -> int {
+	list := ast_list(l.c.ast, designators)
+	if len(list) == 0 {
+		return 0
+	}
+	data, is_field := l.c.ast.nodes[list[0]].data.(FieldDesignator)
+	if !is_field {
+		return 0
+	}
+	key := pool_intern_string(l.c.pool, data.name)
+	for field, i in fields {
+		if field.name == key {
+			return i
+		}
+	}
+	return 0
 }
 
 // llvm_init_designators follows the designators of an initializer item to the
@@ -273,6 +315,13 @@ llvm_init_element :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init
 	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
 		cursor^ += 1
 		llvm_init_list(l, address, type_id, list)
+		return
+	}
+	// A string literal fills an array of char whole, even with the braces left off
+	// (6.7.8p14, p20).
+	if _, is_string := l.c.ast.nodes[value].data.(StringLiteral); is_string && llvm_is_char_array(l, type_id) {
+		cursor^ += 1
+		llvm_init_item(l, address, type_id, value)
 		return
 	}
 	// Braces left out of a nested aggregate: the items of the list fill it in

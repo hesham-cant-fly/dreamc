@@ -10,11 +10,6 @@ package main
 llvm_constant_from_image :: proc(l: ^Llvm, type_id: TypeId, offset: u64, image: ^Image) -> LLVMValueRef {
 	types := &l.c.pool.types
 	made := llvm_type(l, type_id)
-	// An address is not made of bytes: where one belongs, the constant is the
-	// address itself.
-	if fixup, ok := image.fixups[offset]; ok {
-		return fixup
-	}
 	#partial switch data in types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data {
 	case RecordType:
 		return llvm_record_constant(l, data, offset, image)
@@ -26,6 +21,13 @@ llvm_constant_from_image :: proc(l: ^Llvm, type_id: TypeId, offset: u64, image: 
 		return llvm_float_from_image(l, type_id, offset, image)
 	}
 	if llvm_is_pointer(types, type_id) {
+		// An address is not made of bytes: where one belongs, the constant is the
+		// address itself. It is looked for here, and not before the switch, because
+		// an aggregate whose first member is a pointer has its member at the offset
+		// the aggregate starts at.
+		if fixup, ok := image.fixups[offset]; ok {
+			return fixup
+		}
 		return LLVMConstPointerNull(made)
 	}
 	return LLVMConstInt(made, llvm_image_read(image, offset, type_size(types, type_id)), 0)

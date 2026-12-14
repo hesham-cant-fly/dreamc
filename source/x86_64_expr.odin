@@ -1045,6 +1045,14 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 		return
 	}
 	init_list, is_list := f.c.ast.nodes[init].data.(InitList)
+	if is_list {
+		// A list that holds one string literal fills an array of char, as the
+		// literal alone does (6.7.8p14).
+		if literal, is_string := x86_braced_string(f, init_list); is_string && x86_is_char_array(f, type_id) {
+			x86_init_string(f, literal, type_id, symbol)
+			return
+		}
+	}
 	if !is_list {
 		if size := x86_by_value_size(f, type_id); size > 0 {
 			// A struct initializer is another object of the same shape, so its bytes
@@ -1072,6 +1080,15 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 	x86_emit(f, "pushq %%rax")
 	x86_init_list(f, init_list, type_id, 0)
 	x86_emit(f, "popq %%rax")
+}
+
+// x86_braced_string is the string literal of a list that holds one.
+x86_braced_string :: proc(f: ^X86, init: InitList) -> (literal: StringLiteral, ok: bool) {
+	items := ast_list(f.c.ast, init.items)
+	if len(items) != 1 {
+		return {}, false
+	}
+	return f.c.ast.nodes[f.c.ast.nodes[items[0]].data.(InitItem).value].data.(StringLiteral)
 }
 
 // x86_is_char_array says whether a type is an array whose elements are one byte
@@ -1249,6 +1266,10 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 		strings_write_line(f.b, "\t.align 8")
 		fmt.sbprintf(f.b, "%s:\n", label)
 		if list, is_list := f.c.ast.nodes[init_declarator.init].data.(InitList); is_list {
+			if literal, is_string := x86_braced_string(f, list); is_string && x86_is_char_array(f, type_id) {
+				x86_global_string(f, literal, type_id)
+				continue
+			}
 			x86_global_list(f, list, type_id)
 			continue
 		}

@@ -211,11 +211,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    assignment, in a cast and in the initial value of a global object
 ** DONE A string literal initializes an array of char, with or without braces on
    the array, and adjacent string literals are joined before that
-** TODO A string literal in braces, "char s[3] = {\"ab\"}", is refused
+** DONE A string literal in braces, "char s[3] = {\"ab\"}", fills the array as the
+   literal alone does
 ** DONE A constant expression in an initializer is worked out, "static int x = 1 +
    2 * 3" gives 7
 ** TODO An address constant with an index, "int *p = &arr[2];", is refused at file
    scope
 ** DONE A struct takes its initial value from a compound literal of its own type
-** TODO An empty initializer list, "int a[2] = {};", is accepted; C11 does not have
-   one (C23 does)
+** DONE An empty initializer list, "int a[2] = {};", is reported: C11 has no such
+   thing, though C23 does

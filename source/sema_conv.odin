@@ -483,6 +483,18 @@ sema_init_value :: proc(s: ^Sema, type_id: TypeId, init: NodeId) {
 		return
 	}
 	types := &s.pool.types
+	if len(ast_list(s.ast, init_list.items)) == 0 {
+		// An empty initializer list is not C11: a braced list has at least one
+		// expression in it (6.7.8p1).
+		sema_error(s, init, "an initializer list needs at least one value")
+		return
+	}
+	if literal, is_string := sema_braced_string(s, init_list); is_string {
+		if array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType); is_array {
+			sema_init_string(s, array, literal, init)
+			return
+		}
+	}
 	#partial switch data in types_get(types, type_id).data {
 	case ArrayType:
 		sema_init_array(s, data, init_list)
@@ -498,6 +510,20 @@ sema_init_value :: proc(s: ^Sema, type_id: TypeId, init: NodeId) {
 			sema_init_value(s, type_id, s.ast.nodes[item].data.(InitItem).value)
 		}
 	}
+}
+
+// sema_braced_string is the string literal of a list that holds one, as in
+// "char s[3] = {\"ab\"}" (6.7.8p14).
+sema_braced_string :: proc(s: ^Sema, init: InitList) -> (literal: StringLiteral, ok: bool) {
+	items := ast_list(s.ast, init.items)
+	if len(items) != 1 {
+		return {}, false
+	}
+	item := s.ast.nodes[items[0]].data.(InitItem)
+	if len(ast_list(s.ast, item.designators)) != 0 {
+		return {}, false
+	}
+	return s.ast.nodes[item.value].data.(StringLiteral)
 }
 
 // sema_init_string checks an array of char initialized from a string literal

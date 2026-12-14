@@ -1,6 +1,7 @@
 char message[] = "hi";
 char fixed[4] = "abc";
 char exact[3] = "abc";
+char braced[4] = {"xyz"};
 
 int main(void) {
 	char local[5] = "hey";
@@ -13,5 +14,7 @@ int main(void) {
 	if (local[0] != 'h') return 7;
 	if (local[3] != 0) return 8;
 	if (local[4] != 0) return 9;
+	if (braced[0] != 'x') return 10;
+	if (braced[3] != 0) return 11;
 	return 0;
 }

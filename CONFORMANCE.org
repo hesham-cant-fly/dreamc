@@ -23,8 +23,16 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 
 * 6.2.5 Types
 ** DONE void, _Bool, char, signed and unsigned integer types, floating types
-** PART long double is a type; code generation treats it as unsupported
-** PART _Complex is parsed, typed and laid out; code generation does not emit it
+** DONE long double is a type of its own with a 16 byte layout, and its
+   arithmetic, comparisons, conversions and parameters work; the value is held and
+   computed as a double, which is the precision it has here (see the code
+   generation section below)
+** PART _Complex is parsed, typed and laid out (sizeof is right, 16 bytes for
+   _Complex double), and a real value assigned to one compiles, but the imaginary
+   half is not carried: an assignment from a real number leaves the second half
+   untouched, and arithmetic on two complex values works on the real halves only.
+   What is missing is the second half in the backend: two doubles per value, added
+   and subtracted in pairs, multiplied and divided by the formulas of Annex G
 ** DONE Structures, unions, enumerations, pointers, arrays, function types
 ** PART Variable length arrays: parsed and typed, not generated
 ** TODO Qualified types are typed; code generation ignores the qualifiers, as C says

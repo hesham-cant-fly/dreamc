@@ -189,12 +189,11 @@
    address on the x86 backend too, which the sub-array case needed: "sum(2, 3,
    cube[0])" used to load the first eight bytes of the row. test/integration/
    programs/vla_parameters.c checks all of it on both targets.
-** TODO _Alignas on an object with automatic storage duration is limited to
-   sixteen bytes, the alignment of the stack, and a stricter request is an error.
-   Lifting it needs a frame that moves: the prologue would align the stack to the
-   strictest object the function holds and take the frame from there, and every
-   stack argument, which is read at a fixed offset above %rbp today, would have to
-   be read through a saved pointer instead. One run of its own.
+** DONE _Alignas above sixteen bytes on an object with automatic storage duration:
+   the frame keeps the room and the prologue works the address out from %rbp, so
+   the object lands on the boundary it asked for; the slot names the address, the
+   way a variable length array's does (a1c573f, 6.7.5). test/integration/programs/
+   alignas_automatic.c checks 32, 64 and 128 byte objects on both targets.
 ** TODO two _Alignas specifiers in one declaration keep the last one, where C asks
    for the strictest. DeclSpecs holds one node, so the fix is a list of them and a
    maximum over it in the checker.

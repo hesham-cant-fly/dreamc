@@ -331,3 +331,34 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    and every parameter must be complete, both reported (6.9.1p3, 6.7.5.3p4)
 ** DONE A call before the definition is allowed, and a definition whose type
    disagrees with an earlier declaration is reported
+
+* Audit of 6.5 expressions and 6.6 constant expressions, against the text
+** DONE Array subscripting in either order (2[a] is a[2]), the arrow and the dot
+   chained, a member of a struct a call returns, and a compound literal
+   subscripted or taken the address of (6.5.2)
+** DONE Prefix and postfix ++ and --, on a number, on a pointer (stepping by whole
+   elements) and on an atomic object; & and * cancelling, the address of an array,
+   sizeof of an expression that has a side effect (which is not evaluated), the
+   integer promotions on - and ~, unary +, !, and casts to void and between
+   pointer types (6.5.3)
+** DONE sizeof of a function and of void are reported, and so is the address of a
+   bit-field
+** DONE Shifts, division and remainder truncating toward zero with the sign of the
+   dividend, unsigned wrap-around, and pointer addition with the integer on either
+   side (6.5.5 to 6.5.7)
+** DONE The usual arithmetic conversions in a comparison: -1 < 1u is false, and so
+   is a comparison of a signed with an unsigned value of the same rank; pointer
+   comparison and equality with an array on one side (6.5.8, 6.5.9)
+** DONE &, |, ^ and the short-circuit && and || (which do not evaluate the right
+   side when the left one decides), the conditional operator with numbers, with
+   pointers and with void arms, assignment as a value, compound assignment with a
+   narrowing conversion (char += 257 wraps), the comma operator (6.5.10 to 6.5.14)
+** DONE _Generic selects the association the checker chose (6.5.1.1)
+** DONE An integer constant expression in an array bound, a case label, an
+   enumerator, a bit-field width, a static initializer and _Static_assert; sizeof
+   of a type is one; a cast to an integer type is allowed and a cast to a floating
+   one is not; a comma operator, an assignment and a function call are not
+   constant expressions (6.6)
+** DONE Address constants: &object, &array[index], &struct.member, a function
+   name, a string literal, and a pointer initializer built from one, at file scope
+   (6.6p9)

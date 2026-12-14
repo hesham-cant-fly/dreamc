@@ -481,10 +481,13 @@ X86_BY_VALUE_MAX :: 16
 x86_by_value_size :: proc(f: ^X86, type_id: TypeId) -> int {
 	types := &f.c.pool.types
 	value := type_strip_atomic(types, type_id)
-	if _, is_record := types_get(types, value).data.(RecordType); !is_record {
-		return 0
+	// A complex value is two reals, so it travels as an address the way a record
+	// does rather than in a register.
+	_, is_record := types_get(types, value).data.(RecordType)
+	if is_record || x86_is_complex(types, value) {
+		return int(align_up(type_size(types, value), 8))
 	}
-	return int(align_up(type_size(types, value), 8))
+	return 0
 }
 
 // x86_by_value_registers says how many integer registers an aggregate of this
@@ -588,6 +591,28 @@ x86_scan_statement :: proc(f: ^X86, stmt: NodeId) {
 	}
 }
 
+// x86_reserve_complex gives an expression whose value is complex the frame slot
+// its two reals are built in.
+@(private = "file")
+x86_reserve_complex :: proc(f: ^X86, node: NodeId) {
+	if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[node].type) {
+		x86_reserve_temp(f, node, 2 * X86_SLOT)
+	}
+}
+
+// x86_reserve_complex_operand gives a real value that stands in for a complex one
+// a slot of its own: building its two halves needs somewhere to put them.
+@(private = "file")
+x86_reserve_complex_operand :: proc(f: ^X86, owner: NodeId, value: NodeId) {
+	types := &f.c.pool.types
+	if value == NULL_NODE || !x86_is_complex(types, f.c.ast.nodes[owner].type) {
+		return
+	}
+	if !x86_is_complex(types, f.c.ast.nodes[value].type) {
+		x86_reserve_temp(f, value, 2 * X86_SLOT)
+	}
+}
+
 // x86_scan_expression walks an expression and reserves a result slot for every
 // call in it that returns an aggregate.
 @(private = "file")
@@ -610,16 +635,23 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 		x86_scan_expression(f, data.object)
 	case UnaryExpr:
 		x86_scan_expression(f, data.operand)
+		x86_reserve_complex(f, node)
 	case SizeofExpr:
 		x86_scan_expression(f, data.operand)
 	case CastExpr:
 		x86_scan_expression(f, data.operand)
+		x86_reserve_complex(f, node)
 	case BinaryExpr:
 		x86_scan_expression(f, data.left)
 		x86_scan_expression(f, data.right)
+		x86_reserve_complex(f, node)
+		x86_reserve_complex_operand(f, node, data.left)
+		x86_reserve_complex_operand(f, node, data.right)
 	case AssignExpr:
 		x86_scan_expression(f, data.target)
 		x86_scan_expression(f, data.value)
+		x86_reserve_complex(f, node)
+		x86_reserve_complex_operand(f, node, data.value)
 	case CondExpr:
 		x86_scan_expression(f, data.cond)
 		x86_scan_expression(f, data.then_expr)
@@ -918,7 +950,13 @@ x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
 	if size == 0 {
 		return false
 	}
-	x86_addr(f, value)
+	// A complex value is already the address of its two reals; anything else has
+	// to be an object whose address can be taken.
+	if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[value].type) {
+		x86_expr(f, value)
+	} else {
+		x86_addr(f, value)
+	}
 	if x86_aggregate_in_registers(size) {
 		x86_emit(f, "movq (%%rax), %%rcx")
 		if size > 8 {

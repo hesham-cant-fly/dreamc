@@ -5,12 +5,17 @@
    pointers, compound literals, bit-fields, nested designators, casts, address
    constants, global braced initializers, hex floats, #line/_Pragma/#pragma,
    -isystem, K&R definitions, long double, variable length arrays
-** NEXT _Complex in the backend. It is the only PART line left in
-   CONFORMANCE.org (6.2.5). A complex value is two doubles, sizeof is already
-   right at 16, and what is missing is the second half: an assignment from a
-   real leaves the imaginary half untouched and arithmetic works on the real
-   halves only. Start with a _Complex double local, zero its imaginary half on
-   assignment from a real, then + and -, then * and / with the Annex G formulas.
+** DONE _Complex double: source/x86_64_complex.odin holds the two halves of a
+   value in memory and does + - * / (Annex G), == !=, the casts, unary minus,
+   compound assignment and a condition's truth value; a complex value travels as
+   the address of its two halves, like a record, so arguments and results work
+   through the existing aggregate paths.
+** NEXT The other two complex types, which is the one PART line left: the
+   arithmetic in x86_64_complex.odin assumes halves of 8 bytes, so _Complex
+   float (halves of 4, imaginary half at offset 4, movss/addss) and _Complex
+   long double (halves of 16, imaginary half at offset 16) need the half size
+   carried through x86_complex_sum, _mul, _div, _equal, _negate, _test and
+   x86_complex_address instead of the literal 8.
 ** NEXT Then the two TODO lines left: the qualified types line (code generation
    ignoring qualifiers is what C says, so it may only need rewording) and
    "#pragma, and the standard library, which the target does not have".

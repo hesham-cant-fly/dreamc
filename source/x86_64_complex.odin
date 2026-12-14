@@ -1,0 +1,270 @@
+package main
+
+// Complex values in the backend (ISO/IEC 9899:2011 6.2.5, Annex G). A complex
+// object is two reals side by side, so its value travels as the address of those
+// two, the way a record does, and every operation here reads and writes the two
+// halves in memory.
+
+// x86_is_complex reports whether a type holds a complex value.
+x86_is_complex :: proc(types: ^Types, type_id: TypeId) -> bool {
+	if type_id == TYPE_NONE {
+		return false
+	}
+	_, ok := types_get(types, type_strip_atomic(types, type_id)).data.(ComplexType)
+	return ok
+}
+
+// x86_complex_element is the type of one half of a complex value, which is what
+// the two reals are stored as.
+x86_complex_element :: proc(types: ^Types, type_id: TypeId) -> TypeId {
+	switch type_size(types, type_strip_atomic(types, type_id)) {
+	case 8:
+		return TYPE_FLOAT
+	case:
+		return TYPE_DOUBLE
+	}
+}
+
+// x86_copy_complex copies one complex value over another, both of them objects.
+x86_copy_complex :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
+	x86_addr(f, expression.target)
+	x86_emit(f, "pushq %%rax")
+	x86_complex_address(f, expression.value, f.c.ast.nodes[expression.target].type)
+	x86_emit(f, "movq %%rax, %%rsi")
+	x86_emit(f, "popq %%rdi")
+	x86_emit(f, "movq %%rdi, %%rax")
+	x86_emit(f, "movq $16, %%rcx")
+	x86_emit(f, "rep movsb")
+}
+
+// x86_complex_address leaves the address of a value's two reals in %rax. A value
+// that is a real number stands in for a complex one with a zero imaginary half,
+// so its halves are built in the slot the frame layout gave it.
+x86_complex_address :: proc(f: ^X86, value: NodeId, complex_type: TypeId) {
+	types := &f.c.pool.types
+	if x86_is_complex(types, f.c.ast.nodes[value].type) {
+		x86_expr(f, value)
+		return
+	}
+	offset := f.temp_slots[value]
+	element := x86_complex_element(types, complex_type)
+	x86_expr_as_double(f, value)
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_store_float(f, element)
+	x86_emit(f, "movq $0, 8(%%rcx)")
+	x86_emit(f, "movq %%rcx, %%rax")
+}
+
+// x86_complex_cast converts a real value into a complex one and back, which is
+// the only conversion a complex value takes part in.
+x86_complex_cast :: proc(f: ^X86, node, operand: NodeId, from, to: TypeId) {
+	types := &f.c.pool.types
+	switch {
+	case x86_is_complex(types, to) && !x86_is_complex(types, from):
+		x86_complex_from_real(f, node, operand, to)
+	case x86_is_complex(types, from) && !x86_is_complex(types, to):
+		x86_complex_to_real(f, operand, to)
+	case:
+		// Both are complex: the two halves are already the common type.
+		x86_expr(f, operand)
+	}
+}
+
+// x86_complex_from_real builds the value of a real number as a complex one: the
+// number is the real half and the imaginary half is zero.
+x86_complex_from_real :: proc(f: ^X86, node, operand: NodeId, to: TypeId) {
+	element := x86_complex_element(&f.c.pool.types, to)
+	offset := f.temp_slots[node]
+	x86_expr_as_double(f, operand)
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_store_float(f, element)
+	x86_emit(f, "movq $0, 8(%%rcx)")
+	x86_emit(f, "movq %%rcx, %%rax")
+}
+
+// x86_complex_to_real drops the imaginary half and converts the real one.
+x86_complex_to_real :: proc(f: ^X86, operand: NodeId, to: TypeId) {
+	types := &f.c.pool.types
+	x86_expr(f, operand)
+	x86_load_float(f, x86_complex_element(types, f.c.ast.nodes[operand].type))
+	if !x86_is_float(types, to) {
+		x86_double_to_int(f, to)
+	}
+}
+
+// x86_complex_binary combines two complex values. Each side leaves the address
+// of its two reals in %rax, and the result is built in the node's frame slot.
+x86_complex_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
+	x86_complex_address(f, expression.left, f.c.ast.nodes[node].type)
+	x86_emit(f, "pushq %%rax")
+	x86_complex_address(f, expression.right, f.c.ast.nodes[node].type)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "popq %%rax")
+	#partial switch expression.op {
+	case .Add:
+		x86_complex_sum(f, node, "addsd")
+	case .Sub:
+		x86_complex_sum(f, node, "subsd")
+	case .Mul:
+		x86_complex_mul(f, node)
+	case .Div:
+		x86_complex_div(f, node)
+	case .Equal, .NotEqual:
+		x86_complex_equal(f, expression.op == .NotEqual)
+	case:
+		codegen_error(f.c, node, "this operator is not supported on a complex value")
+	}
+}
+
+// x86_complex_sum adds or subtracts two complex values a half at a time.
+x86_complex_sum :: proc(f: ^X86, node: NodeId, opcode: string) {
+	offset := f.temp_slots[node]
+	x86_emit(f, "movsd (%%rax), %%xmm0")
+	x86_emit(f, "%s (%%rcx), %%xmm0", opcode)
+	x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset)
+	x86_emit(f, "movsd 8(%%rax), %%xmm0")
+	x86_emit(f, "%s 8(%%rcx), %%xmm0", opcode)
+	x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset - 8)
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+}
+
+// x86_complex_mul multiplies two complex values: the real half is
+// a.re*b.re - a.im*b.im and the imaginary half a.re*b.im + a.im*b.re.
+x86_complex_mul :: proc(f: ^X86, node: NodeId) {
+	offset := f.temp_slots[node]
+	x86_complex_load_halves(f)
+	x86_emit(f, "movsd %%xmm0, %%xmm4")
+	x86_emit(f, "mulsd %%xmm2, %%xmm4")
+	x86_emit(f, "movsd %%xmm1, %%xmm5")
+	x86_emit(f, "mulsd %%xmm3, %%xmm5")
+	x86_emit(f, "subsd %%xmm5, %%xmm4")
+	x86_emit(f, "mulsd %%xmm3, %%xmm0")
+	x86_emit(f, "mulsd %%xmm2, %%xmm1")
+	x86_emit(f, "addsd %%xmm1, %%xmm0")
+	x86_complex_store_halves(f, offset)
+}
+
+// x86_complex_div divides two complex values by the formulas of Annex G, with
+// the squared modulus of the divisor as the denominator.
+x86_complex_div :: proc(f: ^X86, node: NodeId) {
+	offset := f.temp_slots[node]
+	x86_complex_load_halves(f)
+	// xmm4 = b.re*b.re + b.im*b.im
+	x86_emit(f, "movsd %%xmm2, %%xmm4")
+	x86_emit(f, "mulsd %%xmm2, %%xmm4")
+	x86_emit(f, "movsd %%xmm3, %%xmm5")
+	x86_emit(f, "mulsd %%xmm3, %%xmm5")
+	x86_emit(f, "addsd %%xmm5, %%xmm4")
+	// xmm5 = (a.re*b.re + a.im*b.im) / denom
+	x86_emit(f, "movsd %%xmm0, %%xmm5")
+	x86_emit(f, "mulsd %%xmm2, %%xmm5")
+	x86_emit(f, "movsd %%xmm1, %%xmm6")
+	x86_emit(f, "mulsd %%xmm3, %%xmm6")
+	x86_emit(f, "addsd %%xmm6, %%xmm5")
+	x86_emit(f, "divsd %%xmm4, %%xmm5")
+	// xmm1 = (a.im*b.re - a.re*b.im) / denom
+	x86_emit(f, "mulsd %%xmm2, %%xmm1")
+	x86_emit(f, "mulsd %%xmm3, %%xmm0")
+	x86_emit(f, "subsd %%xmm0, %%xmm1")
+	x86_emit(f, "divsd %%xmm4, %%xmm1")
+	x86_emit(f, "movsd %%xmm5, -%d(%%rbp)", offset)
+	x86_emit(f, "movsd %%xmm1, -%d(%%rbp)", offset - 8)
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+}
+
+// x86_complex_load_halves reads a into xmm0/xmm1 and b into xmm2/xmm3, with the
+// addresses the caller left in %rax and %rcx.
+x86_complex_load_halves :: proc(f: ^X86) {
+	x86_emit(f, "movsd (%%rax), %%xmm0")
+	x86_emit(f, "movsd 8(%%rax), %%xmm1")
+	x86_emit(f, "movsd (%%rcx), %%xmm2")
+	x86_emit(f, "movsd 8(%%rcx), %%xmm3")
+}
+
+// x86_complex_store_halves writes the result of a multiplication into the node's
+// slot and leaves its address in %rax.
+x86_complex_store_halves :: proc(f: ^X86, offset: u64) {
+	x86_emit(f, "movsd %%xmm4, -%d(%%rbp)", offset)
+	x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset - 8)
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+}
+
+// x86_complex_equal compares two complex values half by half; a NaN makes them
+// unequal, as it does for a real.
+x86_complex_equal :: proc(f: ^X86, different: bool) {
+	x86_emit(f, "movsd (%%rax), %%xmm0")
+	x86_emit(f, "ucomisd (%%rcx), %%xmm0")
+	x86_emit(f, "setne %%r8b")
+	x86_emit(f, "setp %%r9b")
+	x86_emit(f, "orb %%r9b, %%r8b")
+	x86_emit(f, "movsd 8(%%rax), %%xmm0")
+	x86_emit(f, "ucomisd 8(%%rcx), %%xmm0")
+	x86_emit(f, "setne %%r9b")
+	x86_emit(f, "setp %%r10b")
+	x86_emit(f, "orb %%r10b, %%r9b")
+	x86_emit(f, "orb %%r9b, %%r8b")
+	x86_emit(f, "movzbq %%r8b, %%rax")
+	if !different {
+		x86_emit(f, "xorq $1, %%rax")
+	}
+}
+
+// x86_complex_test is the truth value of a complex value: false only when both
+// halves are zero.
+x86_complex_test :: proc(f: ^X86, node: NodeId) {
+	x86_expr(f, node)
+	x86_emit(f, "movsd (%%rax), %%xmm0")
+	x86_emit(f, "movsd 8(%%rax), %%xmm1")
+	x86_emit(f, "orpd %%xmm1, %%xmm0")
+	x86_emit(f, "xorpd %%xmm1, %%xmm1")
+	x86_emit(f, "ucomisd %%xmm1, %%xmm0")
+	x86_emit(f, "setne %%al")
+	x86_emit(f, "setp %%cl")
+	x86_emit(f, "orb %%cl, %%al")
+	x86_emit(f, "movzbq %%al, %%rax")
+}
+
+// x86_complex_compound writes "a += b" and its relatives: the operation is done
+// into the node's slot and the result copied back over the target.
+x86_complex_compound :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_id: TypeId) {
+	x86_addr(f, expression.target)
+	x86_emit(f, "pushq %%rax")
+	x86_complex_address(f, expression.value, type_id)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "popq %%rax")
+	#partial switch expression.op {
+	case .AddAssign:
+		x86_complex_sum(f, node, "addsd")
+	case .SubAssign:
+		x86_complex_sum(f, node, "subsd")
+	case .MulAssign:
+		x86_complex_mul(f, node)
+	case .DivAssign:
+		x86_complex_div(f, node)
+	case:
+		codegen_error(f.c, node, "this compound assignment is not supported on a complex value")
+	}
+	x86_emit(f, "movq %%rax, %%rsi")
+	x86_addr(f, expression.target)
+	x86_emit(f, "movq %%rax, %%rdi")
+	x86_emit(f, "movq $16, %%rcx")
+	x86_emit(f, "rep movsb")
+}
+
+// x86_complex_negate flips the sign bit of both halves, which keeps the sign of
+// a zero as C asks.
+x86_complex_negate :: proc(f: ^X86, node: NodeId, operand: NodeId) {
+	offset := f.temp_slots[node]
+	x86_expr(f, operand)
+	x86_emit(f, "movq $-9223372036854775808, %%r11")
+	x86_emit(f, "movq %%r11, %%xmm2")
+	x86_emit(f, "movsd (%%rax), %%xmm0")
+	x86_emit(f, "xorpd %%xmm2, %%xmm0")
+	x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset)
+	x86_emit(f, "movsd 8(%%rax), %%xmm0")
+	x86_emit(f, "xorpd %%xmm2, %%xmm0")
+	x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset - 8)
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+}

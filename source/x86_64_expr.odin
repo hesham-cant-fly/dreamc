@@ -246,7 +246,7 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	case UnaryExpr:
 		x86_unary(f, node, data)
 	case CastExpr:
-		x86_cast(f, data.operand, f.c.ast.nodes[data.operand].type, f.c.ast.nodes[node].type)
+		x86_cast(f, node, data.operand, f.c.ast.nodes[data.operand].type, f.c.ast.nodes[node].type)
 	case BinaryExpr:
 		x86_binary(f, node, data)
 	case AssignExpr:
@@ -328,7 +328,7 @@ x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 		x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
 		return
 	}
-	if type_is_array(&f.c.pool.types, type_id) {
+	if type_is_array(&f.c.pool.types, type_id) || x86_is_complex(&f.c.pool.types, type_id) {
 		x86_ident_addr(f, node, expression)
 		return
 	}
@@ -373,8 +373,12 @@ x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 			x86_load_typed(f, f.c.ast.nodes[node].type)
 		}
 	case .Plus:
-		x86_expr(f, expression.operand)
+		x86_expr(f, expression.operand) // a complex value keeps its address
 	case .Minus:
+		if x86_is_complex(types, f.c.ast.nodes[node].type) {
+			x86_complex_negate(f, node, expression.operand)
+			return
+		}
 		if x86_is_float(types, f.c.ast.nodes[node].type) {
 			x86_expr(f, expression.operand)
 			x86_float_negate(f)
@@ -435,6 +439,10 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	}
 	left_type := f.c.ast.nodes[expression.left].type
 	right_type := f.c.ast.nodes[expression.right].type
+	if x86_is_complex(types, left_type) || x86_is_complex(types, right_type) {
+		x86_complex_binary(f, node, expression)
+		return
+	}
 	if x86_is_float(types, left_type) || x86_is_float(types, right_type) {
 		x86_float_binary(f, node, expression)
 		return
@@ -577,6 +585,10 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		x86_copy_record(f, expression)
 		return
 	}
+	if x86_is_complex(&f.c.pool.types, target_type) {
+		x86_copy_complex(f, node, expression)
+		return
+	}
 	if x86_is_float(&f.c.pool.types, target_type) {
 		x86_expr_as_double(f, expression.value)
 		x86_addr(f, expression.target)
@@ -586,7 +598,11 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 	}
 	x86_addr(f, expression.target)
 	x86_emit(f, "pushq %%rax")
-	x86_expr(f, expression.value)
+	if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[expression.value].type) {
+		x86_complex_to_real(f, expression.value, type_id)
+	} else {
+		x86_expr(f, expression.value)
+	}
 	x86_emit(f, "popq %%rcx")
 	x86_store(f, type_id)
 }
@@ -594,6 +610,10 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 // x86_compound_assign writes "a += b" and its relatives: the value of the
 // target is read, combined with the right side and stored back.
 x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_id: TypeId) {
+	if x86_is_complex(&f.c.pool.types, type_id) {
+		x86_complex_compound(f, node, expression, type_id)
+		return
+	}
 	if x86_is_float(&f.c.pool.types, type_id) {
 		x86_float_compound_assign(f, expression, type_id)
 		return

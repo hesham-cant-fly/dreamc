@@ -27,12 +27,14 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    arithmetic, comparisons, conversions and parameters work; the value is held and
    computed as a double, which is the precision it has here (see the code
    generation section below)
-** PART _Complex is parsed, typed and laid out (sizeof is right, 16 bytes for
-   _Complex double), and a real value assigned to one compiles, but the imaginary
-   half is not carried: an assignment from a real number leaves the second half
-   untouched, and arithmetic on two complex values works on the real halves only.
-   What is missing is the second half in the backend: two doubles per value, added
-   and subtracted in pairs, multiplied and divided by the formulas of Annex G
+** PART _Complex double works end to end: assignment from a real and from
+   another complex value, the conversion back to a real, + - * / with the formulas
+   of Annex G, == and !=, unary minus, compound assignment, a condition's truth
+   value, and a complex argument and result. What is not done is the other two
+   complex types: _Complex float and _Complex long double are sized and laid out
+   right, but the arithmetic assumes two 8 byte halves, so a _Complex float loses
+   its imaginary half (it sits at 4 bytes, not 8) and a _Complex long double puts
+   it at the wrong offset (its halves are 16 bytes)
 ** DONE Structures, unions, enumerations, pointers, arrays, function types
 ** DONE Variable length arrays: the bound is typed as a value, the size is
    computed at run time, and the object lives in memory taken from the stack at

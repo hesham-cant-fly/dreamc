@@ -26,6 +26,11 @@ x86_is_float :: proc(types: ^Types, type_id: TypeId) -> bool {
 // %xmm0 as a double, converting an integer when the expression has one.
 x86_expr_as_double :: proc(f: ^X86, node: NodeId) {
 	type_id := f.c.ast.nodes[node].type
+	// A complex value is a double when only its real half is wanted.
+	if x86_is_complex(&f.c.pool.types, type_id) {
+		x86_complex_to_real(f, node, TYPE_DOUBLE)
+		return
+	}
 	x86_expr(f, node)
 	if !x86_is_float(&f.c.pool.types, type_id) {
 		x86_int_to_double(f, type_id)
@@ -298,6 +303,9 @@ x86_float_test :: proc(f: ^X86) {
 // x86_load_typed loads the object at the address in %rax, into %xmm0 when it is
 // a floating point object and into %rax otherwise.
 x86_load_typed :: proc(f: ^X86, type_id: TypeId) {
+	if x86_is_complex(&f.c.pool.types, type_id) {
+		return // two reals stay where they are; the value is their address
+	}
 	if x86_is_float(&f.c.pool.types, type_id) {
 		x86_load_float(f, type_id)
 		return
@@ -307,14 +315,18 @@ x86_load_typed :: proc(f: ^X86, type_id: TypeId) {
 
 // x86_cast converts the value of an expression from one type to another, taking
 // the floating point cases as well as the integer ones.
-x86_cast :: proc(f: ^X86, node: NodeId, from, to: TypeId) {
+x86_cast :: proc(f: ^X86, node: NodeId, operand: NodeId, from, to: TypeId) {
 	types := &f.c.pool.types
+	if x86_is_complex(types, from) || x86_is_complex(types, to) {
+		x86_complex_cast(f, node, operand, from, to)
+		return
+	}
 	if x86_is_float(types, from) || x86_is_float(types, to) {
-		x86_expr(f, node)
+		x86_expr(f, operand)
 		x86_float_cast(f, from, to)
 		return
 	}
-	x86_expr(f, node)
+	x86_expr(f, operand)
 	x86_convert(f, from, to)
 }
 
@@ -322,6 +334,10 @@ x86_cast :: proc(f: ^X86, node: NodeId, from, to: TypeId) {
 // %rax: a floating point condition is true when it is not zero, a NaN included.
 x86_condition :: proc(f: ^X86, node: NodeId) {
 	type_id := f.c.ast.nodes[node].type
+	if x86_is_complex(&f.c.pool.types, type_id) {
+		x86_complex_test(f, node)
+		return
+	}
 	if x86_is_float(&f.c.pool.types, type_id) {
 		x86_expr_as_double(f, node)
 		x86_float_test(f)

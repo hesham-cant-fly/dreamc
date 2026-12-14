@@ -497,7 +497,7 @@ sema_init_value :: proc(s: ^Sema, type_id: TypeId, init: NodeId) {
 	}
 	#partial switch data in types_get(types, type_id).data {
 	case ArrayType:
-		sema_init_array(s, data, init_list)
+		sema_init_array(s, type_id, data, init_list)
 	case RecordType:
 		sema_init_record(s, type_id, data, init_list)
 	case:
@@ -540,17 +540,38 @@ sema_init_string :: proc(s: ^Sema, array: ArrayType, literal: StringLiteral, ini
 }
 
 @(private = "file")
-sema_init_array :: proc(s: ^Sema, array: ArrayType, init: InitList) {
+sema_init_array :: proc(s: ^Sema, type_id: TypeId, array: ArrayType, init: InitList) {
 	position := u64(0)
 	for item in ast_list(s.ast, init.items) {
+		data := s.ast.nodes[item].data.(InitItem)
 		position = sema_init_item_index(s, item, position)
 		if array.kind == .Fixed && position >= array.count {
 			sema_error(s, item, "this array has only %d elements", array.count)
 			return
 		}
-		sema_init_value(s, array.element, s.ast.nodes[item].data.(InitItem).value)
+		if len(ast_list(s.ast, data.designators)) > 0 {
+			sema_init_designator_chain(s, type_id, item, data.value)
+			position += 1
+			continue
+		}
+		sema_init_value(s, array.element, data.value)
 		position += 1
 	}
+}
+
+// sema_init_designator_chain checks the value of an item against the type its whole
+// chain of designators ends at, starting from the aggregate being initialized: in
+// "[1][0] = 5" the 5 is checked against an element of an element (6.7.8).
+sema_init_designator_chain :: proc(s: ^Sema, type_id: TypeId, item: NodeId, value: NodeId) {
+	current := type_id
+	for designator in ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators) {
+		next, ok := sema_designated_member(s, current, designator, item)
+		if !ok {
+			return
+		}
+		current = next
+	}
+	sema_init_value(s, current, value)
 }
 
 @(private = "file")
@@ -564,7 +585,12 @@ sema_init_record :: proc(s: ^Sema, type_id: TypeId, record: RecordType, init: In
 			sema_error(s, item, "%s has only %d member%s", type_string(s, type_id), len(fields), len(fields) == 1 ? "" : "s")
 			return
 		}
-		sema_init_designated_value(s, fields[position].type, item, data.value)
+		if len(ast_list(s.ast, data.designators)) > 0 {
+			sema_init_designator_chain(s, type_id, item, data.value)
+			position += 1
+			continue
+		}
+		sema_init_value(s, fields[position].type, data.value)
 		position += 1
 	}
 }

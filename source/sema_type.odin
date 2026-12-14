@@ -173,6 +173,7 @@ sema_record_type :: proc(s: ^Sema, id: NodeId, record: StructType) -> TypeId {
 	if record.name == "" {
 		fields := sema_record_fields(s, record)
 		defer delete(fields)
+		sema_check_flexible_member(s, id, fields[:])
 		type_id := types_add_record(&s.pool.types, kind, name)
 		types_complete_record(&s.pool.types, type_id, fields[:])
 		return type_id
@@ -187,8 +188,26 @@ sema_record_type :: proc(s: ^Sema, id: NodeId, record: StructType) -> TypeId {
 	}
 	fields := sema_record_fields(s, record)
 	defer delete(fields)
+	sema_check_flexible_member(s, id, fields[:])
 	types_complete_record(&s.pool.types, type_id, fields[:])
 	return type_id
+}
+
+// sema_check_flexible_member checks a member of unknown size, which C calls a
+// flexible array member: it has to be the last member of a struct, and something
+// has to come before it (6.7.2.1).
+sema_check_flexible_member :: proc(s: ^Sema, id: NodeId, fields: []RecordField) {
+	types := &s.pool.types
+	for field, index in fields {
+		if type_size(types, field.type) != 0 {
+			continue
+		}
+		if index + 1 < len(fields) {
+			sema_error(s, id, "a member of unknown size must be the last member")
+		} else if index == 0 {
+			sema_error(s, id, "a flexible array member needs a member before it")
+		}
+	}
 }
 
 // sema_record_fields lays out the members of a struct or union body.

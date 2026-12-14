@@ -14,22 +14,24 @@
    beyond the locked instruction), and the items further down the file.
 * Lexer
 ** TODO Preprocessor support
-*** TODO -isystem (not added: only -I was wanted for now)
-*** TODO Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
+*** DONE -isystem, searched after the -I directories
+*** DONE Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
 *** DONE #line, #pragma (kept in the -E output), _Pragma
 *** TODO Notes in diagnostics for tokens from macros ("in expansion of macro X")
 
 * Parser
 ** DONE Declarations, declarators, statements, expressions, initializers
 ** DONE --ast prints the tree as JSON, --ast --check prints it after type checking
-** TODO Recovery: the first syntax error stops the parse, one error at a time
-** TODO _Generic is parsed and typed, but nothing records which association won
+** DONE Recovery: the parser recovers from a bad declaration or statement and
+   keeps reading, so one run reports more than the first error
+** DONE _Generic: the checker types the association it picks and code generation
+   generates that one
 
 * Type checker
 ** DONE Scopes, typedef names, struct/union/enum tags, enumerators
 ** DONE Types of declarations and of every expression, usual arithmetic conversions
 ** DONE Assignment, argument, return and initializer checks
 ** DONE Integer constant expressions: array sizes, case labels, enum values, sizeof, _Alignof, _Static_assert
-** TODO Nested aggregate initializers and designators that move to another member
-** TODO Variable length arrays and flexible array members
+** DONE Nested aggregate initializers and designators that move to another member
+** DONE Variable length arrays, and flexible array members (checked to be last)
 ** TODO Redeclarations of an object with a different type

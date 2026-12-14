@@ -345,6 +345,8 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 	if lexer_line_ends(pp.lexer) {
 		return // the null directive, a # alone on its line
 	}
+	// Whether the group being read is skipped is decided before the directive
+	// runs, because a conditional changes it.
 	skipping := pp_skipping(pp)
 	name_token := lexer_next(pp.lexer)
 	name := pp_text(pp, name_token)
@@ -353,88 +355,33 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 	if file.guard_state == 0 && name != "ifndef" {
 		file.guard_state = 3
 	}
-	include: Include
+	include := directive_run(pp, name, span, name_token, file, skipping)
+	skip_line_rest(pp)
+	guard_close(pp, file)
+	if include.ok {
+		do_include(pp, include)
+	}
+}
 
+// directive_run carries out the one directive the parser is looking at. Each
+// directive has its own procedure; this is the table that picks it.
+directive_run :: proc(
+	pp: ^Preprocessor,
+	name: string,
+	span: Span,
+	name_token: Token,
+	file: ^IncludeFile,
+	skipping: bool,
+) -> (include: Include) {
 	switch name {
-	case "if":
-		if skipping {
-			skip_line_rest(pp)
-			push_cond(pp, span, false)
-		} else {
-			push_cond(pp, span, eval_if(pp, span))
-		}
-	case "ifdef", "ifndef":
-		value := false
-		guard := NULL_STRING
-		if skipping {
-			skip_line_rest(pp)
-		} else if lexer_line_ends(pp.lexer) {
-			diag_error(pp.diags, span, "macro name missing after #%s", name)
-		} else {
-			token := lexer_next(pp.lexer)
-			if key, ok := ident_key(pp, token); ok {
-				_, defined := pp.macros[key]
-				value = name == "ifdef" ? defined : !defined
-				guard = key
-			} else {
-				diag_error(pp.diags, token.span, "macro name must be an identifier")
-			}
-			warn_extra(pp, name, true)
-		}
-		push_cond(pp, span, value)
-		if file.guard_state == 0 {
-			if guard != NULL_STRING && len(pp.conds) == file.cond_base + 1 {
-				file.guard_state = 1
-				file.guard = guard
-				file.guard_depth = len(pp.conds)
-			} else {
-				file.guard_state = 3
-			}
-		}
+	case "if", "ifdef", "ifndef":
+		directive_conditional(pp, name, span, file, skipping)
 	case "elif":
-		if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
-			diag_error(pp.diags, span, "#elif without #if")
-			break
-		}
-		index := len(pp.conds) - 1
-		if file.guard_state == 1 && len(pp.conds) == file.guard_depth {
-			file.guard_state = 3
-		}
-		if pp.conds[index].seen_else {
-			diag_error(pp.diags, span, "#elif after #else")
-			pp.conds[index].taking = false
-		} else if !pp.conds[index].parent_active || pp.conds[index].taken {
-			pp.conds[index].taking = false
-		} else {
-			value := eval_if(pp, span)
-			pp.conds[index].taking = value
-			pp.conds[index].taken = value
-		}
+		directive_elif(pp, span, file)
 	case "else":
-		if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
-			diag_error(pp.diags, span, "#else without #if")
-			break
-		}
-		index := len(pp.conds) - 1
-		if file.guard_state == 1 && len(pp.conds) == file.guard_depth {
-			file.guard_state = 3
-		}
-		warn_extra(pp, name, pp.conds[index].parent_active)
-		if pp.conds[index].seen_else {
-			diag_error(pp.diags, span, "#else after #else")
-			pp.conds[index].taking = false
-		} else {
-			pp.conds[index].taking = pp.conds[index].parent_active && !pp.conds[index].taken
-			pp.conds[index].taken = true
-		}
-		pp.conds[index].seen_else = true
+		directive_else(pp, name, span, file)
 	case "endif":
-		if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
-			diag_error(pp.diags, span, "#endif without #if")
-			break
-		}
-		warn_extra(pp, name, pp.conds[len(pp.conds) - 1].parent_active)
-		pop(&pp.conds)
+		directive_endif(pp, span, file)
 	case "define":
 		if !skipping {
 			directive_define(pp, span)
@@ -452,39 +399,158 @@ handle_directive :: proc(pp: ^Preprocessor, hash: Token) {
 			diag_warning(pp.diags, span, "#line is not supported yet and is ignored")
 		}
 	case "pragma":
-		// Only "once" means something so far, the rest is ignored.
-		if !skipping && !lexer_line_ends(pp.lexer) {
-			if token := lexer_next(pp.lexer); pp_text(pp, token) == "once" {
-				pp.once[file.lexer.id] = true
-			}
-		}
+		directive_pragma(pp, file, skipping)
 	case "error", "warning":
-		if !skipping {
-			message := strings.trim_space(rest_of_line_text(pp, name_token.span.end))
-			skip_line_rest(pp)
-			if name == "error" {
-				diag_error(pp.diags, span, "#error %s", message)
-			} else {
-				diag_warning(pp.diags, span, "#warning %s", message)
-			}
-		}
+		directive_diagnostic(pp, name, span, name_token, skipping)
 	case:
 		if !skipping {
 			diag_error(pp.diags, name_token.span, "invalid preprocessing directive #%s", name)
 		}
 	}
-	skip_line_rest(pp)
-	if file.guard_state == 1 && len(pp.conds) < file.guard_depth {
-		// The #endif of the guard. It is a guard when nothing follows it.
-		lexer_line_ends(file.lexer)
-		file.guard_state = file.lexer.pos >= len(file.lexer.source) ? 2 : 3
+	return include
+}
+
+// directive_conditional reads #if, #ifdef and #ifndef.
+directive_conditional :: proc(pp: ^Preprocessor, name: string, span: Span, file: ^IncludeFile, skipping: bool) {
+	if skipping {
+		skip_line_rest(pp)
+		push_cond(pp, span, false)
+		return
 	}
-	if include.ok {
-		do_include(pp, include)
+	if name == "if" {
+		push_cond(pp, span, eval_if(pp, span))
+		return
+	}
+	guard := NULL_STRING
+	value := directive_defined(pp, name, span, &guard)
+	push_cond(pp, span, value)
+	guard_note(pp, file, guard)
+}
+
+// directive_defined reads the macro name of an #ifdef or #ifndef and returns
+// whether the group is taken. It hands back the name for the include guard
+// check, or NULL_STRING when the name was not an identifier.
+directive_defined :: proc(pp: ^Preprocessor, name: string, span: Span, guard: ^StringId) -> bool {
+	if lexer_line_ends(pp.lexer) {
+		diag_error(pp.diags, span, "macro name missing after #%s", name)
+		return false
+	}
+	token := lexer_next(pp.lexer)
+	key, ok := ident_key(pp, token)
+	if !ok {
+		diag_error(pp.diags, token.span, "macro name must be an identifier")
+		return false
+	}
+	_, defined := pp.macros[key]
+	guard^ = key
+	warn_extra(pp, name, true)
+	return name == "ifdef" ? defined : !defined
+}
+
+// guard_note records that a file may be wrapped in an include guard.
+guard_note :: proc(pp: ^Preprocessor, file: ^IncludeFile, guard: StringId) {
+	if file.guard_state != 0 {
+		return
+	}
+	if guard != NULL_STRING && len(pp.conds) == file.cond_base + 1 {
+		file.guard_state = 1
+		file.guard = guard
+		file.guard_depth = len(pp.conds)
+		return
+	}
+	file.guard_state = 3
+}
+
+// guard_close notes that the #endif of a possible include guard was read, and
+// decides whether it was one: it is when nothing follows it in the file.
+guard_close :: proc(pp: ^Preprocessor, file: ^IncludeFile) {
+	if file.guard_state != 1 || len(pp.conds) >= file.guard_depth {
+		return
+	}
+	lexer_line_ends(file.lexer)
+	file.guard_state = file.lexer.pos >= len(file.lexer.source) ? 2 : 3
+}
+
+// directive_elif reads #elif.
+directive_elif :: proc(pp: ^Preprocessor, span: Span, file: ^IncludeFile) {
+	if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
+		diag_error(pp.diags, span, "#elif without #if")
+		return
+	}
+	index := len(pp.conds) - 1
+	if file.guard_state == 1 && len(pp.conds) == file.guard_depth {
+		file.guard_state = 3
+	}
+	if pp.conds[index].seen_else {
+		diag_error(pp.diags, span, "#elif after #else")
+		pp.conds[index].taking = false
+		return
+	}
+	if !pp.conds[index].parent_active || pp.conds[index].taken {
+		pp.conds[index].taking = false
+		return
+	}
+	value := eval_if(pp, span)
+	pp.conds[index].taking = value
+	pp.conds[index].taken = value
+}
+
+// directive_else reads #else.
+directive_else :: proc(pp: ^Preprocessor, name: string, span: Span, file: ^IncludeFile) {
+	if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
+		diag_error(pp.diags, span, "#else without #if")
+		return
+	}
+	index := len(pp.conds) - 1
+	if file.guard_state == 1 && len(pp.conds) == file.guard_depth {
+		file.guard_state = 3
+	}
+	warn_extra(pp, name, pp.conds[index].parent_active)
+	if pp.conds[index].seen_else {
+		diag_error(pp.diags, span, "#else after #else")
+		pp.conds[index].taking = false
+	} else {
+		pp.conds[index].taking = pp.conds[index].parent_active && !pp.conds[index].taken
+		pp.conds[index].taken = true
+	}
+	pp.conds[index].seen_else = true
+}
+
+// directive_endif reads #endif.
+directive_endif :: proc(pp: ^Preprocessor, span: Span, file: ^IncludeFile) {
+	if len(pp.conds) <= file.cond_base { // a file can not close the groups of its includer
+		diag_error(pp.diags, span, "#endif without #if")
+		return
+	}
+	warn_extra(pp, "endif", pp.conds[len(pp.conds) - 1].parent_active)
+	pop(&pp.conds)
+}
+
+// directive_pragma reads #pragma, of which only "once" means something so far.
+directive_pragma :: proc(pp: ^Preprocessor, file: ^IncludeFile, skipping: bool) {
+	if skipping || lexer_line_ends(pp.lexer) {
+		return
+	}
+	token := lexer_next(pp.lexer)
+	if pp_text(pp, token) == "once" {
+		pp.once[file.lexer.id] = true
 	}
 }
 
-@(private = "file")
+// directive_diagnostic reads #error and #warning.
+directive_diagnostic :: proc(pp: ^Preprocessor, name: string, span: Span, name_token: Token, skipping: bool) {
+	if skipping {
+		return
+	}
+	message := strings.trim_space(rest_of_line_text(pp, name_token.span.end))
+	skip_line_rest(pp)
+	if name == "error" {
+		diag_error(pp.diags, span, "#error %s", message)
+		return
+	}
+	diag_warning(pp.diags, span, "#warning %s", message)
+}
+
 push_cond :: proc(pp: ^Preprocessor, span: Span, value: bool) {
 	parent := !pp_skipping(pp)
 	append(&pp.conds, Cond{span = span, parent_active = parent, taking = parent && value, taken = value || !parent})

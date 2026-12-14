@@ -187,8 +187,11 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    error
 ** DONE Designators in any order, nested inside a member or an array element
 ** DONE A union initializes its first member, and a designator picks another one
-** TODO A designator that names a union member picks the wrong member: "union U u
-   = {.f = 1.5f}" compiles and the value read back is not the one written
+** DONE A designator that names a union member picks that member, and a floating
+   point member is written from %xmm0 rather than from %rax, which it was not: a
+   "float" member of a struct or union took the address instead of the value, and a
+   floating point initial value of an object with static storage duration was
+   refused as not a constant
 ** DONE Fewer initializers than members leaves the rest zero, for an array and for
    a struct
 ** DONE More initializers than an array holds is an error

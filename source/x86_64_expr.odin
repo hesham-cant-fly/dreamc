@@ -1197,6 +1197,16 @@ x86_init_item :: proc(f: ^X86, value: NodeId, type_id: TypeId, offset: u64) {
 		x86_init_list(f, f.c.ast.nodes[value].data.(InitList), type_id, offset)
 		return
 	}
+	if x86_is_float(&f.c.pool.types, type_id) {
+		// A floating point member is written from %xmm0, not from %rax.
+		x86_expr_as_double(f, value)
+		x86_emit(f, "movq (%%rsp), %%rcx")
+		if offset > 0 {
+			x86_emit(f, "addq $%d, %%rcx", offset)
+		}
+		x86_store_float(f, type_id)
+		return
+	}
 	x86_expr(f, value)
 	x86_emit(f, "movq (%%rsp), %%rcx")
 	if offset > 0 {
@@ -1320,6 +1330,21 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 	return "", false
 }
 
+// x86_global_float writes a floating point initial value as the bits the object
+// holds, since .data takes bytes and not numbers.
+x86_global_float :: proc(f: ^X86, node: NodeId, literal: FloatLiteral, type_id: TypeId) {
+	value, ok := number_parse_float(literal.text)
+	if !ok {
+		codegen_error(f.c, node, "cannot read the floating point constant %s", literal.text)
+		return
+	}
+	if type_size(&f.c.pool.types, type_id) == 4 {
+		fmt.sbprintf(f.b, "\t.long %d\n", transmute(u32)f32(value))
+		return
+	}
+	fmt.sbprintf(f.b, "\t.quad %d\n", transmute(u64)value)
+}
+
 // x86_global_string writes an array of char that a string literal initializes: the
 // characters, the null that ends them, and zeros to the end of the array.
 x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
@@ -1336,6 +1361,10 @@ x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
 x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 	if label, is_address := x86_global_address(f, init); is_address {
 		fmt.sbprintf(f.b, "\t.quad %s\n", label)
+		return
+	}
+	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
+		x86_global_float(f, init, literal, type_id)
 		return
 	}
 	value, ok := sema_constant(f.c.sema, init)

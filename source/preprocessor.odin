@@ -284,6 +284,8 @@ lex_token :: proc(pp: ^Preprocessor) -> Token {
 			continue
 		case .directive:
 			handle_directive(pp, token)
+		case .pragma:
+			handle_pragma_operator(pp)
 		case .keep:
 			return token
 		}
@@ -297,6 +299,7 @@ TokenState :: enum {
 	drop,      // it is not part of the program text
 	directive, // it starts a directive line
 	left_file, // the file that held it is used up
+	pragma,    // it is _Pragma, which is a pragma written as an operator
 	eof,       // the main file is used up
 }
 
@@ -311,6 +314,12 @@ token_state :: proc(pp: ^Preprocessor, token: Token, skipping: bool) -> TokenSta
 	case .Hash:
 		if token.at_line_start {
 			return .directive
+		}
+	case .Identifier:
+		// _Pragma is the operator form of #pragma and may stand anywhere a
+		// directive could (6.10.9).
+		if pp_text(pp, token) == "_Pragma" {
+			return .pragma
 		}
 	}
 	note_guard_text(pp)
@@ -470,7 +479,7 @@ directive_run :: proc(
 		}
 	case "line":
 		if !skipping {
-			diag_warning(pp.diags, span, "#line is not supported yet and is ignored")
+			directive_line(pp, span)
 		}
 	case "pragma":
 		directive_pragma(pp, file, skipping)
@@ -601,6 +610,70 @@ directive_endif :: proc(pp: ^Preprocessor, span: Span, file: ^IncludeFile) {
 }
 
 // directive_pragma reads #pragma, of which only "once" means something so far.
+// directive_line carries out #line: the line after it is numbered as given, and
+// the file may be given another name for what follows (6.10.4).
+@(private = "file")
+directive_line :: proc(pp: ^Preprocessor, span: Span) {
+	file := &pp.files[len(pp.files) - 1]
+	number, ok := pp_line_number(pp)
+	if !ok {
+		diag_error(pp.diags, span, "#line expects a line number")
+		skip_line_rest(pp)
+		return
+	}
+	// The next line is the one the directive names.
+	raw := source_position(pp.diags.manager, file.lexer.id, span.start).line
+	source := source_get(pp.diags.manager, file.lexer.id)
+	source.line_delta = int(number) - raw - 1
+	if !lexer_line_ends(pp.lexer) {
+		if token := lexer_next(pp.lexer); token.kind == .String {
+			// The spelling of a string literal keeps its quotes, and the name of the
+			// file is what is between them.
+			name := pp_text(pp, token)
+			source.display = strings.clone(strings.trim(name, "\""))
+		}
+	}
+	skip_line_rest(pp)
+}
+
+// pp_line_number reads the number of a #line directive.
+@(private = "file")
+pp_line_number :: proc(pp: ^Preprocessor) -> (number: i64, ok: bool) {
+	token := lexer_next(pp.lexer)
+	if token.kind != .Integer {
+		return 0, false
+	}
+	parsed, error := number_parse(pp_text(pp, token))
+	if _, failed := error.?; failed {
+		return 0, false
+	}
+	return i64(parsed.value), true
+}
+
+// handle_pragma_operator carries out _Pragma ( "..." ), the operator form of
+// #pragma: the string says what the directive would have said, so "once" means
+// what #pragma once means (6.10.9). A pragma it does not know is ignored, as C
+// says an implementation does (6.10.6).
+@(private = "file")
+handle_pragma_operator :: proc(pp: ^Preprocessor) {
+	if open := lexer_next(pp.lexer); open.kind != .LParen {
+		diag_error(pp.diags, open.span, "_Pragma expects ( \"...\" )")
+		return
+	}
+	text := lexer_next(pp.lexer)
+	if text.kind != .String {
+		diag_error(pp.diags, text.span, "_Pragma expects a string literal")
+		skip_line_rest(pp)
+		return
+	}
+	if strings.trim(pp_text(pp, text), "\"") == "once" {
+		pp.once[pp.lexer.id] = true
+	}
+	if close := lexer_next(pp.lexer); close.kind != .RParen {
+		diag_error(pp.diags, close.span, "_Pragma expects )")
+	}
+}
+
 directive_pragma :: proc(pp: ^Preprocessor, file: ^IncludeFile, skipping: bool) {
 	if skipping || lexer_line_ends(pp.lexer) {
 		return

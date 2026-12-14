@@ -20,6 +20,10 @@ SourceFile :: struct {
 	path:        string,
 	text:        string,
 	line_starts: [dynamic]int, // byte offset of the first byte of every line
+	// A #line directive renumbers the lines that follow it and may give the file
+	// another name; both are what diagnostics and __LINE__ report (6.10.4).
+	line_delta:  int,
+	display:     string,
 }
 
 SourceManager :: struct {
@@ -87,7 +91,18 @@ source_get :: proc(manager: ^SourceManager, id: SourceId) -> ^SourceFile {
 }
 
 source_path :: proc(manager: ^SourceManager, id: SourceId) -> string {
-	return source_get(manager, id).path
+	file := source_get(manager, id)
+	if len(file.display) > 0 {
+		return file.display
+	}
+	return file.path
+}
+
+// source_raw_line is the line of the file that a reported line number came from,
+// since a #line directive may have renumbered the lines after it.
+source_raw_line :: proc(manager: ^SourceManager, id: SourceId, line: int) -> int {
+	raw := line - source_get(manager, id).line_delta
+	return clamp(raw, 1, source_line_count(manager, id))
 }
 
 source_text :: proc(manager: ^SourceManager, id: SourceId) -> string {
@@ -119,9 +134,11 @@ source_position :: proc(manager: ^SourceManager, id: SourceId, offset: int) -> P
 }
 
 // source_line_text returns the text of a 1-based line, without its newline.
-source_line_text :: proc(manager: ^SourceManager, id: SourceId, line: int) -> string {
+source_line_text :: proc(manager: ^SourceManager, id: SourceId, reported: int) -> string {
 	file := source_get(manager, id)
-	assert(1 <= line && line <= len(file.line_starts))
+	// The line number may have come from a #line directive, so it is mapped back
+	// to the line of the file it really is.
+	line := source_raw_line(manager, id, reported)
 	start := file.line_starts[line - 1]
 	end := len(file.text)
 	if line < len(file.line_starts) {
@@ -170,7 +187,7 @@ span_string :: proc(manager: ^SourceManager, span: Span) -> string {
 
 // The 1-based line and column of the first byte of the span.
 span_start_line :: proc(manager: ^SourceManager, span: Span) -> int {
-	return source_position(manager, span.source, span.start).line
+	return source_position(manager, span.source, span.start).line + source_get(manager, span.source).line_delta
 }
 
 span_start_column :: proc(manager: ^SourceManager, span: Span) -> int {
@@ -180,7 +197,7 @@ span_start_column :: proc(manager: ^SourceManager, span: Span) -> int {
 // The line and column of the end of the span. The end is exclusive, so the
 // column is the one just after the last byte the span covers.
 span_end_line :: proc(manager: ^SourceManager, span: Span) -> int {
-	return source_position(manager, span.source, span.end).line
+	return source_position(manager, span.source, span.end).line + source_get(manager, span.source).line_delta
 }
 
 span_end_column :: proc(manager: ^SourceManager, span: Span) -> int {

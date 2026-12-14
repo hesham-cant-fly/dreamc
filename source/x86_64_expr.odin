@@ -120,6 +120,11 @@ x86_addr :: proc(f: ^X86, node: NodeId) {
 		// %rax, so the result can be read or copied like any other object.
 		x86_call(f, node, data)
 		return
+	case StringLiteral:
+		// The characters of a string literal are an array, and its label is its
+		// address, which is what indexing one needs.
+		x86_emit(f, "leaq %s(%%rip), %%rax", codegen_string_label(f.c, data.value))
+		return
 	case CompoundLiteral:
 		// A compound literal is an object with no name, so it lives in the frame
 		// slot set aside for it and the address of that slot is its address.

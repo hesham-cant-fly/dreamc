@@ -292,6 +292,14 @@ sema_declared_item :: proc(s: ^Sema, declaration: Declaration, item: NodeId, bas
 		alignment := sema_alignment_object(s, declaration, type_id, !s.symbols[id].static_storage)
 		s.symbols[id].alignment = max(s.symbols[id].alignment, alignment)
 	}
+	// A tentative definition with internal linkage may not have an incomplete type:
+	// nothing else can complete it later, since no other translation unit sees it
+	// (6.9.2p3).
+	if id != NO_SYMBOL && init_declarator.init == NULL_NODE && s.symbols[id].static_storage && declaration.specs.storage == .Static {
+		if !type_is_complete(&s.pool.types, type_id) {
+			sema_error(s, declarator, "a static object declared without a value must have a complete type, and %s is not", type_string(s, type_id))
+		}
+	}
 	sema_check_vla(s, item, type_id, declaration.specs.storage, init_declarator.init != NULL_NODE)
 	if init_declarator.init != NULL_NODE {
 		sema_initializer(s, id, type_id, init_declarator.init)

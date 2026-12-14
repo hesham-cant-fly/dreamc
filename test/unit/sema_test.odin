@@ -676,3 +676,20 @@ int main(void) {
 	defer delete(report)
 	testing.expectf(t, ok, "%s", report)
 }
+
+@(test)
+sema_reports_an_incomplete_static_tentative_definition :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// A tentative definition with internal linkage may not have an incomplete type,
+	// since nothing later can complete it (6.9.2p3).
+	report, ok := check_source(&f, "static int a[];\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a static object declared without a value must have a complete type"))
+	parse_fixture_destroy(&f)
+	// A value completes it, and an external one is completed by another declaration.
+	report2, ok2 := check_source(&f, "static int a[] = {1, 2};\nint b[];\nint b[2];\nint main(void) { return a[0] + b[0]; }\n")
+	defer delete(report2)
+	testing.expectf(t, ok2, "%s", report2)
+}

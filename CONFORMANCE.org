@@ -328,6 +328,22 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    negative value to unsigned and back, and the conversions through void * and a
    null pointer constant all behave as the standard says
 
+* Audit of 6.9 external definitions, against the text
+** DONE A definition whose parameter has no name is reported, which 6.9.1p5 asks
+   for and gcc only warns about, and so is a parameter declared twice in one list
+** DONE A tentative definition with internal linkage and an incomplete type,
+   "static int a[];", is reported (6.9.2p3), where it used to be accepted; a value
+   completes it, and an external one is still completed by a later declaration
+** DONE A prototype followed by the definition, a definition with no return value,
+   an extern declaration and the definition that follows it, a tentative definition
+   and the one that fills it in, two definitions of one object, an object declared
+   twice with different types, a function declared twice with different types, an
+   old style definition, an inline definition, and a static object whose type is
+   completed later, all against gcc
+** NOTE A definition declared with external linkage and then declared static is
+   undefined behavior (6.2.2p7), so no diagnostic is required: gcc reports it and
+   this compiler accepts it. Recorded, not changed
+
 * Audit of 6.10 preprocessing, against the text of the standard
 ** DONE Macro expansion: an object-like and a function-like macro, a macro used
    from another one, arguments expanded before they are put in the body except

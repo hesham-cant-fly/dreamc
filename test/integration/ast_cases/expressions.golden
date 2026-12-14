@@ -1555,7 +1555,7 @@
                   "value": 42,
                   "base": "decimal",
                   "suffix": "u",
-                  "type": "long"
+                  "type": "unsigned int"
                 }
               },
               {

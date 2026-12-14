@@ -129,30 +129,45 @@ sema_ident_expr :: proc(s: ^Sema, node: NodeId, expression: IdentExpr) -> TypeId
 // sema_int_literal_type is the type of an integer constant (6.4.4.1): the first
 // type of the list for its base and suffix that can hold the value.
 sema_int_literal_type :: proc(literal: IntLiteral) -> TypeId {
-	unsigned := literal.suffix == .U || literal.suffix == .UL || literal.suffix == .ULL
-	long := literal.suffix == .L || literal.suffix == .UL
-	long_long := literal.suffix == .LL || literal.suffix == .ULL
+	// A constant takes the first type of its list that can hold it (6.4.4.1). A
+	// decimal one only tries the signed types; one written in octal or hexadecimal
+	// tries the unsigned ones too.
+	decimal := literal.base == .Decimal
 	value := literal.value
-	if long_long {
-		return unsigned ? TYPE_ULLONG : TYPE_LLONG
-	}
-	if long {
-		return unsigned ? TYPE_ULONG : TYPE_LONG
-	}
-	// Decimal constants only try the signed types, the others also unsigned.
-	if !unsigned && value <= u64(max(i32)) {
-		return TYPE_INT
-	}
-	if literal.base == .Decimal && !unsigned {
-		if value <= u64(max(i64)) {
+	fits_int := value <= u64(max(i32))
+	fits_uint := value <= u64(max(u32))
+	fits_long := value <= u64(max(i64))
+	#partial switch literal.suffix {
+	case .U:
+		if fits_uint {
+			return TYPE_UINT
+		}
+		return fits_long ? TYPE_ULONG : TYPE_ULLONG
+	case .L:
+		if fits_long {
 			return TYPE_LONG
 		}
+		if !decimal && value <= u64(max(u64)) {
+			return TYPE_ULONG
+		}
+		return TYPE_ULLONG
+	case .UL:
+		return fits_long ? TYPE_ULONG : TYPE_ULLONG
+	case .LL:
+		if fits_long {
+			return TYPE_LLONG
+		}
+		return TYPE_ULLONG
+	case .ULL:
 		return TYPE_ULLONG
 	}
-	if !unsigned && value <= u64(max(u32)) {
+	if fits_int {
+		return TYPE_INT
+	}
+	if !decimal && fits_uint {
 		return TYPE_UINT
 	}
-	if value <= u64(max(i64)) {
+	if fits_long {
 		return TYPE_LONG
 	}
 	return TYPE_ULLONG

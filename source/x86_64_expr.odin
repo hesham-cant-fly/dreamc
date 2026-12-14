@@ -523,6 +523,11 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 		if expression.op == .Add {
 			x86_emit(f, "xchgq %%rax, %%rcx")
 		}
+		if !type_is_pointer(types, right_type) && !type_is_array(types, right_type) {
+			// Two numbers are combined in the type the usual arithmetic conversions
+			// give them, which is what makes "-1 < 1u" false (6.3.1.8).
+			operand_type = sema_usual_arithmetic(f.c.sema, left_type, right_type)
+		}
 	}
 	x86_integer_operator(f, expression, operand_type)
 }

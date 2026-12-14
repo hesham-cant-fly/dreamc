@@ -238,6 +238,25 @@ sema_constant_binary :: proc(s: ^Sema, expression: BinaryExpr) -> (i64, bool) {
 	if !right_ok {
 		return 0, false
 	}
+	// A comparison between an unsigned operand and a signed one is made unsigned,
+	// so -1 < 1u is false (6.3.1.8).
+	left_type := s.ast.nodes[expression.left].type
+	right_type := s.ast.nodes[expression.right].type
+	if left_type != TYPE_NONE && right_type != TYPE_NONE {
+		if unsigned := sema_usual_arithmetic(s, left_type, right_type); !x86_is_signed(&s.pool.types, type_strip_atomic(&s.pool.types, unsigned)) {
+		#partial switch expression.op {
+			case .Less:
+				return u64(left) < u64(right) ? 1 : 0, true
+			case .Greater:
+				return u64(left) > u64(right) ? 1 : 0, true
+			case .LessEqual:
+				return u64(left) <= u64(right) ? 1 : 0, true
+			case .GreaterEqual:
+				return u64(left) >= u64(right) ? 1 : 0, true
+			case:
+			}
+		}
+	}
 	return constant_apply(expression.op, left, right)
 }
 

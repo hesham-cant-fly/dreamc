@@ -209,10 +209,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    storage: both are reported now (6.7.8p3, 6.7.9p2)
 ** DONE A designator chain reaches into a nested aggregate, "[1][0] = 5" and
    ".in.y = 4" alike, in a local
-** TODO A designator in the initializer of an object with static storage duration
-   is ignored: "int matrix[2][2] = {[1][0] = 5};" at file scope writes the 5 at the
-   start of the object, since the global initializer walk does not follow
-   designators the way the local one does
+** DONE A designator in the initializer of an object with static storage duration
+   (6.7.8p6): the object is built in a buffer and written out, since .data goes in
+   order and a designator can name a place before the one already written
 ** DONE _Bool takes 0 or 1 from any scalar (6.3.1.2), in an initializer, in an
    assignment, in a cast and in the initial value of a global object
 ** DONE A string literal initializes an array of char, with or without braces on
@@ -225,10 +224,6 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    label plus the distance into the object
 ** DONE "2 + arr" steps by whole elements as "arr + 3" does (6.5.6)
 ** TODO "3[arr]" is refused, though C makes it the same as "arr[3]" (6.5.2.1)
-** TODO A designator in the initializer of an object with static storage duration
-   needs the object built in a buffer first, since .data is written in order and a
-   designator can name a place before the one already written; the global
-   initializer walk ignores designators today
 ** DONE A struct takes its initial value from a compound literal of its own type
 ** DONE An empty initializer list, "int a[2] = {};", is reported: C11 has no such
    thing, though C23 does

@@ -1395,6 +1395,9 @@ x86_global_designated :: proc(f: ^X86, item: InitItem, type_id: TypeId) -> (at: 
 }
 
 x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
+	if x86_init_has_designators(f, init) {
+		return x86_global_designated_list(f, init, type_id)
+	}
 	types := &f.c.pool.types
 	written := u64(0)
 	index := u64(0)
@@ -1430,6 +1433,61 @@ x86_global_item :: proc(f: ^X86, value: NodeId, type_id: TypeId) -> u64 {
 	}
 	x86_global_value(f, value, type_id)
 	return type_size(&f.c.pool.types, type_id)
+}
+
+// x86_global_designated_list writes a list whose items carry designators. .data is
+// written in order, so the object is built in a buffer first: a designator can name
+// a place before the one already written (6.7.8p6).
+x86_global_designated_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
+	size := int(type_size(&f.c.pool.types, type_id))
+	bytes := make([]u8, size, context.temp_allocator)
+	for item in ast_list(f.c.ast, init.items) {
+		data := f.c.ast.nodes[item].data.(InitItem)
+		if len(ast_list(f.c.ast, data.designators)) == 0 {
+			codegen_error(f.c, item, "a list with a designator must have one on every item")
+			continue
+		}
+		member, at := x86_init_designators(f, data.designators, type_id, 0)
+		x86_global_bytes(f, data.value, member, at, bytes)
+	}
+	for byte in bytes {
+		fmt.sbprintf(f.b, "\t.byte %d\n", byte)
+	}
+	return u64(size)
+}
+
+// x86_global_bytes writes one constant of a list into the buffer an object with
+// static storage duration is built in, at its place in the object.
+x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes: []u8) {
+	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
+		value, ok := number_parse_float(literal.text)
+		if !ok {
+			codegen_error(f.c, init, "cannot read the floating point constant %s", literal.text)
+			return
+		}
+		if type_size(&f.c.pool.types, type_id) == 4 {
+			x86_put_bits(bytes, at, u64(transmute(u32)f32(value)), 4)
+			return
+		}
+		x86_put_bits(bytes, at, transmute(u64)value, 8)
+		return
+	}
+	value, ok := sema_constant(f.c.sema, init)
+	if !ok {
+		codegen_error(f.c, init, "the initial value of a global variable must be a constant")
+		return
+	}
+	x86_put_bits(bytes, at, u64(value), int(type_size(&f.c.pool.types, type_id)))
+}
+
+// x86_put_bits writes the low bytes of a value into a buffer, least significant
+// first, which is how the object holds it.
+x86_put_bits :: proc(bytes: []u8, at: u64, value: u64, size: int) {
+	for index in 0 ..< size {
+		if at + u64(index) < u64(len(bytes)) {
+			bytes[at + u64(index)] = u8(value >> (8 * u64(index)))
+		}
+	}
 }
 
 // x86_global_pad writes the zeroes that separate what is already written from the

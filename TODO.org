@@ -60,10 +60,12 @@
    comparison had no slot to be built in, so it was written over the saved frame
    pointer and the return address. The distance now comes from the side that is
    complex and the slot from either side being complex.
-** TODO A complex value passed to a function goes in integer registers, where the
-   ABI passes a _Complex double in two SSE registers and a _Complex float in one.
-   Both sides of a call agree with each other, so a program that only calls itself
-   works, but a call into a library would not.
+** DONE A complex value now travels in the SSE registers, where the ABI puts a
+   _Complex double in two of them and a _Complex float in one, and the callee reads
+   it back from there. Checked against gcc in both directions, a dreamc caller with
+   a gcc callee and a gcc caller with a dreamc callee. Doing it turned up the fit
+   test of the callee side counting every eightbyte against the integer registers,
+   which is fixed with it.
 
 * The rule by rule audit: 6.5 expressions
 ** DONE 6.5.2.1 "1[a]" is "a[1]": the tree is turned round when the index is the
@@ -83,18 +85,16 @@
 ** DONE 25 of 31 probes in /tmp/audit4/run4.sh pass: labels, if, loops, break
    and continue in and out of place, return with and without a value, switch on a
    non-integer, duplicate cases, a non-constant case, _Static_assert.
-** NEXT A goto to a label later in the function makes the LLVM backend put the
-   statements after the goto in the same block as the branch, and the module does
-   not verify ("Terminator found in the middle of a basic block"). The same
-   happens for a goto into a loop body. What is needed: after a statement that
-   ended its block, the statements that follow go into a fresh block.
-** NEXT Two default labels in one switch are accepted, and the standard allows
-   only one (6.8.4.2).
-** NEXT A switch that falls through is compiled wrongly by the LLVM backend: the
-   bodies of the cases end up outside their blocks, so every case does the same
-   thing. The IR shows each case block holding only the fallthrough branch. This
-   is the next thing to fix, and it is why switch_fallthrough and
-   switch_default_middle fail.
+** DONE A goto to a label later in the function, and a goto into a loop body,
+   both verify and run on the LLVM backend: llvm_statement_block puts a statement
+   that follows one which ended its block into a fresh block of its own.
+** DONE Two default labels in one switch are reported (6.8.4.2).
+** DONE A switch that falls through runs each case in turn on the LLVM backend:
+   llvm_case fills in the block a case starts and branches on to the next label
+   when the body runs out.
+** DONE The probes for the three of them, and for a variable length array
+   parameter whose size names an earlier parameter, all pass on both targets; the
+   entries above were stale.
 ** NOTE A block may declare a variable after a statement in C99 (6.8.2); the
    probe that expected an error there was wrong, and the compiler accepts it.
 
@@ -141,7 +141,7 @@
    be trusted to have caught the rest. 6.5 (expressions), 6.8 (statements) and 6.10
    (preprocessing) are the next three, in that order.
 * Lexer
-** TODO Preprocessor support
+** DONE Preprocessor support
 *** DONE -isystem, searched after the -I directories
 *** DONE Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
 *** DONE #line, #pragma (kept in the -E output), _Pragma
@@ -171,17 +171,18 @@
    redeclaration path only applies at file scope, where a tentative definition
    may be repeated
 
-* Freestanding headers (C99 4p6), the biggest hole left
-** TODO Carry <limits.h>, <float.h>, <iso646.h>, <stdbool.h>, <stdint.h> and
-   <stddef.h> in the compiler, found when <...> is looked for and no file on the
-   search path has the name. They are text, not code: each one defines its
-   macros and types from what the target already knows
-** TODO <stdarg.h>: va_list over the System V ABI (a struct of gp_offset,
-   fp_offset, overflow_arg_area and reg_save_area), and the three builtins
-   __builtin_va_start, __builtin_va_arg and __builtin_va_end, in both backends,
-   so a variadic function can be written and not only called
-** TODO A test that compiles and runs a program using each of the seven headers,
-   on both targets
+* Freestanding headers (C99 4p6)
+** DONE All nine headers C11 4p6 names are carried in the compiler
+   (source/freestanding.odin), found when no file on the search path has the name,
+   and <complex.h> with CMPLX, CMPLXF, CMPLXL and I besides.
+** DONE <stdarg.h> is the va_list of the System V ABI and the three builtins over
+   it, in both backends, so a variadic function can be written and not only
+   called.
+** DONE A test for each header compiles and runs on both targets
+   (test/integration/programs/freestanding_*.c).
+** TODO The long double macros of <float.h>: LDBL_MAX, LDBL_MIN and
+   LDBL_TRUE_MIN are absent because a long double constant is limited to the range
+   of a double. Recorded under Deviations and left for Hicham to decide.
 * Bugs found by the 6.2/6.7 audit, in the order they matter
 ** DONE The initializer of a compound literal was never checked, so the values in
    it had no type of their own: "((union u){{1.0, 2.0}}).z" stopped at the
@@ -191,9 +192,8 @@
    around a scalar member as excess elements instead of quietly accepting it.
    test/integration/programs/compound_literals.c covers a union and a struct
    literal with a brace list inside, on both targets.
-** TODO A variable length array parameter may be declared with the size of an
-   earlier parameter, "int f(int n, int a[n])"; the name is not in scope when the
-   parameter is declared (6.7.5.2).
+** DONE A variable length array parameter may be declared with the size of an
+   earlier parameter, "int f(int n, int a[n])" (6.7.5.2).
 ** DONE "int double x;", "long long long x;" and "short short x;" were reported as
    constraint violations in 5c2bdfa; this entry was stale and is struck rather than
    reopened. What was really missing went with it: a repeated "signed" or

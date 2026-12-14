@@ -45,35 +45,35 @@ x86_store :: proc(f: ^X86, type_id: TypeId) {
 
 // x86_store_local writes the value in %rax to the slot of a local.
 x86_store_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
-	offset := f.frame[symbol]
+	at := x86_local_operand(f, symbol, "%r10")
 	size := type_size(&f.c.pool.types, type_id)
 	switch size {
 	case 1:
-		x86_emit(f, "movb %%al, -%d(%%rbp)", offset)
+		x86_emit(f, "movb %%al, %s", at)
 	case 2:
-		x86_emit(f, "movw %%ax, -%d(%%rbp)", offset)
+		x86_emit(f, "movw %%ax, %s", at)
 	case 4:
-		x86_emit(f, "movl %%eax, -%d(%%rbp)", offset)
+		x86_emit(f, "movl %%eax, %s", at)
 	case:
-		x86_emit(f, "movq %%rax, -%d(%%rbp)", offset)
+		x86_emit(f, "movq %%rax, %s", at)
 	}
 }
 
 // x86_load_local reads the slot of a local into %rax.
 x86_load_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
-	offset := f.frame[symbol]
+	at := x86_local_operand(f, symbol, "%r10")
 	types := &f.c.pool.types
 	size := type_size(types, type_id)
 	signed := x86_is_signed(types, type_id)
 	switch size {
 	case 1:
-		x86_emit(f, signed ? "movsbq -%d(%%rbp), %%rax" : "movzbq -%d(%%rbp), %%rax", offset)
+		x86_emit(f, signed ? "movsbq %s, %%rax" : "movzbq %s, %%rax", at)
 	case 2:
-		x86_emit(f, signed ? "movswq -%d(%%rbp), %%rax" : "movzwq -%d(%%rbp), %%rax", offset)
+		x86_emit(f, signed ? "movswq %s, %%rax" : "movzwq %s, %%rax", at)
 	case 4:
-		x86_emit(f, signed ? "movslq -%d(%%rbp), %%rax" : "movl -%d(%%rbp), %%eax", offset)
+		x86_emit(f, signed ? "movslq %s, %%rax" : "movl %s, %%eax", at)
 	case:
-		x86_emit(f, "movq -%d(%%rbp), %%rax", offset)
+		x86_emit(f, "movq %s, %%rax", at)
 	}
 }
 
@@ -162,7 +162,7 @@ x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 		return
 	}
 	if symbol != NO_SYMBOL && symbol in f.frame {
-		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.frame[symbol])
+		x86_local_address(f, symbol, "%rax")
 		return
 	}
 	// A thread-local object is a distance from the thread pointer, which %fs:0
@@ -1227,7 +1227,7 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 				x86_addr(f, init)
 			}
 			x86_emit(f, "movq %%rax, %%r10")
-			x86_emit(f, "leaq -%d(%%rbp), %%r11", f.frame[symbol])
+			x86_local_address(f, symbol, "%r11")
 			x86_copy_bytes(f, size)
 			return
 		}
@@ -1249,7 +1249,7 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 		return
 	}
 	// The address of the object, then each value at its place in it.
-	x86_emit(f, "leaq -%d(%%rbp), %%rax", f.frame[symbol])
+	x86_local_address(f, symbol, "%rax")
 	x86_emit(f, "pushq %%rax")
 	x86_init_list(f, init_list, type_id, 0)
 	x86_emit(f, "popq %%rax")
@@ -1279,7 +1279,7 @@ x86_init_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId, symbol
 	label := codegen_string_label(f.c, literal.value)
 	copied := min(size, len(literal.value) + 1)
 	x86_emit(f, "leaq %s(%%rip), %%r10", label)
-	x86_emit(f, "leaq -%d(%%rbp), %%r11", f.frame[symbol])
+	x86_local_address(f, symbol, "%r11")
 	x86_copy_bytes(f, copied)
 	if rest := size - copied; rest > 0 {
 		x86_emit(f, "leaq %d(%%r11), %%rdi", copied)

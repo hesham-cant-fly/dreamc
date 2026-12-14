@@ -62,6 +62,9 @@ X86 :: struct {
 	// The slot that holds the byte size of each variable length array, which is
 	// what sizeof of one needs at run time. A VLA's own slot holds its address.
 	vla_sizes: map[SymbolId]u64,
+	// The objects of the frame that ask for a stricter alignment than the stack
+	// gives: the slot holds their address, which the prologue works out.
+	over_aligned: map[SymbolId]X86OverAligned,
 	// The thread-local objects in the order they are written, and how far each one
 	// is from the end of the block the thread pointer points at, by label.
 	tls_items: [dynamic]TlsItem,
@@ -103,6 +106,7 @@ x86_64_emit :: proc(c: ^Codegen) {
 	defer delete(f.temp_slots)
 	defer delete(f.stack_slots)
 	defer delete(f.vla_sizes)
+	defer delete(f.over_aligned)
 	defer delete(f.tls_items)
 	defer delete(f.tls)
 	defer delete(f.initialized)
@@ -399,6 +403,9 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	x86_label_line(f, label)
 	f.return_label = codegen_label(f.c, "return")
 	clear(&f.frame)
+	// The objects placed at run time belong to one function too, so the list of
+	// them is emptied here as well.
+	clear(&f.over_aligned)
 	// Labels belong to one function, so the names are worked out again for each.
 	clear(&f.jumps)
 	f.frame_size = 0
@@ -418,11 +425,57 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	if f.vararg_save > 0 {
 		x86_vararg_save(f)
 	}
+	x86_align_locals(f)
 	x86_statement(f, function.body)
 	x86_label_line(f, f.return_label)
 	x86_emit(f, "movq %%rbp, %%rsp")
 	x86_emit(f, "popq %%rbp")
 	x86_emit(f, "ret")
+}
+
+// X86_STACK_ALIGNMENT is the alignment the stack itself gives an object, which is
+// what the ABI promises at a call.
+X86_STACK_ALIGNMENT :: 16
+
+// X86OverAligned is the place in the frame an object that asks for a stricter
+// alignment than the stack gives is kept: the low byte of the room reserved for it,
+// and the alignment its address has to have.
+X86OverAligned :: struct {
+	storage:   u64,
+	alignment: u64,
+}
+
+// x86_local_operand is the memory operand a local's slot is named by: the frame
+// pointer and the slot's offset, or the address the slot holds when the object had
+// to be placed at run time, which is loaded into reg first.
+x86_local_operand :: proc(f: ^X86, symbol: SymbolId, reg: string) -> string {
+	if _, is_aligned := f.over_aligned[symbol]; is_aligned {
+		x86_emit(f, "movq -%d(%%rbp), %s", f.frame[symbol], reg)
+		return fmt.tprintf("(%s)", reg)
+	}
+	return fmt.tprintf("-%d(%%rbp)", f.frame[symbol])
+}
+
+// x86_local_address leaves the address of a local in reg.
+x86_local_address :: proc(f: ^X86, symbol: SymbolId, reg: string) {
+	if _, is_aligned := f.over_aligned[symbol]; is_aligned {
+		x86_emit(f, "movq -%d(%%rbp), %s", f.frame[symbol], reg)
+		return
+	}
+	x86_emit(f, "leaq -%d(%%rbp), %s", f.frame[symbol], reg)
+}
+
+// x86_align_locals works out the address of every object that asks for a stricter
+// alignment than the stack gives, and leaves it in the slot the object is named by:
+// the room in the frame is rounded up to the alignment while the function runs, so
+// the object lands on the boundary whatever %rbp turned out to be (6.7.5).
+x86_align_locals :: proc(f: ^X86) {
+	for symbol, aligned in f.over_aligned {
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", aligned.storage)
+		x86_emit(f, "addq $%d, %%rax", aligned.alignment - 1)
+		x86_emit(f, "andq $-%d, %%rax", aligned.alignment)
+		x86_emit(f, "movq %%rax, -%d(%%rbp)", f.frame[symbol])
+	}
 }
 
 // x86_allocate_frame gives every object of the function a slot in the frame, and
@@ -670,10 +723,20 @@ x86_allocate_declaration :: proc(f: ^X86, declaration: Declaration) {
 x86_allocate_slot :: proc(f: ^X86, symbol: SymbolId, declarator: NodeId) {
 	size := type_size(&f.c.pool.types, f.c.sema.symbols[symbol].type)
 	size = align_up(max(size, 1), X86_SLOT)
-	// A slot starts at -frame_size, so its offset is what has to be a multiple of
-	// the alignment the object asked for, and %rbp is sixteen byte aligned.
 	types := &f.c.pool.types
 	alignment := max(max(f.c.sema.symbols[symbol].alignment, type_align(types, f.c.sema.symbols[symbol].type)), u64(X86_SLOT))
+	// A slot starts at -frame_size, so its offset is what has to be a multiple of
+	// the alignment the object asked for, and %rbp is sixteen byte aligned. An
+	// object that asks for more than that is placed while the function runs: the
+	// frame holds the room, a slot holds the address, and the prologue works it
+	// out from the frame pointer (6.7.5).
+	if alignment > X86_STACK_ALIGNMENT {
+		address := x86_allocate_bytes(f, 8)
+		storage := x86_allocate_bytes(f, size + alignment)
+		f.frame[symbol] = address
+		f.over_aligned[symbol] = X86OverAligned{storage = storage, alignment = alignment}
+		return
+	}
 	f.frame_size = align_up(f.frame_size + size, alignment)
 	f.frame[symbol] = f.frame_size
 	_ = declarator

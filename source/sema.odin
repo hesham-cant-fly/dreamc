@@ -358,11 +358,6 @@ sema_define_symbol :: proc(s: ^Sema, name: StringId, type_id: TypeId, declarator
 	return id
 }
 
-// MAX_AUTOMATIC_ALIGNMENT is the strictest alignment an object with automatic
-// storage duration can be given: the stack is sixteen byte aligned, which is
-// what the ABI promises and what every slot of a frame sits on.
-MAX_AUTOMATIC_ALIGNMENT :: 16
-
 // sema_alignment is the alignment an _Alignas asks for: the alignment of a type
 // name, or a constant that is a power of two, and it may not be weaker than the
 // alignment the type needs on its own (6.7.5).
@@ -406,10 +401,7 @@ sema_alignment_object :: proc(s: ^Sema, declaration: Declaration, type_id: TypeI
 		return 0
 	}
 	alignment := sema_alignment(s, node, type_id)
-	if is_automatic && alignment > MAX_AUTOMATIC_ALIGNMENT {
-		sema_error(s, node, "this implementation aligns an automatic object to at most %d bytes", MAX_AUTOMATIC_ALIGNMENT)
-		return 0
-	}
+	_ = is_automatic
 	return alignment
 }
 

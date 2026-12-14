@@ -97,24 +97,24 @@ x86_store_float :: proc(f: ^X86, type_id: TypeId) {
 
 // x86_load_float_local reads the floating point local in its slot.
 x86_load_float_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
-	offset := f.frame[symbol]
+	at := x86_local_operand(f, symbol, "%r10")
 	if type_size(&f.c.pool.types, type_id) == 4 {
-		x86_emit(f, "movss -%d(%%rbp), %%xmm0", offset)
+		x86_emit(f, "movss %s, %%xmm0", at)
 		x86_emit(f, "cvtss2sd %%xmm0, %%xmm0")
 		return
 	}
-	x86_emit(f, "movsd -%d(%%rbp), %%xmm0", offset)
+	x86_emit(f, "movsd %s, %%xmm0", at)
 }
 
 // x86_store_float_local writes %xmm0 to the slot of a local.
 x86_store_float_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
-	offset := f.frame[symbol]
+	at := x86_local_operand(f, symbol, "%r10")
 	if type_size(&f.c.pool.types, type_id) == 4 {
 		x86_emit(f, "cvtsd2ss %%xmm0, %%xmm1")
-		x86_emit(f, "movss %%xmm1, -%d(%%rbp)", offset)
+		x86_emit(f, "movss %%xmm1, %s", at)
 		return
 	}
-	x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset)
+	x86_emit(f, "movsd %%xmm0, %s", at)
 }
 
 // x86_float_literal loads a floating point constant into %xmm0.

@@ -175,13 +175,14 @@ sema_reports_alignas_on_a_bit_field :: proc(t: ^testing.T) {
 }
 
 @(test)
-sema_reports_alignas_above_the_automatic_limit :: proc(t: ^testing.T) {
+sema_accepts_alignas_above_the_stack_alignment :: proc(t: ^testing.T) {
 	f: ParseFixture
 	defer parse_fixture_destroy(&f)
-	report, ok := check_source(&f, "int main(void) { _Alignas(32) int local; local = 1; return local; }\n")
+	// The frame places such an object while the function runs, so a request past
+	// the sixteen bytes the stack gives is a request like any other (6.7.5).
+	report, ok := check_source(&f, "int main(void) { _Alignas(64) int local; local = 1; return local; }\n")
 	defer delete(report)
-	testing.expect(t, !ok)
-	testing.expect(t, strings.contains(report, "this implementation aligns an automatic object to at most 16 bytes"))
+	testing.expectf(t, ok, "%s", report)
 }
 
 @(test)

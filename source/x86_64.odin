@@ -54,6 +54,17 @@ X86 :: struct {
 	// The slot that holds the byte size of each variable length array, which is
 	// what sizeof of one needs at run time. A VLA's own slot holds its address.
 	vla_sizes: map[SymbolId]u64,
+	// The thread-local objects in the order they are written, and how far each one
+	// is from the end of the block the thread pointer points at, by label.
+	tls_items: [dynamic]TlsItem,
+	tls:       map[string]int,
+}
+
+// TlsItem is a thread-local object. The program has one thread, so all of them
+// live in one block, and an access is the thread pointer plus a distance.
+TlsItem :: struct {
+	label: string,
+	size:  u64,
 }
 
 x86_64_emit :: proc(c: ^Codegen) {
@@ -61,13 +72,17 @@ x86_64_emit :: proc(c: ^Codegen) {
 	defer delete(f.frame)
 	defer delete(f.temp_slots)
 	defer delete(f.vla_sizes)
+	defer delete(f.tls_items)
+	defer delete(f.tls)
 	defer delete(f.jumps)
 	defer delete(f.breaks)
 	defer delete(f.continues)
 	defer delete(f.case_labels)
 	strings.write_string(f.b, "\t.text\n")
-	x86_emit_start(&f)
+	x86_collect_tls(&f)
 	x86_emit_file(&f)
+	x86_emit_start(&f)
+	x86_emit_tls(&f)
 	x86_emit_strings(&f)
 }
 
@@ -92,12 +107,98 @@ x86_label_line :: proc(f: ^X86, label: string) {
 x86_emit_start :: proc(f: ^X86) {
 	strings.write_string(f.b, "\t.globl _start\n")
 	x86_label_line(f, "_start")
+	if len(f.tls_items) > 0 {
+		x86_emit_thread_pointer(f)
+	}
 	x86_emit(f, "xorl %%edi, %%edi")
 	x86_emit(f, "xorl %%esi, %%esi")
 	x86_emit(f, "call main")
 	x86_emit(f, "movq %%rax, %%rdi")
 	x86_emit(f, "movq $60, %%rax")
 	x86_emit(f, "syscall")
+}
+
+// x86_emit_thread_pointer points %fs at the end of the block of thread-local
+// objects, which is what makes them thread-local: every access goes through %fs.
+// arch_prctl is system call 158 and ARCH_SET_FS is 0x1002. When the kernel
+// refuses, the program can not be thread-local at all, so it stops instead of
+// running into a fault.
+@(private = "file")
+x86_emit_thread_pointer :: proc(f: ^X86) {
+	x86_emit(f, "movq $0x1002, %%rdi")
+	x86_emit(f, "leaq __tls_end(%%rip), %%rsi")
+	x86_emit(f, "movq $158, %%rax")
+	x86_emit(f, "syscall")
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jz 1f")
+	x86_emit(f, "movq $99, %%rdi")
+	x86_emit(f, "movq $60, %%rax")
+	x86_emit(f, "syscall")
+	x86_label_line(f, "1")
+}
+
+// x86_collect_tls walks the file for thread-local objects before any function is
+// emitted, since the access to them is written into the functions, and works out
+// how far each one is from the end of the block.
+@(private = "file")
+x86_collect_tls :: proc(f: ^X86) {
+	unit := f.c.ast.nodes[f.c.ast.root].data.(TranslationUnit)
+	for decl in ast_list(f.c.ast, unit.decls) {
+		data, is_declaration := f.c.ast.nodes[decl].data.(Declaration)
+		if is_declaration && data.specs.storage == .ThreadLocal {
+			x86_collect_tls_declaration(f, data)
+		}
+	}
+	total: u64 = 0
+	for item in f.tls_items {
+		total += align_up(item.size, X86_SLOT)
+	}
+	written: u64 = 0
+	for item in f.tls_items {
+		f.tls[item.label] = -int(total - written)
+		written += align_up(item.size, X86_SLOT)
+	}
+}
+
+// x86_collect_tls_declaration adds the objects of one thread-local declaration.
+// The block is a row of slots, so an object of more than one slot is not taken.
+@(private = "file")
+x86_collect_tls_declaration :: proc(f: ^X86, declaration: Declaration) {
+	for item in ast_list(f.c.ast, declaration.items) {
+		init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
+		name, ok := declarator_name(f.c.ast, f.c.pool, init_declarator.declarator)
+		if !ok {
+			continue
+		}
+		symbol := x86_symbol_of(f, init_declarator.declarator)
+		if symbol == NO_SYMBOL {
+			continue
+		}
+		if init_declarator.init != NULL_NODE {
+			codegen_error(f.c, item, "a thread-local object can not have an initial value yet")
+			continue
+		}
+		size := type_size(&f.c.pool.types, f.c.sema.symbols[symbol].type)
+		append(&f.tls_items, TlsItem{label = pool_string(f.c.pool, name), size = size})
+	}
+}
+
+// x86_emit_tls writes the thread-local objects as one block of slots in .data,
+// ending in a slot that holds its own address: an access reads the thread pointer
+// from %fs:0, and the segment register can not be read directly.
+@(private = "file")
+x86_emit_tls :: proc(f: ^X86) {
+	if len(f.tls_items) == 0 {
+		return
+	}
+	strings_write_line(f.b, "\t.data")
+	strings_write_line(f.b, "\t.align 16")
+	strings_write_line(f.b, "__tls_block:")
+	for item in f.tls_items {
+		fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", item.label, align_up(item.size, X86_SLOT))
+	}
+	strings_write_line(f.b, "__tls_end:")
+	strings_write_line(f.b, "\t.quad __tls_end")
 }
 
 @(private = "file")

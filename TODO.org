@@ -1,31 +1,17 @@
 #+TITLE: dreamc TODO
 
 * Where the work stands (restart note)
-** DONE C99 is complete: every line in the C99 part of CONFORMANCE.org is DONE,
-   from predefined macros and structs by value to bit-fields, VLAs and _Complex
-   of all three kinds.
-** DONE The C11 pass: --std=c99 and --std=c11 with C11 the default, every keyword
-   C11 added refused in c99 mode, and a C11 section at the end of CONFORMANCE.org
-   with _Static_assert, _Alignas, _Alignof, _Noreturn, _Generic, anonymous
-   members of both kinds and the freestanding library DONE.
-** NEXT The one PART line left is _Thread_local: a thread-local
-   object needs its own section (.tdata for one with an initial value, .tbss for
-   one without), an offset within the block the thread pointer points at, and
-   access through %fs. A static executable starts with no thread pointer, so
-   _start has to set one: reserve the block, put its address in %fs with
-   arch_prctl(ARCH_SET_FS), and then an access is "%fs:<offset>" in place of the
-   %rip-relative one. x86_ident_addr and x86_global_declaration are the two
-   places that change.
-   A first attempt was thrown away rather than committed: the block, the self
-   pointer at its end and the %fs:0 addressing were written and the assembly
-   looked right, but the program segfaulted even for one int, which points at the
-   arch_prctl call being refused (a sandbox may deny it). Check that call's
-   result before trusting %fs.
-   ** DONE _Atomic: x86_64_atomic.odin does a compound assignment and ++ or -- as a
-   locked compare-and-exchange retried until nothing changed the object, at the
-   object's own width, and sema strips an atomic type where it takes part in
-   arithmetic so both spellings work.
-** NEXT After those two, nothing is left in CONFORMANCE.org for either standard.
+** DONE C99 is complete: every line in the C99 part of CONFORMANCE.org is DONE.
+** DONE C11 is complete too: --std=c99 and --std=c11 with C11 the default, every
+   keyword C11 added refused in c99 mode, and the C11 section of CONFORMANCE.org
+   has no open line: _Static_assert, _Alignas, _Alignof, _Noreturn, _Generic,
+   anonymous members of both kinds, _Atomic (a locked compare-and-exchange,
+   retried), _Thread_local (a block, %fs set at startup, access through %fs:0)
+   and the freestanding library note.
+** NEXT Nothing is left in CONFORMANCE.org for either standard. The open work is
+   the rest of TODO.org: _Generic association rules beyond the exact type match,
+   an initial value for a thread-local object, a bigger _Atomic (a lock or a fence
+   beyond the locked instruction), and the items further down the file.
 * Lexer
 ** TODO Preprocessor support
 *** TODO -isystem (not added: only -I was wanted for now)

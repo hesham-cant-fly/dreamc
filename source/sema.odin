@@ -249,8 +249,26 @@ sema_declared_item :: proc(s: ^Sema, declaration: Declaration, item: NodeId, bas
 		return // A declaration with no name declares nothing, as in "struct S;".
 	}
 	id := sema_define_symbol(s, name, type_id, declarator, declaration.specs.storage, init_declarator.init != NULL_NODE)
+	sema_check_vla(s, item, type_id, declaration.specs.storage, init_declarator.init != NULL_NODE)
 	if init_declarator.init != NULL_NODE {
 		sema_initializer(s, id, type_id, init_declarator.init)
+	}
+}
+
+// sema_check_vla reports a variable length array that is initialized, or that has
+// static storage: C allows neither, since its size is only known while the block
+// runs (6.7.8p3, 6.7.9p2).
+sema_check_vla :: proc(s: ^Sema, node: NodeId, type_id: TypeId, storage: StorageClass, has_init: bool) {
+	types := &s.pool.types
+	array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
+	if !is_array || array.kind != .Variable {
+		return
+	}
+	if has_init {
+		sema_error(s, node, "a variable length array can not have an initial value")
+	}
+	if storage == .Static || len(s.scopes) == 1 {
+		sema_error(s, node, "a variable length array can not have static storage duration")
 	}
 }
 

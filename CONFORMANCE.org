@@ -200,8 +200,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    are taken as the address constants they are
 ** DONE An array of unknown size takes its size from the initializer, from a braced
    list or from a string literal
-** TODO A variable length array can not be initialized, and can not have static
-   storage: both are accepted today instead of being reported
+** DONE A variable length array can not be initialized, and can not have static
+   storage: both are reported now (6.7.8p3, 6.7.9p2)
 ** DONE A nested designator with two subscripts, "[1][0] = 5", is refused today
    rather than accepted
 ** DONE _Bool takes 0 or 1 from any scalar (6.3.1.2), in an initializer, in an

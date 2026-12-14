@@ -393,69 +393,110 @@ literal_kind :: proc(prefix: string) -> LiteralKind {
 @(private = "file")
 literal_elements :: proc(body: string, elements: ^[dynamic]Element) {
 	for i := 0; i < len(body); {
-		c := body[i]
-		if c != '\\' {
-			value, size := utf8.decode_rune_in_string(body[i:])
-			if value == utf8.RUNE_ERROR && size <= 1 {
-				append(elements, Element{u32(c), true})
-				i += 1
-			} else {
-				append(elements, Element{u32(value), false})
-				i += size
-			}
+		if body[i] != '\\' {
+			i += literal_plain_element(body[i:], elements)
 			continue
 		}
-		next := body[i + 1]
-		if next == '\n' {
-			i += 2 // line splice
-			continue
-		}
-		if next == '\r' {
-			i += 3
-			continue
-		}
-		i += 2
-		switch next {
-		case 'a':
-			append(elements, Element{7, false})
-		case 'b':
-			append(elements, Element{8, false})
-		case 'f':
-			append(elements, Element{12, false})
-		case 'n':
-			append(elements, Element{10, false})
-		case 'r':
-			append(elements, Element{13, false})
-		case 't':
-			append(elements, Element{9, false})
-		case 'v':
-			append(elements, Element{11, false})
-		case '0' ..= '7':
-			value := u32(next - '0')
-			for count := 1; count < 3 && i < len(body) && body[i] >= '0' && body[i] <= '7'; count += 1 {
-				value = value * 8 + u32(body[i] - '0')
-				i += 1
-			}
-			append(elements, Element{value, true})
-		case 'x':
-			value: u32
-			for i < len(body) && is_hex_digit(body[i]) {
-				value = value * 16 + u32(hex_digit_value(body[i]))
-				i += 1
-			}
-			append(elements, Element{value, true})
-		case 'u', 'U':
-			length := next == 'u' ? 4 : 8
-			value: u32
-			for digit in body[i:i + length] {
-				value = value * 16 + u32(hex_digit_value(u8(digit)))
-			}
-			i += length
-			append(elements, Element{value, false})
-		case:
-			append(elements, Element{u32(next), false}) // \' \" \? \\
-		}
+		i += literal_escape_element(body[i:], elements)
 	}
+}
+
+// literal_plain_element adds one character that is not an escape, and returns
+// how many bytes of the body it took.
+@(private = "file")
+literal_plain_element :: proc(body: string, elements: ^[dynamic]Element) -> int {
+	value, size := utf8.decode_rune_in_string(body)
+	if value == utf8.RUNE_ERROR && size <= 1 {
+		append(elements, Element{u32(body[0]), true})
+		return 1
+	}
+	append(elements, Element{u32(value), false})
+	return size
+}
+
+// literal_escape_element adds the element of one escape sequence, and returns
+// how many bytes of the body it took.
+@(private = "file")
+literal_escape_element :: proc(body: string, elements: ^[dynamic]Element) -> int {
+	next := body[1]
+	if next == '\n' {
+		return 2 // line splice
+	}
+	if next == '\r' {
+		return 3
+	}
+	// The backslash itself, then whatever the escape took.
+	return 1 + escape_element(body, elements)
+}
+
+// escape_element adds the element of the character after a backslash, and
+// returns how many bytes of the body it took after the backslash.
+@(private = "file")
+escape_element :: proc(body: string, elements: ^[dynamic]Element) -> int {
+	next := body[1]
+	switch next {
+	case 'a':
+		append(elements, Element{7, false})
+	case 'b':
+		append(elements, Element{8, false})
+	case 'f':
+		append(elements, Element{12, false})
+	case 'n':
+		append(elements, Element{10, false})
+	case 'r':
+		append(elements, Element{13, false})
+	case 't':
+		append(elements, Element{9, false})
+	case 'v':
+		append(elements, Element{11, false})
+	case '0' ..= '7':
+		return octal_element(body, elements)
+	case 'x':
+		return hex_element(body, elements)
+	case 'u', 'U':
+		return universal_element(body, elements)
+	case:
+		append(elements, Element{u32(next), false}) // \' \" \? \\
+	}
+	return 1
+}
+
+// octal_element adds an octal escape of up to three digits.
+@(private = "file")
+octal_element :: proc(body: string, elements: ^[dynamic]Element) -> int {
+	value := u32(body[1] - '0')
+	taken := 1
+	for taken < 3 && 1 + taken < len(body) && body[1 + taken] >= '0' && body[1 + taken] <= '7' {
+		value = value * 8 + u32(body[1 + taken] - '0')
+		taken += 1
+	}
+	append(elements, Element{value, true})
+	return taken
+}
+
+// hex_element adds a \x escape of as many digits as follow it.
+@(private = "file")
+hex_element :: proc(body: string, elements: ^[dynamic]Element) -> int {
+	value: u32
+	taken := 1
+	for 1 + taken < len(body) && is_hex_digit(body[1 + taken]) {
+		value = value * 16 + u32(hex_digit_value(body[1 + taken]))
+		taken += 1
+	}
+	append(elements, Element{value, true})
+	return taken
+}
+
+// universal_element adds a \u or \U universal character name.
+@(private = "file")
+universal_element :: proc(body: string, elements: ^[dynamic]Element) -> int {
+	length := body[1] == 'u' ? 4 : 8
+	value: u32
+	for digit in body[2:2 + length] {
+		value = value * 16 + u32(hex_digit_value(u8(digit)))
+	}
+	append(elements, Element{value, false})
+	return 1 + length
 }
 
 // encode_element writes one element in the unit width of the literal kind:

@@ -47,7 +47,7 @@ X86 :: struct {
 	case_labels: map[NodeId]string,
 	// Where the result of each call that returns an aggregate lands, as a
 	// positive offset below %rbp.
-	return_slots: map[NodeId]u64,
+	temp_slots: map[NodeId]u64,
 	// Where the hidden pointer of a call that returns a big aggregate is kept:
 	// %rdi holds it at entry, and the body is free to use %rdi afterwards.
 	return_pointer_slot: u64,
@@ -56,7 +56,7 @@ X86 :: struct {
 x86_64_emit :: proc(c: ^Codegen) {
 	f := X86{c = c, b = c.out}
 	defer delete(f.frame)
-	defer delete(f.return_slots)
+	defer delete(f.temp_slots)
 	defer delete(f.jumps)
 	defer delete(f.breaks)
 	defer delete(f.continues)
@@ -457,11 +457,21 @@ x86_allocate_bytes :: proc(f: ^X86, size: u64) -> u64 {
 // during the body would be below it, where the next call may write.
 @(private = "file")
 x86_reserve_return_slot :: proc(f: ^X86, node: NodeId) {
-	size := x86_by_value_size(f, f.c.ast.nodes[node].type)
+	x86_reserve_temp(f, node, x86_by_value_size(f, f.c.ast.nodes[node].type))
+}
+
+// x86_reserve_temp gives a node that has to live in the frame a slot: the result
+// of a call, or the object a compound literal stands for. It happens while the
+// frame is being laid out, before the prologue is written: the stack pointer is
+// lowered once, so a slot made up during the body would be below it, where the
+// next call may write.
+@(private = "file")
+x86_reserve_temp :: proc(f: ^X86, node: NodeId, size: int) -> u64 {
 	if size == 0 {
-		return
+		return 0
 	}
-	f.return_slots[node] = x86_allocate_bytes(f, u64(size))
+	f.temp_slots[node] = x86_allocate_bytes(f, u64(size))
+	return f.temp_slots[node]
 }
 
 // x86_scan_statement walks a statement and reserves a result slot for every call
@@ -560,6 +570,9 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 			x86_scan_expression(f, f.c.ast.nodes[assoc].data.(GenericAssoc).value)
 		}
 	case CompoundLiteral:
+		// The literal is an object in the frame, so it gets a slot before the
+		// prologue is written, and its initializer is walked for calls of its own.
+		x86_reserve_temp(f, node, int(type_size(&f.c.pool.types, f.c.ast.nodes[node].type)))
 		x86_scan_expression(f, data.init)
 	case InitList:
 		for item in ast_list(f.c.ast, data.items) {

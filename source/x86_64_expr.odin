@@ -121,7 +121,12 @@ x86_addr :: proc(f: ^X86, node: NodeId) {
 		x86_call(f, node, data)
 		return
 	case CompoundLiteral:
-		codegen_error(f.c, node, "compound literals are not supported by this backend yet")
+		// A compound literal is an object with no name, so it lives in the frame
+		// slot set aside for it and the address of that slot is its address.
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.temp_slots[node])
+		x86_emit(f, "pushq %%rax")
+		x86_init_list(f, f.c.ast.nodes[data.init].data.(InitList), f.c.ast.nodes[node].type, 0)
+		x86_emit(f, "popq %%rax")
 		return
 	}
 	codegen_error(f.c, node, "this is not an object that has an address")
@@ -242,6 +247,13 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 		x86_sizeof_type_expr(f, data)
 	case AlignofExpr:
 		x86_alignof_expr(f, data)
+	case CompoundLiteral:
+		// The literal is an object, so its value is what its address holds. An
+		// aggregate stays an address, which is how every aggregate value travels.
+		x86_addr(f, node)
+		if x86_by_value_size(f, f.c.ast.nodes[node].type) == 0 {
+			x86_load_typed(f, f.c.ast.nodes[node].type)
+		}
 	case:
 		codegen_error(f.c, node, "this expression is not supported by this backend yet")
 	}
@@ -667,7 +679,7 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 		x86_push_argument(f, args[index - 1])
 	}
 	if hidden {
-		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.return_slots[node])
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.temp_slots[node])
 		x86_emit(f, "pushq %%rax")
 	}
 	x86_load_arguments(f, args, popped, node, first_integer)
@@ -686,7 +698,7 @@ x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
 	if size == 0 {
 		return
 	}
-	slot := f.return_slots[node]
+	slot := f.temp_slots[node]
 	if !x86_aggregate_in_registers(size) {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 		return

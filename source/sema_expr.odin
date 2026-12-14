@@ -388,6 +388,10 @@ sema_is_lvalue :: proc(s: ^Sema, node: NodeId) -> bool {
 		return data.op == .Deref
 	case ParenExpr:
 		return sema_is_lvalue(s, data.inner)
+	case CompoundLiteral:
+		// A compound literal is an object with no name: it has an address and can
+		// be assigned to, as if it were a variable (6.5.2.5).
+		return true
 	}
 	return false
 }

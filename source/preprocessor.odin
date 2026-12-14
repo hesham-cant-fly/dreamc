@@ -89,6 +89,8 @@ Preprocessor :: struct {
 	pool:               ^Pool,
 	lexer:              ^Lexer, // of the file being read
 	main:               SourceId,
+	// The standard the file is written in, which __STDC_VERSION__ reports.
+	standard:           Standard,
 	files:              [dynamic]IncludeFile,
 	// The -I directories, searched in order. Set it after pp_init.
 	include_dirs:       []string,
@@ -116,8 +118,9 @@ Preprocessor :: struct {
 
 // pp_init preprocesses the file `id` of diags.manager. Names go into pool,
 // which must outlive the tokens.
-pp_init :: proc(pp: ^Preprocessor, diags: ^Diagnostics, id: SourceId, pool: ^Pool) {
+pp_init :: proc(pp: ^Preprocessor, diags: ^Diagnostics, id: SourceId, pool: ^Pool, standard: Standard = .C11) {
 	pp^ = {}
+	pp.standard = standard
 	pp.diags = diags
 	pp.pool = pool
 	pp.main = id

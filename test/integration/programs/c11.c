@@ -28,6 +28,7 @@ int main(void) {
 	counter = 3;
 	if (kind(a) != 1) return 1;
 	if (a + b + counter != 6) return 2;
+	if (__STDC_VERSION__ != 201112L) return 8;
 	struct point p;
 	p.x = 3;
 	p.y = 4;

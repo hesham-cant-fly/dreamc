@@ -20,9 +20,9 @@ main :: proc() {
 	case .Ast:
 		os.exit(command_ast(options.files[0], options.include_dirs, options.check, options.standard))
 	case .Tokens:
-		os.exit(command_tokens(options.files[0], options.preprocess, options.include_dirs))
+		os.exit(command_tokens(options.files[0], options.preprocess, options.include_dirs, options.standard))
 	case .Preprocess:
-		os.exit(command_preprocess(options.files[0], options.include_dirs))
+		os.exit(command_preprocess(options.files[0], options.include_dirs, options.standard))
 	case .Compile:
 		os.exit(command_compile(options))
 	}
@@ -63,7 +63,7 @@ front_destroy :: proc(front: ^Front) {
 // `preprocess` the tokens are the ones after preprocessing. It returns the exit
 // code. Errors are reported on stderr and make the exit code 1 (the tokens that
 // could be read are still printed).
-command_tokens :: proc(path: string, preprocess: bool, include_dirs: []string) -> int {
+command_tokens :: proc(path: string, preprocess: bool, include_dirs: []string, standard: Standard) -> int {
 	front: Front
 	if !front_init(&front, path) {
 		return 1
@@ -74,7 +74,7 @@ command_tokens :: proc(path: string, preprocess: bool, include_dirs: []string) -
 	defer strings.builder_destroy(&out)
 	if preprocess {
 		pp: Preprocessor
-		pp_init(&pp, &front.diags, front.id, &front.pool)
+		pp_init(&pp, &front.diags, front.id, &front.pool, standard)
 		pp.include_dirs = include_dirs
 		defer pp_destroy(&pp)
 		dump_pp_tokens(&out, &pp)
@@ -89,7 +89,7 @@ command_tokens :: proc(path: string, preprocess: bool, include_dirs: []string) -
 }
 
 // command_preprocess prints the file after preprocessing.
-command_preprocess :: proc(path: string, include_dirs: []string) -> int {
+command_preprocess :: proc(path: string, include_dirs: []string, standard: Standard) -> int {
 	front: Front
 	if !front_init(&front, path) {
 		return 1
@@ -97,7 +97,7 @@ command_preprocess :: proc(path: string, include_dirs: []string) -> int {
 	defer front_destroy(&front)
 
 	pp: Preprocessor
-	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp_init(&pp, &front.diags, front.id, &front.pool, standard)
 	pp.include_dirs = include_dirs
 	defer pp_destroy(&pp)
 
@@ -120,7 +120,7 @@ command_ast :: proc(path: string, include_dirs: []string, check: bool, standard:
 	defer front_destroy(&front)
 
 	pp: Preprocessor
-	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp_init(&pp, &front.diags, front.id, &front.pool, standard)
 	pp.include_dirs = include_dirs
 	defer pp_destroy(&pp)
 
@@ -160,7 +160,7 @@ command_check :: proc(path: string, include_dirs: []string, standard: Standard) 
 	defer front_destroy(&front)
 
 	pp: Preprocessor
-	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp_init(&pp, &front.diags, front.id, &front.pool, standard)
 	pp.include_dirs = include_dirs
 	defer pp_destroy(&pp)
 
@@ -253,7 +253,7 @@ compile_checked :: proc(front: ^Front, options: Options, ast: ^Ast, sema: ^Sema)
 @(private = "file")
 parse_program :: proc(front: ^Front, options: Options, ast: ^Ast) -> bool {
 	pp: Preprocessor
-	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp_init(&pp, &front.diags, front.id, &front.pool, options.standard)
 	pp.include_dirs = options.include_dirs
 	defer pp_destroy(&pp)
 	ast_init(ast)

@@ -151,7 +151,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 
 * C11 (ISO/IEC 9899:2011), behind --std=c11, which is the default
 ** DONE --std=c99 and --std=c11, and every keyword C11 added is rejected in c99
-   mode with a diagnostic that names the feature
+   mode with a diagnostic that names the feature. __STDC_VERSION__ is 201112L
+   under C11 and 199901L under C99
 ** DONE _Static_assert, at file scope and in a block
 ** DONE _Alignas and _Alignof, on an object and on a type
 ** DONE _Noreturn, which is a promise about control flow and changes no code

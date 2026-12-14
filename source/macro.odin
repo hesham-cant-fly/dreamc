@@ -101,7 +101,7 @@ expand_one :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
 // __DATE__ and __TIME__ are made where they are used, by builtin_expand.
 pp_define_predefined :: proc(pp: ^Preprocessor) {
 	pp_define_builtin(pp, "__STDC__", "1")
-	pp_define_builtin(pp, "__STDC_VERSION__", "199901L")
+	pp_define_builtin(pp, "__STDC_VERSION__", pp.standard == .C11 ? "201112L" : "199901L")
 	pp_define_builtin(pp, "__STDC_HOSTED__", "0") // freestanding: there is no library
 }
 

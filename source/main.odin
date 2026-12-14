@@ -196,12 +196,70 @@ command_compile :: proc(options: Options) -> int {
 		return 1
 	}
 	defer front_destroy(&front)
+	if target.emit_object != nil {
+		return compile_object(&front, options, target)
+	}
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
 	if !compile_assembly(&front, options, target, &out) {
 		return 1
 	}
 	return compile_emit(strings.to_string(out), options)
+}
+
+// compile_object builds a backend that writes its own object file: the object is
+// written, then linked, or with -S the assembly LLVM makes of it is printed.
+@(private = "file")
+compile_object :: proc(front: ^Front, options: Options, target: Target) -> int {
+	ast: Ast
+	sema: Sema
+	ok := compile_checked(front, options, &ast, &sema)
+	defer ast_destroy(&ast)
+	if !ok {
+		return 1
+	}
+	defer sema_destroy(&sema)
+	if options.assembly {
+		out := strings.builder_make()
+		defer strings.builder_destroy(&out)
+		if !codegen_run_assembly(&ast, &front.pool, &front.diags, &sema, target, &out) {
+			diag_abort_if_errors(&front.diags)
+			return 1
+		}
+		fmt.print(strings.to_string(out))
+		return 0
+	}
+	output := options.output == "" ? "a.out" : options.output
+	object := fmt.tprintf("%s.o", output)
+	defer os.remove(object)
+	if !codegen_run_object(&ast, &front.pool, &front.diags, &sema, target, object) {
+		diag_abort_if_errors(&front.diags)
+		return 1
+	}
+	return link_object(object, output)
+}
+
+// link_object links an object file into an executable, the same way the assembly
+// of the other backend is linked: freestanding, with the entry point the backend
+// writes itself.
+@(private = "file")
+link_object :: proc(object, output: string) -> int {
+	command := []string{"cc", "-nostdlib", "-static", "-o", output, object}
+	process, start_err := os.process_start({command = command, stdout = os.stdout, stderr = os.stderr})
+	if start_err != nil {
+		fmt.eprintfln("Error: can't run %s: %v", command[0], start_err)
+		return 1
+	}
+	state, wait_err := os.process_wait(process)
+	if wait_err != nil {
+		fmt.eprintfln("Error: %s failed: %v", command[0], wait_err)
+		return 1
+	}
+	if !state.success {
+		fmt.eprintln("Error: linking failed")
+		return 1
+	}
+	return 0
 }
 
 // compile_target finds the target to generate code for.

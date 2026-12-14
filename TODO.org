@@ -1,5 +1,26 @@
 #+TITLE: dreamc TODO
 
+* The LLVM backend
+** DONE The compiler links LLVM statically: build.odin finds llvm-config through
+   $LLVM_CONFIG or on PATH, and links the static archives with
+   --link-static, so no libLLVM is loaded at run time. Without an LLVM
+   installation the compiler still builds, without the backend, and --target llvm
+   says so.
+** DONE --target llvm builds a module through the LLVM C API and lets LLVM's x86
+   target write the object file, which the driver links the same way it links the
+   assembly of the other backend. -S prints LLVM's own assembly of the program.
+** DONE Types, globals with their starting values, functions, statements,
+   expressions, initializers, bit-fields, calls, switch with fallthrough, complex
+   numbers, atomics.
+** NEXT Of the integration programs, 33 of 40 pass under --target llvm. Still
+   wrong: a case that falls through to the next case crashes the compiler
+   (switch.c), old style definitions still crash (kr_definitions.c), a _Bool
+   conversion, a brace elision case, compound literals, a variable length array,
+   and one complex number case. Those come first, then --target llvm becomes the
+   default and x86_64-linux the other choice.
+** NEXT A thread-local object is a plain object in this backend, since the
+   program has one thread; the other backend gives it a real thread pointer.
+
 * Where the work stands (restart note)
 ** DONE C99 and C11 are complete, and the rule by rule audit the user asked for has
    gone through 6.7.8 (initialization), 6.7.9 (tentative definitions and composite

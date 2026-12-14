@@ -1,0 +1,257 @@
+package main
+
+// Objects with static storage duration, and the constants they start with: the
+// bytes of the image as an integer or a floating point constant, and the
+// addresses in it as LLVM's own address constants, which is what makes the
+// linker fix them up.
+
+// llvm_global writes one global object: its type, its starting value, and
+// whether anything outside this file can see it.
+llvm_global :: proc(l: ^Llvm, symbol: SymbolId, storage: StorageClass, init: NodeId) {
+	symbol_data := l.c.sema.symbols[symbol]
+	if symbol_data.kind == .Function || storage == .Typedef {
+		return
+	}
+	name := llvm_name(l, symbol)
+	type_id := symbol_data.type
+	if existing, ok := l.globals[name]; ok {
+		// A declaration may repeat another one, and the one that gives the object
+		// its value is the one that writes it (6.9.2).
+		if init != NULL_NODE {
+			LLVMSetInitializer(existing, llvm_constant_initializer(l, type_id, init))
+		}
+		return
+	}
+	c_name := clone_cstring(name)
+	global := LLVMAddGlobal(l.module, llvm_type(l, type_id), c_name)
+	LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
+	if storage == .Static {
+		LLVMSetLinkage(global, .Internal)
+	}
+	// A thread-local object is a plain object here: the program has one thread, so
+	// nothing else could see a second copy of it, and the object needs no thread
+	// pointer to be found through.
+	LLVMSetAlignment(global, u32(max(type_align(&l.c.pool.types, type_id), 1)))
+	l.globals[name] = global
+}
+
+// llvm_image_value writes one value into an image: the bytes of an integer or a
+// floating point constant, or the address of an object.
+llvm_image_value :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, node: NodeId) {
+	types := &l.c.pool.types
+	if llvm_is_pointer(types, type_id) {
+		constant, ok := llvm_address_constant(l, node)
+		if !ok {
+			codegen_error(l.c, node, "this is not an address the program can start with")
+			return
+		}
+		image.fixups[offset] = constant
+		return
+	}
+	if llvm_is_float(types, type_id) {
+		value, ok := llvm_float_constant(l, node)
+		if !ok {
+			codegen_error(l.c, node, "this is not a floating point constant")
+			return
+		}
+		llvm_image_float_bits(image, type_size(types, type_id), offset, value)
+		return
+	}
+	value, ok := sema_constant(l.c.sema, node)
+	if !ok {
+		codegen_error(l.c, node, "this is not a constant the program can start with")
+		return
+	}
+	llvm_image_integer(image, type_size(types, type_id), offset, u64(value))
+}
+
+// llvm_is_pointer reports whether a type is a pointer type.
+llvm_is_pointer :: proc(types: ^Types, type_id: TypeId) -> bool {
+	if type_id == TYPE_NONE {
+		return false
+	}
+	_, ok := types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data.(PointerType)
+	return ok
+}
+
+// llvm_image_integer writes an integer of size bytes into the image, low byte
+// first, which is how the machine reads it back.
+llvm_image_integer :: proc(image: ^Image, size: u64, offset: u64, value: u64) {
+	for byte in u64(0) ..< size {
+		if offset + byte >= u64(len(image.bytes)) {
+			return
+		}
+		image.bytes[offset + byte] = u8(value >> (byte * 8))
+	}
+}
+
+// llvm_image_read is the integer the image holds at offset, over size bytes.
+llvm_image_read :: proc(image: ^Image, offset, size: u64) -> u64 {
+	value: u64 = 0
+	for byte in u64(0) ..< min(size, 8) {
+		if offset + byte >= u64(len(image.bytes)) {
+			return value
+		}
+		value |= u64(image.bytes[offset + byte]) << (byte * 8)
+	}
+	return value
+}
+
+// llvm_address_constant is the address a static initializer names: an object, a
+// function, a string literal, or a member or element of one.
+llvm_address_constant :: proc(l: ^Llvm, node: NodeId) -> (LLVMValueRef, bool) {
+	#partial switch data in l.c.ast.nodes[node].data {
+	case ParenExpr:
+		return llvm_address_constant(l, data.inner)
+	case CastExpr:
+		return llvm_address_constant(l, data.operand)
+	case StringLiteral:
+		return llvm_string_address(l, data), true
+	case IntLiteral:
+		if data.value == 0 {
+			return LLVMConstPointerNull(LLVMPointerTypeInContext(l.ctx, 0)), true
+		}
+	case IdentExpr:
+		return llvm_named_constant(l, node, data)
+	case UnaryExpr:
+		if data.op == .AddressOf {
+			return llvm_object_constant(l, data.operand, 0)
+		}
+	case MemberExpr:
+		return llvm_member_constant(l, node, data)
+	case IndexExpr:
+		return llvm_index_constant(l, node, data)
+	}
+	return nil, false
+}
+
+// llvm_named_constant is the address of a name: a function, a global variable, or
+// a string literal.
+llvm_named_constant :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> (LLVMValueRef, bool) {
+	symbol := l.c.ast.nodes[node].symbol
+	if symbol != NO_SYMBOL && l.c.sema.symbols[symbol].kind == .Function {
+		return llvm_function_value(l, symbol), true
+	}
+	if made, ok := l.globals[expression.name]; ok {
+		return made, true
+	}
+	if symbol == NO_SYMBOL {
+		return nil, false
+	}
+	return nil, false
+}
+
+// llvm_object_constant is the address of an object named by an expression, plus
+// the bytes to step into it. Only objects that live at a fixed address have one.
+llvm_object_constant :: proc(l: ^Llvm, node: NodeId, offset: i64) -> (LLVMValueRef, bool) {
+	#partial switch data in l.c.ast.nodes[node].data {
+	case IdentExpr:
+		base, ok := llvm_named_constant(l, node, data)
+		if !ok {
+			return nil, false
+		}
+		return llvm_step_constant(l, base, offset), true
+	case MemberExpr:
+		field, field_offset_bytes, ok := llvm_member_field(l, node, data)
+		_ = field
+		if !ok {
+			return nil, false
+		}
+		return llvm_object_constant(l, data.object, offset + i64(field_offset_bytes))
+	case IndexExpr:
+		array, is_array := types_get(&l.c.pool.types, types_unqualified(&l.c.pool.types, l.c.ast.nodes[data.array].type)).data.(ArrayType)
+		if !is_array {
+			return nil, false
+		}
+		index, constant := sema_constant(l.c.sema, data.index)
+		if !constant {
+			return nil, false
+		}
+		step := i64(u64(index) * type_size(&l.c.pool.types, array.element))
+		return llvm_object_constant(l, data.array, offset + step)
+	case ParenExpr:
+		return llvm_object_constant(l, data.inner, offset)
+	case UnaryExpr:
+		if data.op == .Deref {
+			return llvm_address_constant(l, data.operand)
+		}
+	}
+	return nil, false
+}
+
+// llvm_step_constant steps an address constant by a number of bytes.
+llvm_step_constant :: proc(l: ^Llvm, base: LLVMValueRef, offset: i64) -> LLVMValueRef {
+	if offset == 0 {
+		return base
+	}
+	index := LLVMConstInt(llvm_type(l, TYPE_LLONG), u64(offset), 1)
+	indices := [1]LLVMValueRef{index}
+	return LLVMConstGEP2(llvm_int_type(l, 1), base, raw_data(indices[:]), 1)
+}
+
+// llvm_member_constant is the address of a member of an object with static
+// storage duration.
+llvm_member_constant :: proc(l: ^Llvm, node: NodeId, expression: MemberExpr) -> (LLVMValueRef, bool) {
+	_, at, ok := llvm_member_field(l, node, expression)
+	if !ok {
+		return nil, false
+	}
+	return llvm_object_constant(l, expression.object, i64(at))
+}
+
+// llvm_index_constant is the address of an element of an array with static
+// storage duration.
+llvm_index_constant :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> (LLVMValueRef, bool) {
+	array, is_array := types_get(&l.c.pool.types, types_unqualified(&l.c.pool.types, l.c.ast.nodes[expression.array].type)).data.(ArrayType)
+	if !is_array {
+		return nil, false
+	}
+	index, constant := sema_constant(l.c.sema, expression.index)
+	if !constant {
+		return nil, false
+	}
+	step := i64(u64(index) * type_size(&l.c.pool.types, array.element))
+	return llvm_object_constant(l, expression.array, step)
+}
+
+// llvm_float_constant is the value of a floating point constant expression.
+llvm_float_constant :: proc(l: ^Llvm, node: NodeId) -> (value: f64, ok: bool) {
+	#partial switch data in l.c.ast.nodes[node].data {
+	case FloatLiteral:
+		return number_parse_float(data.text)
+	case IntLiteral:
+		return f64(data.value), true
+	case ParenExpr:
+		return llvm_float_constant(l, data.inner)
+	case UnaryExpr:
+		inner, found := llvm_float_constant(l, data.operand)
+		if !found {
+			return 0, false
+		}
+		if data.op == .Minus {
+			return -inner, true
+		}
+		return inner, true
+	case CastExpr:
+		if inner, found := llvm_float_constant(l, data.operand); found {
+			return inner, true
+		}
+		if integer, found := sema_constant(l.c.sema, data.operand); found {
+			return f64(integer), true
+		}
+	}
+	if integer, found := sema_constant(l.c.sema, node); found {
+		return f64(integer), true
+	}
+	return 0, false
+}
+
+// llvm_image_float writes a floating point constant into the image as the bytes
+// the machine reads it back from.
+llvm_image_float_bits :: proc(image: ^Image, size: u64, offset: u64, value: f64) {
+	if size == 4 {
+		llvm_image_integer(image, 4, offset, u64(transmute(u32)f32(value)))
+		return
+	}
+	llvm_image_integer(image, 8, offset, transmute(u64)value)
+}

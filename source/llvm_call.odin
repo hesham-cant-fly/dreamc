@@ -1,0 +1,194 @@
+package main
+
+
+import "core:strings"
+
+// Function calls and the switch statement.
+
+// llvm_call builds a call. Each argument is converted to the type of the
+// parameter it fills; an argument that goes to the "..." part of the parameter
+// list is converted the way C promotes it, a float to a double and anything
+// shorter than an int to an int (6.5.2.2).
+llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> LLVMValueRef {
+	if llvm_fence_call(l, expression) {
+		return nil
+	}
+	types := &l.c.pool.types
+	callee_type := types_unqualified(types, type_strip_atomic(types, l.c.ast.nodes[expression.callee].type))
+	function_type, is_function := types_get(types, callee_type).data.(FunctionType)
+	if !is_function {
+		pointer, is_pointer := types_get(types, callee_type).data.(PointerType)
+		if !is_pointer {
+			codegen_error(l.c, node, "this is not a function to call")
+			return nil
+		}
+		function_type, is_function = types_get(types, types_unqualified(types, pointer.pointee)).data.(FunctionType)
+		if !is_function {
+			codegen_error(l.c, node, "this is not a function to call")
+			return nil
+		}
+	}
+	made := llvm_type(l, types_intern(types, function_type))
+	callee := llvm_callee(l, expression.callee, made)
+	params := types_params(types, function_type)
+	args := ast_list(l.c.ast, expression.args)
+	values := make([]LLVMValueRef, len(args), context.temp_allocator)
+	for arg, index in args {
+		value := llvm_value(l, arg)
+		arg_type := l.c.ast.nodes[arg].type
+		if index < len(params) && params[index] != TYPE_NONE {
+			value = llvm_convert(l, value, arg_type, params[index])
+		} else {
+			value = llvm_promote(l, value, arg_type)
+		}
+		values[index] = value
+	}
+	result := LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
+	if l.c.ast.nodes[node].type == TYPE_VOID {
+		return nil
+	}
+	return result
+}
+
+// llvm_callee is the function a call goes to: the function itself when the name
+// is one, and the value of the expression otherwise.
+llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: LLVMTypeRef) -> LLVMValueRef {
+	if ident, is_ident := l.c.ast.nodes[callee].data.(IdentExpr); is_ident {
+		symbol := l.c.ast.nodes[callee].symbol
+		if symbol != NO_SYMBOL {
+			// A name that is a function is the function itself; a name that is a
+			// variable holds a pointer, and the call goes through what it holds.
+			if l.c.sema.symbols[symbol].kind == .Function {
+				return llvm_function_value(l, symbol)
+			}
+		} else {
+			if made, ok := l.globals[ident.name]; ok {
+				return made
+			}
+			// A function the program calls without declaring it: it is named by the
+			// call, and the linker finds it.
+			made := LLVMAddFunction(l.module, clone_cstring(ident.name), type)
+			l.globals[ident.name] = made
+			return made
+		}
+	}
+	return llvm_value(l, callee)
+}
+
+// llvm_promote is the conversion an argument without a parameter type gets: the
+// default argument promotions (6.5.2.2).
+llvm_promote :: proc(l: ^Llvm, value: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
+	types := &l.c.pool.types
+	if llvm_is_float(types, type_id) && type_size(types, type_id) < 8 {
+		return llvm_convert(l, value, type_id, TYPE_DOUBLE)
+	}
+	if llvm_is_integer(types, type_id) && type_size(types, type_id) < 4 {
+		return llvm_convert(l, value, type_id, TYPE_INT)
+	}
+	return value
+}
+
+// llvm_fence_call writes the fences this compiler provides itself. A thread fence
+// orders every load and store of the thread; a signal fence only keeps the
+// compiler from moving anything across it, and since each statement is generated
+// in order there is nothing to emit for it.
+llvm_fence_call :: proc(l: ^Llvm, expression: CallExpr) -> bool {
+	data, is_name := l.c.ast.nodes[expression.callee].data.(IdentExpr)
+	if !is_name {
+		return false
+	}
+	if data.name == "__atomic_thread_fence" {
+		LLVMBuildFence(l.builder, .SequentiallyConsistent, 0, "")
+		return true
+	}
+	return data.name == "__atomic_signal_fence"
+}
+
+// llvm_switch builds a switch: one block per case, entered from the switch
+// instruction, and the body filled in as the cases are reached in it.
+llvm_switch :: proc(l: ^Llvm, statement: SwitchStmt) {
+	after := llvm_new_block(l, "switch.end")
+	// A switch inside a switch has labels of its own, so the one being built keeps
+	// its own and gives back the outer one when it is done.
+	outer_blocks := l.case_blocks
+	outer_next := l.case_next
+	l.case_blocks = make(map[NodeId]LLVMBasicBlockRef)
+	l.case_next = make(map[NodeId]LLVMBasicBlockRef)
+	defer {
+		delete(l.case_blocks)
+		delete(l.case_next)
+		l.case_blocks = outer_blocks
+		l.case_next = outer_next
+	}
+	cases: [dynamic]NodeId
+	defer delete(cases)
+	labels: [dynamic]NodeId
+	defer delete(labels)
+	llvm_collect_cases(l, statement.body, &cases, &labels)
+	for label, index in labels {
+		l.case_blocks[label] = llvm_new_block(l, "switch.label")
+		next := index + 1 < len(labels) ? l.case_blocks[labels[index + 1]] : after
+		l.case_next[label] = next
+	}
+	default_block := after
+	for label in labels {
+		if _, is_default := l.c.ast.nodes[label].data.(DefaultStmt); is_default {
+			default_block = l.case_blocks[label]
+		}
+	}
+	value := llvm_value(l, statement.cond)
+	instruction := LLVMBuildSwitch(l.builder, value, default_block, u32(len(cases)))
+	value_type := LLVMTypeOf(value)
+	for case_node in cases {
+		data := l.c.ast.nodes[case_node].data.(CaseStmt)
+		constant, ok := sema_constant(l.c.sema, data.value)
+		if !ok {
+			codegen_error(l.c, case_node, "the value of a case has to be a constant")
+			continue
+		}
+		LLVMAddCase(instruction, LLVMConstInt(value_type, u64(constant), 1), l.case_blocks[case_node])
+	}
+	append(&l.breaks, after)
+	llvm_statement(l, statement.body)
+	resize(&l.breaks, len(l.breaks) - 1)
+	llvm_terminate(l, after)
+	LLVMPositionBuilderAtEnd(l.builder, after)
+}
+
+// llvm_collect_cases lists the cases and the default of a switch body, in order,
+// without going into a switch of its own.
+llvm_collect_cases :: proc(l: ^Llvm, stmt: NodeId, cases, labels: ^[dynamic]NodeId) {
+	if stmt == NULL_NODE {
+		return
+	}
+	#partial switch data in l.c.ast.nodes[stmt].data {
+	case CaseStmt:
+		append(cases, stmt)
+		append(labels, stmt)
+		llvm_collect_cases(l, data.body, cases, labels)
+	case DefaultStmt:
+		append(labels, stmt)
+		llvm_collect_cases(l, data.body, cases, labels)
+	case CompoundStmt:
+		for item in ast_list(l.c.ast, data.items) {
+			llvm_collect_cases(l, item, cases, labels)
+		}
+	case LabeledStmt:
+		llvm_collect_cases(l, data.body, cases, labels)
+	case IfStmt:
+		llvm_collect_cases(l, data.then_body, cases, labels)
+		llvm_collect_cases(l, data.else_body, cases, labels)
+	case WhileStmt:
+		llvm_collect_cases(l, data.body, cases, labels)
+	case DoWhileStmt:
+		llvm_collect_cases(l, data.body, cases, labels)
+	case ForStmt:
+		llvm_collect_cases(l, data.body, cases, labels)
+	}
+}
+
+// clone_cstring is a C string of a name. LLVM copies a name when it is given
+// one, so this only has to live until the call returns.
+clone_cstring :: proc(name: string) -> cstring {
+	return strings.clone_to_cstring(name, context.temp_allocator)
+}

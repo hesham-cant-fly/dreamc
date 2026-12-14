@@ -3,3 +3,18 @@
 *IMPORTANT NOTE*: Heavy AI Usage! If you think this is slop. then simply ignore it! all of the C11 compiler parts are done via AI. The DreamC extensions are going to be implemented by me.
 
 A C11 Compiler, with my dream extensions!
+
+* Building
+
+  odin run build.odin -file -- debug      the compiler, in .build/debug/dreamc
+  odin run build.odin -file -- test       the unit and integration tests
+
+The LLVM backend is part of the compiler, so the compiler links the LLVM library
+itself. build.odin finds the installation through $LLVM_CONFIG, or through
+llvm-config on PATH, and links LLVM's static archives (llvm-config --link-static),
+so nothing is loaded at run time. Without an installation the compiler still
+builds, without that backend, and --target llvm says so:
+
+  export LLVM_CONFIG=/path/to/llvm/bin/llvm-config
+  odin run build.odin -file -- debug
+  .build/debug/dreamc --target llvm program.c

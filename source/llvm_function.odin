@@ -1,0 +1,341 @@
+package main
+
+import "core:fmt"
+
+import "core:strings"
+
+// Functions and statements of the LLVM backend. Every local object gets an
+// alloca in the entry block of its function, so a name is a pointer to a slot
+// and a load or a store is the whole of reading or writing it. Parameters are
+// stored into their slots on entry, which is what makes them ordinary locals.
+//
+// Statements become basic blocks: a branch for an if, a loop and its back edge
+// for a loop, a switch instruction for a switch, and a block per label for a
+// goto.
+
+// llvm_function builds one function definition: its slots, its parameters and
+// its body.
+llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
+	symbol := llvm_symbol_of(l, function.declarator)
+	if symbol == NO_SYMBOL {
+		return
+	}
+	types := &l.c.pool.types
+	l.result_type = function_result_type(types, l.c.sema.symbols[symbol].type)
+	declarators: [dynamic]NodeId
+	defer delete(declarators)
+	llvm_parameter_declarators(l, function.declarator, &declarators)
+	// The parameters of the definition are the ones it declares, which for an old
+	// style definition is not what its type says: the type has no prototype there,
+	// so the parameter list is built from the declarators themselves.
+	param_types := make([]LLVMTypeRef, len(declarators), context.temp_allocator)
+	for declarator, index in declarators {
+		param_type := TYPE_INT
+		if param_symbol := llvm_parameter_symbol(l, declarator); param_symbol != NO_SYMBOL {
+			param_type = l.c.sema.symbols[param_symbol].type
+		}
+		param_types[index] = llvm_type(l, param_type)
+	}
+	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
+	function_type := LLVMFunctionType(
+		l.result_type == TYPE_VOID ? LLVMVoidTypeInContext(l.ctx) : llvm_type(l, l.result_type),
+		raw_data(param_types),
+		u32(len(param_types)),
+		variadic ? 1 : 0,
+	)
+	// A call earlier in the file may already have declared the function, and the
+	// definition is that same function, not a second one with the same name.
+	made := LLVMGetNamedFunction(l.module, clone_cstring(llvm_name(l, symbol)))
+	if made == nil {
+		made = LLVMAddFunction(l.module, clone_cstring(llvm_name(l, symbol)), function_type)
+	}
+	l.globals[llvm_name(l, symbol)] = made
+	if function.specs.storage == .Static {
+		LLVMSetLinkage(made, .Internal)
+	}
+	l.function = made
+	clear(&l.values)
+	clear(&l.labels)
+	clear(&l.case_blocks)
+	clear(&l.case_next)
+	clear(&l.vla_sizes)
+	clear(&l.breaks)
+	clear(&l.continues)
+	// The first block of a function is the one the caller jumps into, so the block
+	// the body is built in comes first and the block a return jumps to after it.
+	entry := LLVMAppendBasicBlockInContext(l.ctx, made, "entry")
+	l.return_block = LLVMAppendBasicBlockInContext(l.ctx, made, "return")
+	LLVMPositionBuilderAtEnd(l.builder, entry)
+	llvm_parameters(l, declarators[:])
+	llvm_statement(l, function.body)
+	llvm_terminate(l, l.return_block)
+	LLVMPositionBuilderAtEnd(l.builder, l.return_block)
+	llvm_function_result(l)
+}
+
+// llvm_function_is_variadic says whether a function type takes "..." arguments.
+llvm_function_is_variadic :: proc(l: ^Llvm, type_id: TypeId) -> bool {
+	data, ok := types_get(&l.c.pool.types, types_unqualified(&l.c.pool.types, type_strip_atomic(&l.c.pool.types, type_id))).data.(FunctionType)
+	return ok && data.is_variadic
+}
+
+// function_result_type is the type a function type hands back.
+function_result_type :: proc(types: ^Types, type_id: TypeId) -> TypeId {
+	data, ok := types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data.(FunctionType)
+	if !ok {
+		return TYPE_INT
+	}
+	return data.result
+}
+
+// llvm_parameters gives each parameter a slot and stores the value it arrived
+// in. The value is the one LLVM's own calling convention hands the function,
+// so the ABI is LLVM's business, not this backend's.
+llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId) {
+	for declarator, index in declarators {
+		symbol := llvm_parameter_symbol(l, declarator)
+		if symbol == NO_SYMBOL {
+			continue
+		}
+		type_id := l.c.sema.symbols[symbol].type
+		slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
+		LLVMBuildStore(l.builder, LLVMGetParam(l.function, u32(index)), slot)
+		l.values[symbol] = slot
+	}
+}
+
+// llvm_parameter_declarators lists where each parameter of a function is
+// declared, in order: the declarators of the parameter list, or the names of an
+// old style (K&R) definition.
+llvm_parameter_declarators :: proc(l: ^Llvm, declarator: NodeId, out: ^[dynamic]NodeId) {
+	node := sema_function_declarator(l.c.sema, declarator)
+	if node == NULL_NODE {
+		return
+	}
+	function := l.c.ast.nodes[node].data.(FuncDeclarator)
+	for param in ast_list(l.c.ast, function.params) {
+		append(out, l.c.ast.nodes[param].data.(ParamDecl).declarator)
+	}
+	for name in ast_list(l.c.ast, function.old_names) {
+		append(out, name)
+	}
+}
+
+// llvm_parameter_symbol is the symbol a parameter was declared as. An old style
+// parameter is declared by the name in its list, not by a declarator.
+llvm_parameter_symbol :: proc(l: ^Llvm, declared: NodeId) -> SymbolId {
+	if _, is_name := l.c.ast.nodes[declared].data.(Name); !is_name {
+		return llvm_symbol_of(l, declared)
+	}
+	for &symbol, id in l.c.sema.symbols {
+		if symbol.decl == declared {
+			return SymbolId(id)
+		}
+	}
+	return NO_SYMBOL
+}
+
+// llvm_function_result ends the function: a return of the value, or a plain
+// return when it hands nothing back. Falling off the end of main is a return of
+// 0, and any other function that falls off the end is not reached, but LLVM
+// still needs the block to end with something.
+llvm_function_result :: proc(l: ^Llvm) {
+	if l.result_type == TYPE_VOID {
+		LLVMBuildRetVoid(l.builder)
+		return
+	}
+	LLVMBuildRet(l.builder, LLVMConstNull(llvm_type(l, l.result_type)))
+}
+
+
+// llvm_terminate branches to next when the block being built does not already
+// end, which is what a statement that runs into the end of a block needs.
+llvm_terminate :: proc(l: ^Llvm, next: LLVMBasicBlockRef) {
+	block := LLVMGetInsertBlock(l.builder)
+	if block != nil && LLVMGetBasicBlockTerminator(block) != nil {
+		return
+	}
+	LLVMBuildBr(l.builder, next)
+}
+
+// llvm_statement builds the code of one statement.
+llvm_statement :: proc(l: ^Llvm, stmt: NodeId) {
+	if stmt == NULL_NODE {
+		return
+	}
+	#partial switch data in l.c.ast.nodes[stmt].data {
+	case CompoundStmt:
+		for item in ast_list(l.c.ast, data.items) {
+			llvm_statement(l, item)
+		}
+	case ExprStmt:
+		if data.expr != NULL_NODE {
+			llvm_value(l, data.expr)
+		}
+	case Declaration:
+		llvm_local_declaration(l, data)
+	case IfStmt:
+		llvm_if(l, data)
+	case WhileStmt:
+		llvm_while(l, data)
+	case DoWhileStmt:
+		llvm_do_while(l, data)
+	case ForStmt:
+		llvm_for(l, data)
+	case SwitchStmt:
+		llvm_switch(l, data)
+	case BreakStmt:
+		llvm_terminate(l, l.breaks[len(l.breaks) - 1])
+	case ContinueStmt:
+		llvm_terminate(l, l.continues[len(l.continues) - 1])
+	case GotoStmt:
+		llvm_terminate(l, llvm_label(l, data.label))
+	case LabeledStmt:
+		block := llvm_label(l, data.label)
+		llvm_terminate(l, block)
+		LLVMPositionBuilderAtEnd(l.builder, block)
+		llvm_statement(l, data.body)
+	case ReturnStmt:
+		llvm_return(l, data)
+	case CaseStmt:
+		llvm_case(l, stmt, data.body)
+	case DefaultStmt:
+		llvm_case(l, stmt, data.body)
+	case StaticAssert:
+	// Nothing to build: it was checked.
+	}
+}
+
+// llvm_case fills in the block a case or default starts: the switch instruction
+// branches to it, and a body that runs out branches on to the next label, which
+// is what falling out of a case means.
+llvm_case :: proc(l: ^Llvm, stmt: NodeId, body: Stmt) {
+	block, known := l.case_blocks[stmt]
+	if !known {
+		llvm_statement(l, body)
+		return
+	}
+	LLVMPositionBuilderAtEnd(l.builder, block)
+	llvm_statement(l, body)
+	if next, has_next := l.case_next[stmt]; has_next && LLVMGetBasicBlockTerminator(block) == nil {
+		LLVMPositionBuilderAtEnd(l.builder, block)
+		LLVMBuildBr(l.builder, next)
+	}
+}
+
+// llvm_label is the block of a label, made the first time it is needed. A goto
+// that jumps forward needs it before the label is reached.
+llvm_label :: proc(l: ^Llvm, name: string) -> LLVMBasicBlockRef {
+	if block, ok := l.labels[name]; ok {
+		return block
+	}
+	block := LLVMAppendBasicBlockInContext(l.ctx, l.function, "label")
+	l.labels[name] = block
+	return block
+}
+
+// llvm_new_block makes a block in the function being built.
+llvm_new_block :: proc(l: ^Llvm, name: string) -> LLVMBasicBlockRef {
+	return LLVMAppendBasicBlockInContext(l.ctx, l.function, strings.clone_to_cstring(name, context.temp_allocator))
+}
+
+// llvm_if builds the condition, the two bodies and the block after them.
+llvm_if :: proc(l: ^Llvm, statement: IfStmt) {
+	then_block := llvm_new_block(l, "if.then")
+	after := llvm_new_block(l, "if.end")
+	// A block with nothing in it still has to end, so the else block is only made
+	// when there is an else body to fill it.
+	else_block := after
+	if statement.else_body != NULL_NODE {
+		else_block = llvm_new_block(l, "if.else")
+	}
+	condition := llvm_condition(l, statement.cond)
+	LLVMBuildCondBr(l.builder, condition, then_block, else_block)
+	LLVMPositionBuilderAtEnd(l.builder, then_block)
+	llvm_statement(l, statement.then_body)
+	llvm_terminate(l, after)
+	if statement.else_body != NULL_NODE {
+		LLVMPositionBuilderAtEnd(l.builder, else_block)
+		llvm_statement(l, statement.else_body)
+		llvm_terminate(l, after)
+	}
+	LLVMPositionBuilderAtEnd(l.builder, after)
+}
+
+// llvm_while builds a loop: the condition first, then the body, which jumps
+// back to the condition.
+llvm_while :: proc(l: ^Llvm, statement: WhileStmt) {
+	condition_block := llvm_new_block(l, "while.cond")
+	body_block := llvm_new_block(l, "while.body")
+	after := llvm_new_block(l, "while.end")
+	LLVMBuildBr(l.builder, condition_block)
+	LLVMPositionBuilderAtEnd(l.builder, condition_block)
+	LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
+	LLVMPositionBuilderAtEnd(l.builder, body_block)
+	llvm_loop(l, after, condition_block, statement.body)
+	LLVMPositionBuilderAtEnd(l.builder, after)
+}
+
+// llvm_do_while builds a loop whose condition is at the end.
+llvm_do_while :: proc(l: ^Llvm, statement: DoWhileStmt) {
+	body_block := llvm_new_block(l, "do.body")
+	condition_block := llvm_new_block(l, "do.cond")
+	after := llvm_new_block(l, "do.end")
+	LLVMBuildBr(l.builder, body_block)
+	LLVMPositionBuilderAtEnd(l.builder, body_block)
+	llvm_loop(l, after, condition_block, statement.body)
+	LLVMPositionBuilderAtEnd(l.builder, condition_block)
+	LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
+	LLVMPositionBuilderAtEnd(l.builder, after)
+}
+
+// llvm_for builds a for statement: its init runs once, then the condition, the
+// body, the step, and back to the condition.
+llvm_for :: proc(l: ^Llvm, statement: ForStmt) {
+	if statement.init != NULL_NODE {
+		if declaration, is_declaration := l.c.ast.nodes[statement.init].data.(Declaration); is_declaration {
+			llvm_local_declaration(l, declaration)
+		} else {
+			llvm_value(l, statement.init)
+		}
+	}
+	condition_block := llvm_new_block(l, "for.cond")
+	body_block := llvm_new_block(l, "for.body")
+	step_block := llvm_new_block(l, "for.step")
+	after := llvm_new_block(l, "for.end")
+	LLVMBuildBr(l.builder, condition_block)
+	LLVMPositionBuilderAtEnd(l.builder, condition_block)
+	if statement.cond != NULL_NODE {
+		LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
+	} else {
+		LLVMBuildBr(l.builder, body_block)
+	}
+	LLVMPositionBuilderAtEnd(l.builder, body_block)
+	llvm_loop(l, after, step_block, statement.body)
+	LLVMPositionBuilderAtEnd(l.builder, step_block)
+	if statement.step != NULL_NODE {
+		llvm_value(l, statement.step)
+	}
+	LLVMBuildBr(l.builder, condition_block)
+	LLVMPositionBuilderAtEnd(l.builder, after)
+}
+
+// llvm_loop builds a loop body with what break and continue jump to.
+llvm_loop :: proc(l: ^Llvm, after, next: LLVMBasicBlockRef, body: Stmt) {
+	append(&l.breaks, after)
+	append(&l.continues, next)
+	llvm_statement(l, body)
+	resize(&l.breaks, len(l.breaks) - 1)
+	resize(&l.continues, len(l.continues) - 1)
+	llvm_terminate(l, next)
+}
+
+// llvm_return hands back the value of the return statement, or nothing.
+llvm_return :: proc(l: ^Llvm, statement: ReturnStmt) {
+	if statement.value == NULL_NODE || l.result_type == TYPE_VOID {
+		LLVMBuildRetVoid(l.builder)
+		return
+	}
+	value := llvm_value(l, statement.value)
+	LLVMBuildRet(l.builder, llvm_convert(l, value, l.c.ast.nodes[statement.value].type, l.result_type))
+}

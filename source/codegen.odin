@@ -11,23 +11,50 @@ import "core:strings"
 // writing one more file with its emit procedure and listing it in TARGETS,
 // which is all it takes for --target to find it.
 
-// A backend.
+// A backend. A backend writes the program one of two ways: as text, which is
+// assembly the driver hands to the system assembler, or as an object file of its
+// own, which the driver links. A backend has one of the two.
 Target :: struct {
 	name: string,
-	// emit writes the program for the translation unit of the codegen.
+	// emit writes the program as text, for -S and for the assembler.
 	emit: proc(c: ^Codegen),
+	// emit_object writes an object file at the given path.
+	emit_object: proc(c: ^Codegen, path: string) -> bool,
+	// emit_assembly writes the program as text through the backend's own
+	// assembler, for -S.
+	emit_assembly: proc(c: ^Codegen, out: ^strings.Builder) -> bool,
 }
 
-// The backends the compiler has.
-TARGETS :: [?]Target{
-	{name = "x86_64-linux", emit = x86_64_emit},
+// The backends the compiler has. A backend is one entry here and one file.
+TARGETS: [4]Target
+TARGET_COUNT: int
+TARGETS_BUILT: bool
+
+// targets_all builds the list of the backends the first time it is asked for.
+targets_build :: proc() {
+	if TARGETS_BUILT {
+		return
+	}
+	TARGETS_BUILT = true
+	TARGETS[0] = {name = "x86_64-linux", emit = x86_64_emit}
+	TARGET_COUNT = 1
+	when DREAMC_LLVM {
+		TARGETS[TARGET_COUNT] = {name = "llvm", emit_object = llvm_target_emit_object, emit_assembly = llvm_target_emit_assembly}
+		TARGET_COUNT += 1
+	}
+}
+
+// targets_all is the list of the backends, as a slice.
+targets_all :: proc() -> []Target {
+	targets_build()
+	return TARGETS[:TARGET_COUNT]
 }
 
 DEFAULT_TARGET :: "x86_64-linux"
 
 // target_find looks a backend up by the name --target takes.
 target_find :: proc(name: string) -> (Target, bool) {
-	for target in TARGETS {
+	for target in targets_all() {
 		if target.name == name {
 			return target, true
 		}
@@ -38,7 +65,7 @@ target_find :: proc(name: string) -> (Target, bool) {
 // target_names is the list of the backends, for the usage message.
 target_names :: proc() -> string {
 	b := strings.builder_make(context.temp_allocator)
-	for target, i in TARGETS {
+	for target, i in targets_all() {
 		if i > 0 {
 			strings.write_string(&b, ", ")
 		}
@@ -97,6 +124,62 @@ codegen_run :: proc(
 	defer delete(c.globals)
 	codegen_collect_symbols(&c)
 	target.emit(&c)
+}
+
+// codegen_run_assembly writes the program as text with a backend that has its own
+// assembler, which is what -S shows.
+codegen_run_assembly :: proc(
+	ast: ^Ast,
+	pool: ^Pool,
+	diags: ^Diagnostics,
+	sema: ^Sema,
+	target: Target,
+	out: ^strings.Builder,
+) -> bool {
+	c := codegen_make(ast, pool, diags, sema, target)
+	c.out = out
+	defer codegen_destroy(&c)
+	codegen_collect_symbols(&c)
+	return target.emit_assembly(&c, out)
+}
+
+// codegen_make is the code generation of one file, with its maps ready.
+codegen_make :: proc(ast: ^Ast, pool: ^Pool, diags: ^Diagnostics, sema: ^Sema, target: Target) -> Codegen {
+	return Codegen{
+		ast           = ast,
+		pool          = pool,
+		diags         = diags,
+		sema          = sema,
+		target        = target,
+		string_labels = make(map[string]string),
+		float_labels  = make(map[u64]string),
+		functions     = make(map[string]bool),
+		globals       = make(map[string]bool),
+	}
+}
+
+// codegen_destroy frees the maps of a code generation.
+codegen_destroy :: proc(c: ^Codegen) {
+	delete(c.string_labels)
+	delete(c.float_labels)
+	delete(c.functions)
+	delete(c.globals)
+}
+
+// codegen_run_object writes the program of a checked file as an object file with
+// a backend that has its own object writer.
+codegen_run_object :: proc(
+	ast: ^Ast,
+	pool: ^Pool,
+	diags: ^Diagnostics,
+	sema: ^Sema,
+	target: Target,
+	path: string,
+) -> bool {
+	c := codegen_make(ast, pool, diags, sema, target)
+	defer codegen_destroy(&c)
+	codegen_collect_symbols(&c)
+	return target.emit_object(&c, path)
 }
 
 // codegen_collect_symbols records the functions and the global variables of the

@@ -1,0 +1,145 @@
+package main
+
+// Assignment, compound assignment and the conditional expression.
+
+// llvm_assign builds "a = b" and its relatives. An object that is a struct or a
+// union is copied as a whole, which is one store of the aggregate value; a
+// bit-field is written back into its storage unit.
+llvm_assign :: proc(l: ^Llvm, node: NodeId, expression: AssignExpr) -> LLVMValueRef {
+	types := &l.c.pool.types
+	target_type := l.c.ast.nodes[expression.target].type
+	if expression.op != .Assign {
+		return llvm_compound_assign(l, expression, target_type)
+	}
+	address := llvm_address(l, expression.target)
+	if address == nil {
+		return nil
+	}
+	value := llvm_value(l, expression.value)
+	if value == nil {
+		return nil
+	}
+	if llvm_is_record(types, target_type) || type_is_array(types, target_type) {
+		LLVMBuildStore(l.builder, value, address)
+		return value
+	}
+	converted := llvm_convert(l, value, l.c.ast.nodes[expression.value].type, target_type)
+	llvm_store_object(l, expression.target, address, converted, target_type)
+	if llvm_is_bit_field(l, expression.target) {
+		return llvm_load_object(l, expression.target, address)
+	}
+	return converted
+}
+
+// llvm_compound_assign builds "a += b": the object is read, the operation is
+// built on the value and the right side, and the result is stored back. A
+// pointer steps by whole elements, as it does with a plain + (6.5.16).
+llvm_compound_assign :: proc(l: ^Llvm, expression: AssignExpr, target_type: TypeId) -> LLVMValueRef {
+	types := &l.c.pool.types
+	if llvm_is_atomic(types, target_type) && llvm_is_integer(types, target_type) {
+		return llvm_atomic_compound(l, expression, target_type)
+	}
+	address := llvm_address(l, expression.target)
+	if address == nil {
+		return nil
+	}
+	old := llvm_load_object(l, expression.target, address)
+	right := llvm_value(l, expression.value)
+	right_type := l.c.ast.nodes[expression.value].type
+	if llvm_is_complex(types, target_type) {
+		operand := llvm_convert(l, right, right_type, target_type)
+		made := llvm_complex_apply(l, NULL_NODE, llvm_binary_op(expression.op), old, operand, target_type)
+		llvm_store(l, address, made, target_type)
+		return made
+	}
+	made: LLVMValueRef
+	if type_is_pointer(types, target_type) && (expression.op == .AddAssign || expression.op == .SubAssign) {
+		size := i64(type_size(types, llvm_element_type(types, target_type)))
+		step := llvm_multiply_by(l, llvm_convert(l, right, right_type, TYPE_LLONG), size)
+		made = expression.op == .AddAssign ? LLVMBuildAdd(l.builder, old, step, "") : LLVMBuildSub(l.builder, old, step, "")
+	} else if llvm_is_float(types, target_type) {
+		operand := llvm_convert(l, right, right_type, target_type)
+		made = llvm_float_binary(l, llvm_binary_op(expression.op), old, operand, target_type)
+	} else {
+		operand := llvm_convert(l, right, right_type, target_type)
+		made = llvm_integer_binary(l, llvm_binary_op(expression.op), old, operand, target_type)
+	}
+	llvm_store_object(l, expression.target, address, made, target_type)
+	return llvm_load_object(l, expression.target, address)
+}
+
+// llvm_binary_op is the binary operator a compound assignment applies.
+llvm_binary_op :: proc(op: AssignOp) -> BinaryOp {
+	switch op {
+	case .MulAssign:
+		return .Mul
+	case .DivAssign:
+		return .Div
+	case .ModAssign:
+		return .Mod
+	case .AddAssign:
+		return .Add
+	case .SubAssign:
+		return .Sub
+	case .ShiftLeftAssign:
+		return .ShiftLeft
+	case .ShiftRightAssign:
+		return .ShiftRight
+	case .BitAndAssign:
+		return .BitAnd
+	case .BitXorAssign:
+		return .BitXor
+	case .BitOrAssign:
+		return .BitOr
+	case .Assign:
+		return .Add
+	}
+	return .Add
+}
+
+// llvm_conditional builds "a ? b : c". Both sides write their value to one slot,
+// which is then read: the two are only different paths through the same code.
+llvm_conditional :: proc(l: ^Llvm, expression: CondExpr) -> LLVMValueRef {
+	type_id := l.c.ast.nodes[expression.then_expr].type
+	slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "conditional")
+	then_block := llvm_new_block(l, "cond.then")
+	else_block := llvm_new_block(l, "cond.else")
+	after := llvm_new_block(l, "cond.end")
+	condition := llvm_condition(l, expression.cond)
+	LLVMBuildCondBr(l.builder, condition, then_block, else_block)
+	LLVMPositionBuilderAtEnd(l.builder, then_block)
+	then_value := llvm_value(l, expression.then_expr)
+	LLVMBuildStore(l.builder, llvm_convert(l, then_value, l.c.ast.nodes[expression.then_expr].type, type_id), slot)
+	LLVMBuildBr(l.builder, after)
+	LLVMPositionBuilderAtEnd(l.builder, else_block)
+	else_value := llvm_value(l, expression.else_expr)
+	LLVMBuildStore(l.builder, llvm_convert(l, else_value, l.c.ast.nodes[expression.else_expr].type, type_id), slot)
+	LLVMBuildBr(l.builder, after)
+	LLVMPositionBuilderAtEnd(l.builder, after)
+	return LLVMBuildLoad2(l.builder, llvm_type(l, type_id), slot, "")
+}
+
+// llvm_generic builds the association of a _Generic that the checker chose: it
+// typed that one and left the others untyped.
+llvm_generic :: proc(l: ^Llvm, expression: GenericExpr) -> LLVMValueRef {
+	for association in ast_list(l.c.ast, expression.associations) {
+		data := l.c.ast.nodes[association].data.(GenericAssoc)
+		if l.c.ast.nodes[data.value].type != TYPE_NONE {
+			return llvm_value(l, data.value)
+		}
+	}
+	return nil
+}
+
+// llvm_sizeof is the size of an expression's type. A variable length array only
+// knows its size while the function runs, and its declaration kept that size.
+llvm_sizeof :: proc(l: ^Llvm, expression: SizeofExpr) -> LLVMValueRef {
+	if symbol := l.c.ast.nodes[expression.operand].symbol; symbol != NO_SYMBOL {
+		if count, is_vla := l.vla_sizes[symbol]; is_vla {
+			type_id := l.c.sema.symbols[symbol].type
+			element := type_size(&l.c.pool.types, llvm_element_type(&l.c.pool.types, type_id))
+			return llvm_multiply_by(l, count, i64(element))
+		}
+	}
+	return LLVMConstInt(llvm_type(l, TYPE_ULONG), type_size(&l.c.pool.types, l.c.ast.nodes[expression.operand].type), 0)
+}

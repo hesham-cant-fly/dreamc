@@ -948,27 +948,35 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 	x86_emit(f, "popq %%rax")
 }
 
-// x86_init_list writes the items of a braced initializer into the object whose
-// address is on the stack.
 x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
 	types := &f.c.pool.types
 	index := u64(0)
 	#partial switch data in types_get(types, type_id).data {
 	case ArrayType:
 		for item in ast_list(f.c.ast, init.items) {
-			value := f.c.ast.nodes[item].data.(InitItem).value
-			x86_init_item(f, value, data.element, offset + index * type_size(types, data.element))
+			item_data := f.c.ast.nodes[item].data.(InitItem)
+			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
+				element, at := x86_init_designators(f, item_data.designators, type_id, offset)
+				x86_init_item(f, item_data.value, element, at)
+				continue
+			}
+			x86_init_item(f, item_data.value, data.element, offset + index * type_size(types, data.element))
 			index += 1
 		}
 	case RecordType:
 		fields := types_fields(types, data)
 		for item in ast_list(f.c.ast, init.items) {
+			item_data := f.c.ast.nodes[item].data.(InitItem)
+			if len(ast_list(f.c.ast, item_data.designators)) > 0 {
+				member, at := x86_init_designators(f, item_data.designators, type_id, offset)
+				x86_init_item(f, item_data.value, member, at)
+				continue
+			}
 			if index >= u64(len(fields)) {
 				return
 			}
 			field := fields[index]
-			value := f.c.ast.nodes[item].data.(InitItem).value
-			x86_init_item(f, value, field.type, offset + field_offset(types, data, int(index)))
+			x86_init_item(f, item_data.value, field.type, offset + field_offset(types, data, int(index)))
 			index += 1
 		}
 	case:
@@ -978,6 +986,57 @@ x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
 			return
 		}
 	}
+}
+
+// x86_init_designators follows the designators of an initializer item to the
+// place it fills: the type of the last one and its byte offset from the start of
+// the object. A designator may name a member inside another member, as in
+// ".in.b", and an index may pick an element, so the walk adds up one offset per
+// designator (6.7.8).
+@(private = "file")
+x86_init_designators :: proc(f: ^X86, designators: List, type_id: TypeId, offset: u64) -> (TypeId, u64) {
+	types := &f.c.pool.types
+	current := type_id
+	at := offset
+	for designator in ast_list(f.c.ast, designators) {
+		#partial switch data in f.c.ast.nodes[designator].data {
+		case FieldDesignator:
+			record, ok := types_get(types, current).data.(RecordType)
+			if !ok {
+				return current, at
+			}
+			index := x86_field_index(f, record, data.name)
+			if index < 0 {
+				return current, at
+			}
+			at += field_offset(types, record, index)
+			current = types_fields(types, record)[index].type
+		case IndexDesignator:
+			array, ok := types_get(types, current).data.(ArrayType)
+			if !ok {
+				return current, at
+			}
+			index, constant := sema_constant(f.c.sema, data.index)
+			if !constant || index < 0 {
+				return current, at
+			}
+			at += u64(index) * type_size(types, array.element)
+			current = array.element
+		}
+	}
+	return current, at
+}
+
+// x86_field_index is the position of a named member, or -1.
+@(private = "file")
+x86_field_index :: proc(f: ^X86, record: RecordType, name: string) -> int {
+	key := pool_intern_string(f.c.pool, name)
+	for field, i in types_fields(&f.c.pool.types, record) {
+		if field.name == key {
+			return i
+		}
+	}
+	return -1
 }
 
 // x86_init_item writes one value of an initializer at a place in the object

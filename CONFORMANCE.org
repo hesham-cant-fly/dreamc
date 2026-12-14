@@ -53,7 +53,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Every declarator shape: pointers, arrays, functions, parentheses, abstract
 ** DONE struct, union, enum with tags, forward declarations, bit-fields, anonymous members
 ** DONE Initializers, including designators (.member and [index])
-** PART Nested aggregate initializers and a designator that moves to another member
+** DONE Nested aggregate initializers, and designators that name a member inside
+   another member or pick an array element
 ** DONE _Static_assert, _Alignas, _Atomic, _Thread_local (as C11 extensions)
 ** DONE Redeclaration rules: a tentative definition is allowed, a second type or
    a second definition of the same object is an error

@@ -436,9 +436,62 @@ sema_init_record :: proc(s: ^Sema, type_id: TypeId, record: RecordType, init: In
 			sema_error(s, item, "%s has only %d member%s", type_string(s, type_id), len(fields), len(fields) == 1 ? "" : "s")
 			return
 		}
-		sema_init_value(s, fields[position].type, data.value)
+		sema_init_designated_value(s, fields[position].type, item, data.value)
 		position += 1
 	}
+}
+
+// sema_init_designated_value checks the value of an initializer item against the
+// type its designators end at. The first designator already picked the member, so
+// the rest of the chain is followed here: in ".in.b = 8" the 8 is checked against
+// the type of b, not against the type of in (6.7.8).
+@(private = "file")
+sema_init_designated_value :: proc(s: ^Sema, type_id: TypeId, item: NodeId, value: NodeId) {
+	designators := ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators)
+	if len(designators) <= 1 {
+		sema_init_value(s, type_id, value)
+		return
+	}
+	current := type_id
+	for designator in designators[1:] {
+		next, ok := sema_designated_member(s, current, designator, item)
+		if !ok {
+			return
+		}
+		current = next
+	}
+	sema_init_value(s, current, value)
+}
+
+// sema_designated_member is the type a designator picks inside a type, and it
+// reports a designator that names nothing there.
+@(private = "file")
+sema_designated_member :: proc(s: ^Sema, type_id: TypeId, designator: NodeId, item: NodeId) -> (TypeId, bool) {
+	types := &s.pool.types
+	#partial switch data in s.ast.nodes[designator].data {
+	case FieldDesignator:
+		record, ok := types_get(types, type_id).data.(RecordType)
+		if !ok {
+			sema_error(s, item, "'%s' is not a member of %s", data.name, type_string(s, type_id))
+			return TYPE_INT, false
+		}
+		name := pool_intern_string(s.pool, data.name)
+		for field in types_fields(types, record) {
+			if field.name == name {
+				return field.type, true
+			}
+		}
+		sema_error(s, item, "there is no member named '%s'", data.name)
+		return TYPE_INT, false
+	case IndexDesignator:
+		array, ok := types_get(types, type_id).data.(ArrayType)
+		if !ok {
+			sema_error(s, item, "an index designator needs an array, not %s", type_string(s, type_id))
+			return TYPE_INT, false
+		}
+		return array.element, true
+	}
+	return type_id, true
 }
 
 // sema_init_item_field is the member an item of an initializer list fills,

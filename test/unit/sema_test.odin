@@ -254,3 +254,32 @@ layout_of_the_builtin_types :: proc(t: ^testing.T) {
 	pointer := dreamc.types_add_pointer(types, dreamc.TYPE_INT)
 	testing.expect_value(t, dreamc.type_size(types, pointer), u64(8))
 }
+
+@(test)
+sema_allows_a_tentative_definition :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int x;\nint x;\nint main(void) { return x; }\n")
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}
+
+@(test)
+sema_reports_two_types_for_one_name :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int x;\ndouble x;\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "is declared with two different types"))
+}
+
+@(test)
+sema_reports_two_definitions :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int x = 1;\nint x = 2;\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "is defined twice"))
+}

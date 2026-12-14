@@ -55,7 +55,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Initializers, including designators (.member and [index])
 ** PART Nested aggregate initializers and a designator that moves to another member
 ** DONE _Static_assert, _Alignas, _Atomic, _Thread_local (as C11 extensions)
-** TODO Redeclaration rules: an object redeclared with a different type is not caught
+** DONE Redeclaration rules: a tentative definition is allowed, a second type or
+   a second definition of the same object is an error
 
 * 6.8 Statements
 ** DONE Labeled, compound, expression, selection, iteration, jump statements
@@ -65,7 +66,7 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 * 6.9 External definitions
 ** DONE Function definitions with prototypes
 ** PART Old style (K&R) definitions are parsed, not typed or generated
-** PART Tentative definitions and merging of redeclarations
+** DONE Tentative definitions
 
 * 6.10 Preprocessing directives
 ** DONE #define and #undef, object-like and function-like, #, ##, __VA_ARGS__, __VA_OPT__

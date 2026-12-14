@@ -199,6 +199,7 @@ sema_external_declaration :: proc(s: ^Sema, decl: NodeId) {
 sema_declaration :: proc(s: ^Sema, declaration: Declaration) {
 	base := sema_specs_type(s, declaration.specs)
 	for item in ast_list(s.ast, declaration.items) {
+		id: SymbolId
 		init_declarator := s.ast.nodes[item].data.(InitDeclarator)
 		declarator := init_declarator.declarator
 		type_id := sema_declarator_type(s, base, declarator)
@@ -221,7 +222,15 @@ sema_declaration :: proc(s: ^Sema, declaration: Declaration) {
 			decl    = declarator,
 			storage = declaration.specs.storage,
 		}
-		id := sema_define(s, symbol)
+		if existing, redeclared := sema_redeclaration(s, symbol, init_declarator.init != NULL_NODE); redeclared {
+			id = existing
+		} else {
+			id = sema_define(s, symbol)
+			// An object with an initial value is defined, not just declared.
+			if id != NO_SYMBOL && init_declarator.init != NULL_NODE {
+				s.symbols[id].defined = true
+			}
+		}
 		if init_declarator.init != NULL_NODE {
 			sema_initializer(s, id, type_id, init_declarator.init)
 		}
@@ -349,4 +358,30 @@ sema_static_assert :: proc(s: ^Sema, assertion: StaticAssert) {
 		}
 		sema_error(s, assertion.cond, "static assertion failed: %s", message)
 	}
+}
+
+// sema_redeclaration decides what a name that is already declared in the same
+// scope means (6.7 and 6.9.2). A declaration that only repeats the type of an
+// object is a tentative definition and is allowed; one with a different type, or
+// a second definition of the same object, is an error.
+sema_redeclaration :: proc(s: ^Sema, symbol: Symbol, has_initializer: bool) -> (existing: SymbolId, redeclared: bool) {
+	scope := &s.scopes[len(s.scopes) - 1]
+	id, found := scope[symbol.name]
+	if !found {
+		return NO_SYMBOL, false
+	}
+	previous := s.symbols[id]
+	if previous.kind != .Variable || symbol.kind != .Variable {
+		return NO_SYMBOL, false
+	}
+	if !type_same_unqualified(&s.pool.types, previous.type, symbol.type) {
+		sema_error_at_decl(s, symbol.decl, "'%s' is declared with two different types: %s and %s", sema_name(s, symbol.name), type_string(s, previous.type), type_string(s, symbol.type))
+		return NO_SYMBOL, true
+	}
+	if has_initializer && previous.defined {
+		sema_error_at_decl(s, symbol.decl, "'%s' is defined twice", sema_name(s, symbol.name))
+		return NO_SYMBOL, true
+	}
+	s.symbols[id].defined = s.symbols[id].defined || has_initializer
+	return id, true
 }

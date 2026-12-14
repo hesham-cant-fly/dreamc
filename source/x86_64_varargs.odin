@@ -130,73 +130,93 @@ x86_va_arg_aggregate :: proc(f: ^X86, node: NodeId, value: TypeId) {
 	rounded := int(align_up(u64(max(size, 1)), 8))
 	switch va_arg_class(types, value) {
 	case .Integer:
-		eightbytes := rounded / 8
-		stack_label := codegen_label(f.c, "va_stack")
-		done_label := codegen_label(f.c, "va_done")
-		x86_emit(f, "movl (%%rax), %%ecx")
-		x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_FLOAT_BASE - 8 * eightbytes)
-		x86_emit(f, "ja %s", stack_label)
-		// And the other way round: a floating point argument that ran the SSE
-		// registers out put everything after it on the stack too (3.5.7).
-		x86_emit(f, "movl 4(%%rax), %%ecx")
-		x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_SAVE)
-		x86_emit(f, "jae %s", stack_label)
-		x86_emit(f, "movl (%%rax), %%ecx")
-		x86_emit(f, "movq 16(%%rax), %%rdx")
-		x86_emit(f, "addq %%rcx, %%rdx")
-		x86_emit(f, "addl $%d, (%%rax)", 8 * eightbytes)
-		x86_emit(f, "jmp %s", done_label)
-		x86_label_line(f, stack_label)
-		x86_emit(f, "movq 8(%%rax), %%rdx")
-		x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
-		x86_emit(f, "movq %%rcx, 8(%%rax)")
-		x86_label_line(f, done_label)
-		x86_emit(f, "movq %%rdx, %%rax")
+		x86_va_arg_integer_aggregate(f, rounded / 8, rounded)
 	case .Sse:
-		// The save area keeps each SSE register in a slot of sixteen bytes, so the
-		// eightbytes of the aggregate are not next to each other there, while they
-		// are in the area on the stack. Each one is copied into the slot the frame
-		// keeps for this read, and the address of that slot is the value.
-		eightbytes := rounded / 8
-		place := int(f.temp_slots[node])
-		stack_label := codegen_label(f.c, "va_stack")
-		done_label := codegen_label(f.c, "va_done")
-		x86_emit(f, "movl 4(%%rax), %%ecx")
-		x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_SAVE - 16 * eightbytes)
-		x86_emit(f, "ja %s", stack_label)
-		// Once the integer registers ran out the caller stopped using registers
-		// altogether, so everything after that is in the area on the stack, whatever
-		// this class still has free (3.5.7).
-		x86_emit(f, "movl (%%rax), %%ecx")
-		x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_FLOAT_BASE)
-		x86_emit(f, "jae %s", stack_label)
-		x86_emit(f, "movl 4(%%rax), %%ecx")
-		x86_emit(f, "movq 16(%%rax), %%rdx")
-		x86_emit(f, "addq %%rcx, %%rdx")
-		x86_emit(f, "addl $%d, 4(%%rax)", 16 * eightbytes)
-		x86_emit(f, "movq $16, %%r8")
-		x86_emit(f, "jmp %s", done_label)
-		x86_label_line(f, stack_label)
-		x86_emit(f, "movq 8(%%rax), %%rdx")
-		x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
-		x86_emit(f, "movq %%rcx, 8(%%rax)")
-		x86_emit(f, "movq $8, %%r8")
-		x86_label_line(f, done_label)
-		for k in 0 ..< eightbytes {
-			if k == 0 {
-				x86_emit(f, "movsd (%%rdx), %%xmm0")
-			} else {
-				x86_emit(f, "imulq $%d, %%r8, %%rcx", k)
-				x86_emit(f, "movsd (%%rdx,%%rcx), %%xmm0")
-			}
-			x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", place - k * 8)
-		}
-		x86_emit(f, "leaq -%d(%%rbp), %%rax", place)
+		x86_va_arg_sse_aggregate(f, node, rounded / 8, rounded)
 	case .Memory:
-		// It was always in the caller's area, so the pointer moves on by its size.
-		x86_emit(f, "movq 8(%%rax), %%rdx")
-		x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
-		x86_emit(f, "movq %%rcx, 8(%%rax)")
-		x86_emit(f, "movq %%rdx, %%rax")
+		x86_va_arg_memory_aggregate(f, rounded)
 	}
+}
+
+// x86_va_arg_integer_aggregate reads an aggregate of integer eightbytes: the whole
+// of it comes out of the integer registers while they have room for all of them,
+// and out of the caller's area otherwise, where the eightbytes are next to each
+// other and the value is already in the shape it is wanted in.
+@(private = "file")
+x86_va_arg_integer_aggregate :: proc(f: ^X86, eightbytes: int, rounded: int) {
+	stack_label := codegen_label(f.c, "va_stack")
+	done_label := codegen_label(f.c, "va_done")
+	x86_emit(f, "movl (%%rax), %%ecx")
+	x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_FLOAT_BASE - 8 * eightbytes)
+	x86_emit(f, "ja %s", stack_label)
+	// And the other way round: a floating point argument that ran the SSE
+	// registers out put everything after it on the stack too (3.5.7).
+	x86_emit(f, "movl 4(%%rax), %%ecx")
+	x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_SAVE)
+	x86_emit(f, "jae %s", stack_label)
+	x86_emit(f, "movl (%%rax), %%ecx")
+	x86_emit(f, "movq 16(%%rax), %%rdx")
+	x86_emit(f, "addq %%rcx, %%rdx")
+	x86_emit(f, "addl $%d, (%%rax)", 8 * eightbytes)
+	x86_emit(f, "jmp %s", done_label)
+	x86_label_line(f, stack_label)
+	x86_emit(f, "movq 8(%%rax), %%rdx")
+	x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
+	x86_emit(f, "movq %%rcx, 8(%%rax)")
+	x86_label_line(f, done_label)
+	x86_emit(f, "movq %%rdx, %%rax")
+}
+
+// x86_va_arg_sse_aggregate reads an aggregate of vector eightbytes. The save area
+// keeps each SSE register in a slot of sixteen bytes, so the eightbytes of the
+// aggregate are not next to each other there, while they are in the area on the
+// stack: each one is copied into the slot the frame keeps for this read, and the
+// address of that slot is the value.
+@(private = "file")
+x86_va_arg_sse_aggregate :: proc(f: ^X86, node: NodeId, eightbytes: int, rounded: int) {
+	place := int(f.temp_slots[node])
+	stack_label := codegen_label(f.c, "va_stack")
+	done_label := codegen_label(f.c, "va_done")
+	x86_emit(f, "movl 4(%%rax), %%ecx")
+	x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_SAVE - 16 * eightbytes)
+	x86_emit(f, "ja %s", stack_label)
+	// Once the integer registers ran out the caller stopped using registers
+	// altogether, so everything after that is in the area on the stack, whatever
+	// this class still has free (3.5.7).
+	x86_emit(f, "movl (%%rax), %%ecx")
+	x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_FLOAT_BASE)
+	x86_emit(f, "jae %s", stack_label)
+	x86_emit(f, "movl 4(%%rax), %%ecx")
+	x86_emit(f, "movq 16(%%rax), %%rdx")
+	x86_emit(f, "addq %%rcx, %%rdx")
+	x86_emit(f, "addl $%d, 4(%%rax)", 16 * eightbytes)
+	x86_emit(f, "movq $16, %%r8")
+	x86_emit(f, "jmp %s", done_label)
+	x86_label_line(f, stack_label)
+	x86_emit(f, "movq 8(%%rax), %%rdx")
+	x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
+	x86_emit(f, "movq %%rcx, 8(%%rax)")
+	x86_emit(f, "movq $8, %%r8")
+	x86_label_line(f, done_label)
+	for k in 0 ..< eightbytes {
+		if k == 0 {
+			x86_emit(f, "movsd (%%rdx), %%xmm0")
+		} else {
+			x86_emit(f, "imulq $%d, %%r8, %%rcx", k)
+			x86_emit(f, "movsd (%%rdx,%%rcx), %%xmm0")
+		}
+		x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", place - k * 8)
+	}
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", place)
+}
+
+// x86_va_arg_memory_aggregate reads an aggregate that is always in the caller's
+// area: the pointer to it is the value, and it moves on by the size of the
+// aggregate.
+@(private = "file")
+x86_va_arg_memory_aggregate :: proc(f: ^X86, rounded: int) {
+	x86_emit(f, "movq 8(%%rax), %%rdx")
+	x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
+	x86_emit(f, "movq %%rcx, 8(%%rax)")
+	x86_emit(f, "movq %%rdx, %%rax")
 }

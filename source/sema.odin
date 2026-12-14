@@ -142,14 +142,41 @@ sema_lookup :: proc(s: ^Sema, name: StringId) -> SymbolId {
 sema_define :: proc(s: ^Sema, symbol: Symbol) -> SymbolId {
 	scope := &s.scopes[len(s.scopes) - 1]
 	if existing, ok := scope[symbol.name]; ok {
-		sema_error_at_decl(s, symbol.decl, "'%s' is already declared in this scope", sema_name(s, symbol.name))
-		_ = existing
+		if sema_repeatable(s, symbol, s.symbols[existing]) {
+			return existing
+		}
+		sema_redeclaration_error(s, symbol, s.symbols[existing])
 		return NO_SYMBOL
 	}
 	id := SymbolId(len(s.symbols))
 	append(&s.symbols, symbol)
 	scope[symbol.name] = id
 	return id
+}
+
+// sema_repeatable says whether declaring a name again with the same type is
+// allowed, which C is for a function: its prototype may be written more than once.
+sema_repeatable :: proc(s: ^Sema, symbol, existing: Symbol) -> bool {
+	if symbol.kind != .Function || existing.kind != .Function {
+		return false
+	}
+	if symbol.type == TYPE_NONE || existing.type == TYPE_NONE {
+		return false
+	}
+	return type_same_unqualified(&s.pool.types, symbol.type, existing.type)
+}
+
+// sema_redeclaration_error reports a name that is taken in the same scope, naming
+// the two types when they are not the same one.
+sema_redeclaration_error :: proc(s: ^Sema, symbol, existing: Symbol) {
+	name := sema_name(s, symbol.name)
+	types := &s.pool.types
+	if symbol.type != TYPE_NONE && existing.type != TYPE_NONE && !type_same_unqualified(types, symbol.type, existing.type) {
+		sema_error_at_decl(s, symbol.decl, "'%s' is declared twice in this scope, as %s and as %s", name,
+			type_string(s, existing.type), type_string(s, symbol.type))
+		return
+	}
+	sema_error_at_decl(s, symbol.decl, "'%s' is already declared in this scope", name)
 }
 
 sema_symbol :: proc(s: ^Sema, id: SymbolId) -> ^Symbol {

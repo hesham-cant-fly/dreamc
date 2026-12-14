@@ -35,4 +35,8 @@
 ** DONE Integer constant expressions: array sizes, case labels, enum values, sizeof, _Alignof, _Static_assert
 ** DONE Nested aggregate initializers and designators that move to another member
 ** DONE Variable length arrays, and flexible array members (checked to be last)
-** TODO Redeclarations of an object with a different type
+** DONE Redeclarations of an object with a different type, and a function
+   declared twice with different types; a prototype repeated with the same type
+   is allowed, as C says it is
+** TODO A declaration that repeats a name in the same block is not reported yet:
+   "int a; int a;" inside a function passes the checker

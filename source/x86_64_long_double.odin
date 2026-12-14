@@ -95,6 +95,8 @@ x86_long_double_expr :: proc(f: ^X86, node: NodeId) {
 		}
 	case CallExpr:
 		x86_call(f, node, data)
+	case VaArgExpr:
+		x86_va_arg(f, node, data)
 	case GenericExpr:
 		for association in ast_list(f.c.ast, data.associations) {
 			assoc := f.c.ast.nodes[association].data.(GenericAssoc)

@@ -62,6 +62,12 @@ X86 :: struct {
 	// is from the end of the block the thread pointer points at, by label.
 	tls_items: [dynamic]TlsItem,
 	tls:       map[string]int,
+	// Where the register save area of a variadic function is, as a positive offset
+	// below %rbp, and how many of its named parameters arrived in an integer and
+	// in a floating point register, which is where the arguments after them begin.
+	vararg_save:    u64,
+	named_integers: int,
+	named_floats:   int,
 	// The first byte of the spare area the long double slots fall back on, and how
 	// much of it has been used.
 	spare_start: u64,
@@ -327,6 +333,9 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	f.return_label = codegen_label(f.c, "return")
 	clear(&f.frame)
 	f.frame_size = 0
+	f.vararg_save = 0
+	f.named_integers = 0
+	f.named_floats = 0
 	x86_allocate_frame(f, function)
 	x86_emit(f, "pushq %%rbp")
 	x86_emit(f, "movq %%rsp, %%rbp")
@@ -337,6 +346,9 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 		x86_emit(f, "movq %%rdi, -%d(%%rbp)", f.return_pointer_slot)
 	}
 	x86_spill_parameters(f, function)
+	if f.vararg_save > 0 {
+		x86_vararg_save(f)
+	}
 	x86_statement(f, function.body)
 	x86_label_line(f, f.return_label)
 	x86_emit(f, "movq %%rbp, %%rsp")
@@ -348,6 +360,11 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 // a result slot to every call that returns an aggregate.
 @(private = "file")
 x86_allocate_frame :: proc(f: ^X86, function: FunctionDef) {
+	// The register save area comes first so that it starts on a sixteen byte
+	// boundary, which is what movaps needs and what the ABI promises.
+	if x86_function_is_variadic(f, function) {
+		f.vararg_save = x86_allocate_bytes(f, X86_VARARG_SAVE)
+	}
 	x86_allocate_parameters(f, function.declarator)
 	x86_allocate_statements(f, function.body)
 	if result := x86_function_result(f, function); result > 0 && !x86_aggregate_in_registers(result) {
@@ -574,6 +591,9 @@ x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 			x86_spill_parameter(f, symbol, &state)
 		}
 	}
+	// A va_list starts where the named parameters left off.
+	f.named_integers = state.integers
+	f.named_floats = state.floats
 }
 
 // x86_spill_parameter stores one parameter in its slot, from the register or the
@@ -581,6 +601,18 @@ x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 @(private = "file")
 x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
 	type_id := f.c.sema.symbols[symbol].type
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		// A long double arrives on the stack, on a sixteen byte boundary.
+		state.spilled = true
+		state.stack = int(align_up(u64(state.stack), 16))
+		slot := int(f.frame[symbol])
+		x86_emit(f, "movq %d(%%rbp), %%rcx", state.stack)
+		x86_emit(f, "movq %%rcx, -%d(%%rbp)", slot)
+		x86_emit(f, "movq %d(%%rbp), %%rcx", state.stack + 8)
+		x86_emit(f, "movq %%rcx, -%d(%%rbp)", slot - 8)
+		state.stack += 16
+		return
+	}
 	if size := x86_by_value_size(f, type_id); size > 0 {
 		x86_spill_aggregate(f, symbol, size, state)
 		return

@@ -1679,6 +1679,10 @@ parse_postfix :: proc(p: ^Parser) -> NodeId {
 		case .LBracket:
 			expr = parse_index_suffix(p, expr)
 		case .LParen:
+			if builtin := builtin_va_call(p, expr); builtin != NULL_NODE {
+				expr = builtin
+				break
+			}
 			expr = parse_call_suffix(p, expr)
 		case .Dot, .Arrow:
 			expr = parse_member_suffix(p, expr)
@@ -1703,6 +1707,54 @@ parse_index_suffix :: proc(p: ^Parser, array: NodeId) -> NodeId {
 	}
 	span := parser_span(p, start)
 	return parser_node(p, span, IndexExpr{array = array, index = index})
+}
+
+// builtin_va_call reads one of the three <stdarg.h> builtins, whose second
+// argument of __builtin_va_arg is a type and not an expression. It returns
+// NULL_NODE when the callee is not one of them.
+builtin_va_call :: proc(p: ^Parser, callee: NodeId) -> NodeId {
+	name := builtin_va_name(p, callee)
+	if name == "" {
+		return NULL_NODE
+	}
+	start := ast_span(p.ast, callee)
+	parser_advance(p) // '('
+	ap := parse_assignment(p)
+	if name == "__builtin_va_arg" {
+		if !parser_expect(p, .Comma) {
+			return NULL_NODE
+		}
+		type_name := parse_type_name(p)
+		if !parser_expect(p, .RParen) {
+			return NULL_NODE
+		}
+		return ast_add_va_arg_expr(p.ast, parser_span(p, start), ap, type_name)
+	}
+	if name == "__builtin_va_start" && parser_accept(p, .Comma) {
+		// The last named parameter, which va_start needs to know where the
+		// arguments begin. Nothing reads it: the ABI says where they begin.
+		_ = parse_assignment(p)
+	}
+	if !parser_expect(p, .RParen) {
+		return NULL_NODE
+	}
+	span := parser_span(p, start)
+	if name == "__builtin_va_start" {
+		return ast_add_va_start_expr(p.ast, span, ap)
+	}
+	return ast_add_va_end_expr(p.ast, span, ap)
+}
+
+// builtin_va_name is the builtin a callee names, or the empty string.
+builtin_va_name :: proc(p: ^Parser, callee: NodeId) -> string {
+	#partial switch data in p.ast.nodes[callee].data {
+	case IdentExpr:
+		name := data.name
+		if name == "__builtin_va_start" || name == "__builtin_va_arg" || name == "__builtin_va_end" {
+			return name
+		}
+	}
+	return ""
 }
 
 parse_call_suffix :: proc(p: ^Parser, callee: NodeId) -> NodeId {

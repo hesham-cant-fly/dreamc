@@ -56,6 +56,14 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 		return value
 	case CallExpr:
 		return llvm_call(l, node, data)
+	case VaStartExpr:
+		llvm_va_start(l, data)
+		return nil
+	case VaArgExpr:
+		return llvm_va_arg(l, node, data)
+	case VaEndExpr:
+		llvm_va_end(l, data)
+		return nil
 	case GenericExpr:
 		return llvm_generic(l, data)
 	case SizeofExpr:

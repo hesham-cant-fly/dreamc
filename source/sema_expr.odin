@@ -55,6 +55,15 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 		return sema_sizeof_type_expr(s, node, data)
 	case AlignofExpr:
 		return TYPE_ULONG
+	case VaStartExpr:
+		sema_expr(s, data.ap)
+		return TYPE_VOID
+	case VaEndExpr:
+		sema_expr(s, data.ap)
+		return TYPE_VOID
+	case VaArgExpr:
+		sema_expr(s, data.ap)
+		return sema_type_name_type(s, data.type)
 	case CastExpr:
 		return sema_cast_expr(s, node, data)
 	case BinaryExpr:

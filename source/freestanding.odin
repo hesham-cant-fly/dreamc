@@ -25,6 +25,28 @@ HEADERS :: [?]Header {
 
 #endif
 `},
+	{"stdarg.h", `#ifndef __STDARG_H
+#define __STDARG_H
+
+/* The System V x86-64 va_list: where the next integer argument and the next
+   floating point argument are in the register save area, where the arguments
+   that did not fit in registers begin, and that save area itself. */
+typedef struct __va_list_tag {
+	unsigned int gp_offset;
+	unsigned int fp_offset;
+	void *overflow_arg_area;
+	void *reg_save_area;
+} __va_list_tag;
+
+typedef __va_list_tag va_list[1];
+
+#define va_start(ap, last) __builtin_va_start(ap, last)
+#define va_arg(ap, type) __builtin_va_arg(ap, type)
+#define va_end(ap) __builtin_va_end(ap)
+#define va_copy(dest, src) ((dest)[0] = (src)[0])
+
+#endif
+`},
 	{"float.h", `#ifndef __FLOAT_H
 #define __FLOAT_H
 

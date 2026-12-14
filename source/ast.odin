@@ -156,6 +156,13 @@ NodeData :: union {
 	CondExpr,
 	CommaExpr,
 	CompoundLiteral,
+	// __builtin_va_start, __builtin_va_arg and __builtin_va_end, which are how
+	// <stdarg.h> reaches the arguments a variadic function was called with
+	// (7.15). They are builtins and not library functions because va_arg needs a
+	// type, which is not an expression.
+	VaStartExpr,
+	VaArgExpr,
+	VaEndExpr,
 }
 
 // ---------------------------------------------------------------------------
@@ -579,6 +586,22 @@ SizeofTypeExpr :: struct {
 	type: NodeId, // TypeName
 }
 
+// __builtin_va_start ( ap, last ): ap is the va_list of the function.
+VaStartExpr :: struct {
+	ap: Expr,
+}
+
+// __builtin_va_arg ( ap, type-name ): the next argument, read as that type.
+VaArgExpr :: struct {
+	ap:   Expr,
+	type: NodeId, // TypeName
+}
+
+// __builtin_va_end ( ap ).
+VaEndExpr :: struct {
+	ap: Expr,
+}
+
 // _Alignof ( type-name )
 AlignofExpr :: struct {
 	type: NodeId, // TypeName
@@ -863,6 +886,18 @@ ast_add_member_expr :: proc(ast: ^Ast, span: Span, object: Expr, name: string, i
 
 ast_add_unary_expr :: proc(ast: ^Ast, span: Span, op: UnaryOp, operand: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, UnaryExpr{op = op, operand = operand}, type_id)
+}
+
+ast_add_va_start_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, VaStartExpr{ap = ap}, type_id)
+}
+
+ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, VaArgExpr{ap = ap, type = type}, type_id)
+}
+
+ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
 }
 
 ast_add_sizeof_expr :: proc(ast: ^Ast, span: Span, operand: Expr, type_id := TYPE_NONE) -> NodeId {

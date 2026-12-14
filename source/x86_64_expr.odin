@@ -292,6 +292,12 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 		x86_sizeof_type_expr(f, data)
 	case AlignofExpr:
 		x86_alignof_expr(f, data)
+	case VaStartExpr:
+		x86_va_start(f, data)
+	case VaArgExpr:
+		x86_va_arg(f, node, data)
+	case VaEndExpr:
+		x86_va_end(f, data)
 	case CompoundLiteral:
 		// The literal is an object, so its value is what its address holds. An
 		// aggregate stays an address, which is how every aggregate value travels.
@@ -896,6 +902,16 @@ x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
 @(private = "file")
 x86_push_argument :: proc(f: ^X86, arg: NodeId) {
 	type_id := f.c.ast.nodes[arg].type
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		// Sixteen bytes on the stack, which is where the ABI puts a long double.
+		x86_expr(f, arg)
+		x86_emit(f, "subq $16, %%rsp")
+		x86_emit(f, "movq (%%rax), %%rcx")
+		x86_emit(f, "movq %%rcx, (%%rsp)")
+		x86_emit(f, "movq 8(%%rax), %%rcx")
+		x86_emit(f, "movq %%rcx, 8(%%rsp)")
+		return
+	}
 	if size := x86_by_value_size(f, type_id); size > 0 {
 		x86_push_by_value(f, arg, size)
 		return
@@ -967,6 +983,10 @@ x86_copy_onto_stack :: proc(f: ^X86, size: int) {
 x86_call_stack_bytes :: proc(f: ^X86, args: []NodeId) -> int {
 	total := 0
 	for arg in args {
+		if x86_is_long_double(&f.c.pool.types, f.c.ast.nodes[arg].type) {
+			total += 16
+			continue
+		}
 		if size := x86_by_value_size(f, f.c.ast.nodes[arg].type); size > 0 {
 			total += size
 			continue
@@ -986,6 +1006,11 @@ x86_call_register_count :: proc(f: ^X86, args: []NodeId, first_integer: int) -> 
 	floats := 0
 	for arg, i in args {
 		type_id := f.c.ast.nodes[arg].type
+		if x86_is_long_double(&f.c.pool.types, type_id) {
+			// A long double is an X87 class argument, which the ABI hands over on
+			// the stack (3.5.7), so nothing from here on goes in a register.
+			return i
+		}
 		if size := x86_by_value_size(f, type_id); size > 0 {
 			count, in_registers := x86_by_value_registers(size)
 			if !in_registers || integers + count > len(X86_ARG_REGS) {

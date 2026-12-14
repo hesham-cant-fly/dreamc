@@ -340,6 +340,7 @@ foreign {
 	LLVMBuildSExtOrBitCast :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, type: LLVMTypeRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildTruncOrBitCast :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, type: LLVMTypeRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildSelect :: proc(builder: LLVMBuilderRef, condition, then_value, else_value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
+	LLVMBuildVAArg :: proc(builder: LLVMBuilderRef, list: LLVMValueRef, type: LLVMTypeRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildCall2 :: proc(builder: LLVMBuilderRef, type: LLVMTypeRef, function: LLVMValueRef, args: [^]LLVMValueRef, count: c.uint, name: cstring) -> LLVMValueRef ---
 	LLVMBuildIsNull :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildIsNotNull :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, name: cstring) -> LLVMValueRef ---

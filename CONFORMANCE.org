@@ -40,9 +40,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    pointer.
 ** TODO va_arg of an aggregate on the LLVM backend: the x86-64 backend reads one
    now, by the class of its eightbytes, from the register save area while they are
-   left there and from the caller's area after that, checked against gcc for a pair
-   of ints, a struct of three longs, and a pair after six integers filled the
-   registers. The LLVM backend still reports it as unsupported: the builder's own
+   left there and from the caller's area after that. An SSE-class struct is copied
+   into a frame slot one eightbyte at a time, since the save area keeps each vector
+   register in a sixteen-byte slot, and once one class runs out of registers the
+   other class reads from the caller's area too, which is what gcc does. Checked
+   against gcc for a pair of ints, a struct of three longs, a pair after six
+   integers filled the registers, and a pair followed by a struct of floats after
+   the same six. The LLVM backend still reports it as unsupported: the builder's own
    va_arg takes the compiler down inside LLVM on a struct, and the hand-written
    version that replaces it loads the wrong bytes, so it needs its own run. The
    integration test for the x86 half is written and waits for that run, since a

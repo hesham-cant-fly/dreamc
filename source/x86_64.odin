@@ -1039,6 +1039,18 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 	if node == NULL_NODE {
 		return
 	}
+	// An aggregate read out of a va_list is copied into a slot of the frame, since
+	// the save area keeps each register in a slot of its own and the eightbytes of
+	// the value are not next to each other there.
+	if _, is_va_arg := f.c.ast.nodes[node].data.(VaArgExpr); is_va_arg {
+		type_id := f.c.ast.nodes[node].type
+		if type_id != TYPE_NONE && x86_by_value_size(f, type_id) > 0 {
+			#partial switch _ in types_get(&f.c.pool.types, type_strip_atomic(&f.c.pool.types, type_id)).data {
+			case RecordType:
+				x86_reserve_temp(f, node, x86_by_value_size(f, type_id))
+			}
+		}
+	}
 	// A long double expression works in a slot of its own, so every one of them
 	// gets that slot before the prologue is written. The sides of such an
 	// expression get one too, since a value of another type is widened into it

@@ -463,6 +463,11 @@ sema_static_assert :: proc(s: ^Sema, assertion: StaticAssert) {
 // object is a tentative definition and is allowed; one with a different type, or
 // a second definition of the same object, is an error.
 sema_redeclaration :: proc(s: ^Sema, symbol: Symbol, has_initializer: bool) -> (existing: SymbolId, redeclared: bool) {
+	// Only a declaration at file scope may repeat another one: in a block the name
+	// is taken, and sema_define says so (6.2.1).
+	if len(s.scopes) > 1 {
+		return NO_SYMBOL, false
+	}
 	scope := &s.scopes[len(s.scopes) - 1]
 	id, found := scope[symbol.name]
 	if !found {

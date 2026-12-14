@@ -38,5 +38,6 @@
 ** DONE Redeclarations of an object with a different type, and a function
    declared twice with different types; a prototype repeated with the same type
    is allowed, as C says it is
-** TODO A declaration that repeats a name in the same block is not reported yet:
-   "int a; int a;" inside a function passes the checker
+** DONE A declaration that repeats a name in the same block is reported: the
+   redeclaration path only applies at file scope, where a tentative definition
+   may be repeated

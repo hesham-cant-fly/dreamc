@@ -357,10 +357,49 @@ sema_unary_expr :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr) -> TypeId
 
 @(private = "file")
 sema_address_of :: proc(s: ^Sema, expression: UnaryExpr, operand: TypeId) -> TypeId {
-	if !sema_is_lvalue(s, expression.operand) && !sema_is_function_designator(s, expression.operand) {
+	if sema_is_bit_field(s, expression.operand) {
+		// A bit-field has no address of its own (6.5.3.2).
+		sema_error(s, expression.operand, "a bit-field has no address, so '&' cannot be applied to it")
+	} else if !sema_is_lvalue(s, expression.operand) && !sema_is_function_designator(s, expression.operand) {
 		sema_error(s, expression.operand, "the operand of '&' must be an object")
 	}
 	return types_add_pointer(&s.pool.types, operand)
+}
+
+// sema_element_type is the type an index of an array or a pointer selects.
+sema_element_type :: proc(types: ^Types, type_id: TypeId) -> TypeId {
+	#partial switch data in types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data {
+	case PointerType:
+		return data.pointee
+	case ArrayType:
+		return data.element
+	}
+	return type_id
+}
+
+// sema_is_bit_field reports whether an expression names a bit-field member.
+sema_is_bit_field :: proc(s: ^Sema, node: NodeId) -> bool {
+	member, is_member := s.ast.nodes[node].data.(MemberExpr)
+	if !is_member {
+		return false
+	}
+	object_type := s.ast.nodes[member.object].type
+	if member.is_arrow {
+		// "p->m" reads the member of what p points at.
+		object_type = sema_element_type(&s.pool.types, object_type)
+	}
+	record, is_record := types_get(&s.pool.types, object_type).data.(RecordType)
+	if !is_record {
+		return false
+	}
+	name := pool_intern_string(s.pool, member.name)
+	path := make([dynamic]int, context.temp_allocator)
+	if !record_field_path(&s.pool.types, record, name, &path) {
+		return false
+	}
+	// The last index of the path names the member itself.
+	last := path[len(path) - 1]
+	return types_fields(&s.pool.types, record)[last].bit_width >= 0
 }
 
 // sema_is_function_designator reports whether an expression names a function.

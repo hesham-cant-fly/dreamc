@@ -361,3 +361,23 @@ sema_reports_an_incomplete_parameter :: proc(t: ^testing.T) {
 	testing.expect(t, !ok)
 	testing.expect(t, strings.contains(report, "a parameter of a definition must be complete"))
 }
+
+@(test)
+sema_reports_the_address_of_a_bit_field :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// A bit-field has no address of its own (6.5.3.2).
+	report, ok := check_source(&f, "struct s { int a : 3; };\nint main(void) { struct s v; int *p = &v.a; return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a bit-field has no address"))
+}
+
+@(test)
+sema_allows_the_address_of_an_ordinary_member :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "struct s { int a : 3; int b; };\nint main(void) { struct s v; int *p = &v.b; struct s *q = &v; return p == &q->b; }\n")
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}

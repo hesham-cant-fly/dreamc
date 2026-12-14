@@ -1661,6 +1661,27 @@ x86_global_address_of :: proc(f: ^X86, node: NodeId) -> (label: string, offset: 
 		}
 		element := x86_element_type(types, f.c.ast.nodes[data.array].type)
 		return base, at + u64(index) * type_size(types, element), true
+	case MemberExpr:
+		// "&v.b" is the object's label plus how far into it the member sits
+		// (6.6p9); an arrow reaches through a pointer, which is not a constant.
+		if data.is_arrow {
+			return "", 0, false
+		}
+		base, at, found := x86_global_address_of(f, data.object)
+		if !found {
+			return "", 0, false
+		}
+		object_type := f.c.ast.nodes[data.object].type
+		record, is_record := types_get(types, object_type).data.(RecordType)
+		if !is_record {
+			return "", 0, false
+		}
+		name := pool_intern_string(f.c.pool, data.name)
+		path := make([dynamic]int, context.temp_allocator)
+		if !record_field_path(types, record, name, &path) {
+			return "", 0, false
+		}
+		return base, at + record_field_offset(types, record, path[:]), true
 	case ParenExpr:
 		return x86_global_address_of(f, data.inner)
 	}

@@ -76,7 +76,11 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 // sema_sizeof_expr checks the operand of sizeof, which is not evaluated.
 @(private = "file")
 sema_sizeof_expr :: proc(s: ^Sema, expression: SizeofExpr) -> TypeId {
-	sema_expr(s, expression.operand)
+	type_id := sema_expr(s, expression.operand)
+	// A function has no size, and sizeof of one is an error (6.5.3.4).
+	if _, is_function := types_get(&s.pool.types, type_strip_atomic(&s.pool.types, type_id)).data.(FunctionType); is_function {
+		sema_error(s, expression.operand, "sizeof of a function")
+	}
 	return TYPE_ULONG
 }
 
@@ -186,6 +190,14 @@ sema_string_literal_type :: proc(s: ^Sema, literal: StringLiteral) -> TypeId {
 sema_index_expr :: proc(s: ^Sema, node: NodeId, expression: IndexExpr) -> TypeId {
 	array := sema_value(s, expression.array)
 	index := sema_value(s, expression.index)
+	// "a[1]" and "1[a]" are the same expression: one of the two is the array and
+	// the other the index, whichever way round they were written (6.5.2.1).
+	if !type_is_integer(&s.pool.types, type_strip_atomic(&s.pool.types, index)) && type_is_integer(&s.pool.types, type_strip_atomic(&s.pool.types, array)) {
+		// The tree is turned the way round the operator means, so that code
+		// generation only ever sees the array on the left.
+		s.ast.nodes[node].data = IndexExpr{array = expression.index, index = expression.array}
+		array, index = index, array
+	}
 	if !type_is_integer(&s.pool.types, type_strip_atomic(&s.pool.types, index)) {
 		sema_error(s, expression.index, "an index must be an integer, not %s", type_string(s, index))
 	}
@@ -377,6 +389,8 @@ sema_increment :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr, operand: T
 	types := &s.pool.types
 	if !sema_is_lvalue(s, expression.operand) {
 		sema_error(s, expression.operand, "this must be an object that can be changed")
+	} else if sema_is_const_object(s, expression.operand) {
+		sema_error(s, expression.operand, "this object is const, so it cannot be changed")
 	}
 	value := type_strip_atomic(types, operand)
 	if !type_is_arithmetic(types, value) && !type_is_pointer(types, value) {
@@ -571,12 +585,29 @@ sema_assign_expr :: proc(s: ^Sema, node: NodeId, expression: AssignExpr) -> Type
 	value := sema_value(s, expression.value)
 	if !sema_is_lvalue(s, expression.target) {
 		sema_error(s, expression.target, "the left side of an assignment must be an object")
+	} else if sema_is_const_object(s, expression.target) {
+		sema_error(s, expression.target, "this object is const, so it cannot be assigned to")
 	}
 	if expression.op != .Assign {
 		return sema_compound_assign(s, node, expression, target, value)
 	}
 	sema_check_assign(s, expression.value, target, value, "assignment")
 	return type_unqualified(s, target)
+}
+
+// sema_is_const_object reports whether an object was declared const, which makes
+// writing to it an error (6.3.1.1).
+sema_is_const_object :: proc(s: ^Sema, node: NodeId) -> bool {
+	type_id := s.ast.nodes[node].type
+	if type_id == TYPE_NONE {
+		return false
+	}
+	types := &s.pool.types
+	#partial switch data in types_get(types, type_id).data {
+	case ArrayType:
+		return false
+	}
+	return .Const in types_get(types, type_id).qualifiers
 }
 
 // sema_compound_assign checks "a op= b", where op applies to both operands.

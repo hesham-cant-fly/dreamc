@@ -144,6 +144,7 @@ llvm_destroy :: proc(l: ^Llvm) {
 // llvm_file writes every declaration of the file into the module: the global
 // variables, then the functions, then the entry point.
 llvm_file :: proc(l: ^Llvm) {
+	llvm_declare_functions(l)
 	unit := l.c.ast.nodes[l.c.ast.root].data.(TranslationUnit)
 	for decl in ast_list(l.c.ast, unit.decls) {
 		#partial switch data in l.c.ast.nodes[decl].data {

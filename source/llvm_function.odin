@@ -22,33 +22,7 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	}
 	types := &l.c.pool.types
 	l.result_type = function_result_type(types, l.c.sema.symbols[symbol].type)
-	declarators: [dynamic]NodeId
-	defer delete(declarators)
-	llvm_parameter_declarators(l, function.declarator, &declarators)
-	// The parameters of the definition are the ones it declares, which for an old
-	// style definition is not what its type says: the type has no prototype there,
-	// so the parameter list is built from the declarators themselves.
-	// A parameter with no name of its own is not one of the function's arguments:
-	// the "void" of "int f(void)" declares no parameter at all (6.7.6.3).
-	named: [dynamic]NodeId
-	defer delete(named)
-	for declarator in declarators {
-		if llvm_parameter_symbol(l, declarator) != NO_SYMBOL {
-			append(&named, declarator)
-		}
-	}
-	param_types := make([]LLVMTypeRef, len(named), context.temp_allocator)
-	for declarator, index in named {
-		param_symbol := llvm_parameter_symbol(l, declarator)
-		param_types[index] = llvm_type(l, l.c.sema.symbols[param_symbol].type)
-	}
-	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
-	function_type := LLVMFunctionType(
-		l.result_type == TYPE_VOID ? LLVMVoidTypeInContext(l.ctx) : llvm_type(l, l.result_type),
-		raw_data(param_types),
-		u32(len(param_types)),
-		variadic ? 1 : 0,
-	)
+	function_type := llvm_definition_type(l, function)
 	// A call earlier in the file may already have declared the function, and the
 	// definition is that same function, not a second one with the same name.
 	made := LLVMGetNamedFunction(l.module, clone_cstring(llvm_name(l, symbol)))
@@ -72,6 +46,16 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	entry := LLVMAppendBasicBlockInContext(l.ctx, made, "entry")
 	l.return_block = LLVMAppendBasicBlockInContext(l.ctx, made, "return")
 	LLVMPositionBuilderAtEnd(l.builder, entry)
+	declarators: [dynamic]NodeId
+	defer delete(declarators)
+	llvm_parameter_declarators(l, function.declarator, &declarators)
+	named: [dynamic]NodeId
+	defer delete(named)
+	for declarator in declarators {
+		if llvm_parameter_symbol(l, declarator) != NO_SYMBOL {
+			append(&named, declarator)
+		}
+	}
 	llvm_parameters(l, named[:])
 	llvm_statement(l, function.body)
 	llvm_terminate(l, l.return_block)
@@ -92,6 +76,56 @@ function_result_type :: proc(types: ^Types, type_id: TypeId) -> TypeId {
 		return TYPE_INT
 	}
 	return data.result
+}
+
+
+// llvm_function_type is the LLVM type of a function definition, built from the
+// parameters the definition declares rather than from its type, since an old
+// style definition says nothing about them in its type.
+llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> LLVMTypeRef {
+	types := &l.c.pool.types
+	symbol := llvm_symbol_of(l, function.declarator)
+	declarators: [dynamic]NodeId
+	defer delete(declarators)
+	llvm_parameter_declarators(l, function.declarator, &declarators)
+	param_types := make([dynamic]LLVMTypeRef, context.temp_allocator)
+	for declarator in declarators {
+		param_symbol := llvm_parameter_symbol(l, declarator)
+		if param_symbol == NO_SYMBOL {
+			// The "void" of "int f(void)" declares no parameter at all (6.7.6.3).
+			continue
+		}
+		append(&param_types, llvm_type(l, l.c.sema.symbols[param_symbol].type))
+	}
+	result := function_result_type(types, l.c.sema.symbols[symbol].type)
+	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
+	return LLVMFunctionType(
+		result == TYPE_VOID ? LLVMVoidTypeInContext(l.ctx) : llvm_type(l, result),
+		raw_data(param_types),
+		u32(len(param_types)),
+		variadic ? 1 : 0,
+	)
+}
+
+// llvm_declare_functions declares every function the file defines before any
+// body is written, so that a call made before the definition sees the type the
+// definition has.
+llvm_declare_functions :: proc(l: ^Llvm) {
+	unit := l.c.ast.nodes[l.c.ast.root].data.(TranslationUnit)
+	for decl in ast_list(l.c.ast, unit.decls) {
+		data, is_function := l.c.ast.nodes[decl].data.(FunctionDef)
+		if !is_function {
+			continue
+		}
+		symbol := llvm_symbol_of(l, data.declarator)
+		if symbol == NO_SYMBOL {
+			continue
+		}
+		name := llvm_name(l, symbol)
+		if LLVMGetNamedFunction(l.module, clone_cstring(name)) == nil {
+			LLVMAddFunction(l.module, clone_cstring(name), llvm_definition_type(l, data))
+		}
+	}
 }
 
 // llvm_parameters gives each parameter a slot and stores the value it arrived

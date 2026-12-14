@@ -33,7 +33,7 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> LLVMValueRef 
 	// A function the program only declared without a prototype has no parameter
 	// list to convert the arguments to, so the call is made with the type the
 	// function itself has, which for a definition is what it declared.
-	if LLVMGetTypeKind(LLVMTypeOf(callee)) == .Pointer {
+	if llvm_calls_function_directly(l, expression.callee) {
 		if value_type := LLVMGlobalGetValueType(callee); value_type != nil {
 			if LLVMGetTypeKind(value_type) == .Function {
 				made = value_type
@@ -83,6 +83,20 @@ llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: LLVMTypeRef) -> LLVMValueRef
 		}
 	}
 	return llvm_value(l, callee)
+}
+
+// llvm_calls_function_directly reports whether a call names a function rather
+// than going through a pointer that holds one, which is what decides whether the
+// function's own type can be asked for.
+llvm_calls_function_directly :: proc(l: ^Llvm, callee: NodeId) -> bool {
+	if _, is_ident := l.c.ast.nodes[callee].data.(IdentExpr); !is_ident {
+		return false
+	}
+	symbol := l.c.ast.nodes[callee].symbol
+	if symbol == NO_SYMBOL {
+		return true
+	}
+	return l.c.sema.symbols[symbol].kind == .Function
 }
 
 // llvm_promote is the conversion an argument without a parameter type gets: the

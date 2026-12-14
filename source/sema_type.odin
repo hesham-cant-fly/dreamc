@@ -138,7 +138,10 @@ sema_function_type :: proc(s: ^Sema, result: TypeId, function: FuncDeclarator) -
 		// "(void)" is a function with no parameters.
 		resize(&params, 0)
 	}
-	if len(ast_list(s.ast, function.old_names)) > 0 {
+	// "int f()" says nothing about the parameters, so it is not a prototype; only
+	// a list of them, or the "void" of "int f(void)", says what a call takes
+	// (6.7.6.3).
+	if len(ast_list(s.ast, function.old_names)) > 0 || len(ast_list(s.ast, function.params)) == 0 {
 		has_prototype = false
 	}
 	if type_is_array(&s.pool.types, result) {

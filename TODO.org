@@ -43,6 +43,20 @@
 ** NEXT A thread-local object is a plain object in this backend, since the
    program has one thread; the other backend gives it a real thread pointer.
 
+* The rule by rule audit: 6.5 expressions
+** DONE 6.5.2.1 "1[a]" is "a[1]": the tree is turned round when the index is the
+   array and the array is the index.
+** DONE 6.5.2.2 a call through a declaration with no prototype takes any
+   arguments, and "int f()" is such a declaration; a function is declared with the
+   type its definition has before any body is written, so a call made earlier sees
+   it.
+** DONE 6.5.2.4, 6.5.14 and 6.3.1.1 writing to a const object, by assignment or
+   by ++ or --, is an error.
+** DONE 6.5.3.4 sizeof of a function is an error.
+** DONE 6.5.16 "p += n" on a pointer steps by whole elements in the LLVM backend
+   too, which does it as integer arithmetic on the address.
+** DONE 46 probes for 6.5 in /tmp/audit3/run3.sh all pass.
+
 * Where the work stands (restart note)
 ** DONE C99 and C11 are complete, and the rule by rule audit the user asked for has
    gone through 6.7.8 (initialization), 6.7.9 (tentative definitions and composite

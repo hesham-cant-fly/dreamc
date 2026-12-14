@@ -56,7 +56,11 @@ llvm_compound_assign :: proc(l: ^Llvm, expression: AssignExpr, target_type: Type
 	if type_is_pointer(types, target_type) && (expression.op == .AddAssign || expression.op == .SubAssign) {
 		size := i64(type_size(types, llvm_element_type(types, target_type)))
 		step := llvm_multiply_by(l, llvm_convert(l, right, right_type, TYPE_LLONG), size)
-		made = expression.op == .AddAssign ? LLVMBuildAdd(l.builder, old, step, "") : LLVMBuildSub(l.builder, old, step, "")
+		// An address is stepped by whole elements, which is integer arithmetic on
+		// the address itself.
+		address_value := LLVMBuildPtrToInt(l.builder, old, llvm_type(l, TYPE_LLONG), "")
+		sum := expression.op == .AddAssign ? LLVMBuildAdd(l.builder, address_value, step, "") : LLVMBuildSub(l.builder, address_value, step, "")
+		made = LLVMBuildIntToPtr(l.builder, sum, llvm_type(l, target_type), "")
 	} else if llvm_is_float(types, target_type) {
 		operand := llvm_convert(l, right, right_type, target_type)
 		made = llvm_float_binary(l, llvm_binary_op(expression.op), old, operand, target_type)

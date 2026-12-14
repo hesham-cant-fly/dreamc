@@ -573,6 +573,16 @@ type_strip_atomic :: proc(types: ^Types, id: TypeId) -> TypeId {
 
 // Same type ignoring the top level qualifiers.
 type_same_unqualified :: proc(types: ^Types, a, b: TypeId) -> bool {
+	// A function type with no prototype is compatible with one that has a
+	// prototype when the results agree: the parameter list of a type that says
+	// nothing about its parameters cannot contradict the other one (6.7.6.3p15).
+	if left, ok := types_get(types, a).data.(FunctionType); ok {
+		if right, ok2 := types_get(types, b).data.(FunctionType); ok2 {
+			if left.has_prototype != right.has_prototype {
+				return type_same_unqualified(types, left.result, right.result) && left.is_variadic == right.is_variadic
+			}
+		}
+	}
 	return type_equal(types, Type{data = types_get(types, a).data}, Type{data = types_get(types, b).data})
 }
 

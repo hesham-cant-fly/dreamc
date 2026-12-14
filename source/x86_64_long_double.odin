@@ -85,8 +85,9 @@ x86_long_double_expr :: proc(f: ^X86, node: NodeId) {
 	case BinaryExpr:
 		x86_long_double_binary(f, node, data)
 	case AssignExpr:
+		// An assignment to a long double leaves the address of its target in %rax
+		// already, which is where the value of the expression is.
 		x86_assign(f, node, data)
-		x86_addr(f, node)
 	case CondExpr:
 		x86_long_double_conditional(f, data)
 	case CommaExpr:

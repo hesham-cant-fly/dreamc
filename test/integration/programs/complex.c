@@ -2,6 +2,35 @@
 // does any other two eightbyte aggregate.
 _Complex double add(_Complex double a, _Complex double b) { return a + b; }
 
+// _Complex float holds two floats, so its imaginary half sits at 4 bytes.
+int complex_float(void) {
+	_Complex float z, w;
+	if (sizeof z != 8) return 1;
+	z = 1.0f;
+	*(float *)((char *)&z + 4) = 2.0f;
+	w = 3.0f;
+	*(float *)((char *)&w + 4) = 4.0f;
+	z = z * w;
+	if (*(float *)&z != -5.0f) return 2;
+	if (*(float *)((char *)&z + 4) != 10.0f) return 3;
+	z = z / w;
+	if (*(float *)&z != 1.0f) return 4;
+	if (*(float *)((char *)&z + 4) != 2.0f) return 5;
+	return 0;
+}
+
+// _Complex long double holds two 16 byte reals, so the imaginary half is at 16.
+int complex_long_double(void) {
+	_Complex long double z, w;
+	if (sizeof z != 32) return 1;
+	z = 2.0L;
+	w = 3.0L;
+	z = z * w;
+	if (*(double *)&z != 6.0) return 2;
+	if (*(double *)((char *)&z + 16) != 0.0) return 3;
+	return 0;
+}
+
 int main(void) {
 	_Complex double a, b, c;
 	double re, im;
@@ -62,5 +91,7 @@ int main(void) {
 	if (*(double *)&c != 4.0) return 28;
 	c -= b;
 	if (*(double *)&c != 1.0) return 29;
+	if (complex_float() != 0) return 30;
+	if (complex_long_double() != 0) return 31;
 	return 0;
 }

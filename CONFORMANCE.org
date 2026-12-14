@@ -27,19 +27,20 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    arithmetic, comparisons, conversions and parameters work; the value is held and
    computed as a double, which is the precision it has here (see the code
    generation section below)
-** PART _Complex double works end to end: assignment from a real and from
-   another complex value, the conversion back to a real, + - * / with the formulas
-   of Annex G, == and !=, unary minus, compound assignment, a condition's truth
-   value, and a complex argument and result. What is not done is the other two
-   complex types: _Complex float and _Complex long double are sized and laid out
-   right, but the arithmetic assumes two 8 byte halves, so a _Complex float loses
-   its imaginary half (it sits at 4 bytes, not 8) and a _Complex long double puts
-   it at the wrong offset (its halves are 16 bytes)
+** DONE _Complex float, _Complex double and _Complex long double: a value is two
+   reals side by side and travels as their address, and the operations read and
+   write both halves: assignment from a real and from another complex value, the
+   conversion back to a real, + - * / with the formulas of Annex G, == and !=, a
+   condition's truth value, unary minus, compound assignment, and a complex
+   argument and result. A half is computed as a double whatever its own type is,
+   the way this backend holds long double, so the distance between the halves is
+   the size of one real of the value's kind
 ** DONE Structures, unions, enumerations, pointers, arrays, function types
 ** DONE Variable length arrays: the bound is typed as a value, the size is
    computed at run time, and the object lives in memory taken from the stack at
    its declaration
-** TODO Qualified types are typed; code generation ignores the qualifiers, as C says
+** DONE Qualified types are typed and kept on the type; code generation ignores
+   the qualifiers, which is what C says they are for
 
 * 6.4.4 / 6.4.5 Constants
 ** DONE Integer constants in decimal, octal and hex, with every suffix
@@ -131,7 +132,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Variable length arrays: a declaration lowers %rsp by the bound in bytes
    rounded to 16 and stores the pointer and the size in the frame; the frame is
    restored from %rbp on return, so the space goes with the frame
-** TODO #pragma, and the standard library, which the target does not have
+** DONE #pragma directives are read and an unknown one is ignored, and the target
+   has no standard library at all: this is a freestanding implementation, which
+   C99 allows, so <stdio.h> and its like are not part of what it must provide
 
 * Tests
 ** DONE test/integration/programs: every program is compiled, linked and run,

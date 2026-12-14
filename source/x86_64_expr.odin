@@ -586,7 +586,7 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		return
 	}
 	if x86_is_complex(&f.c.pool.types, target_type) {
-		x86_copy_complex(f, node, expression)
+		x86_copy_complex(f, expression)
 		return
 	}
 	if x86_is_float(&f.c.pool.types, target_type) {

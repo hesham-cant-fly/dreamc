@@ -5,20 +5,16 @@
    pointers, compound literals, bit-fields, nested designators, casts, address
    constants, global braced initializers, hex floats, #line/_Pragma/#pragma,
    -isystem, K&R definitions, long double, variable length arrays
-** DONE _Complex double: source/x86_64_complex.odin holds the two halves of a
-   value in memory and does + - * / (Annex G), == !=, the casts, unary minus,
-   compound assignment and a condition's truth value; a complex value travels as
-   the address of its two halves, like a record, so arguments and results work
-   through the existing aggregate paths.
-** NEXT The other two complex types, which is the one PART line left: the
-   arithmetic in x86_64_complex.odin assumes halves of 8 bytes, so _Complex
-   float (halves of 4, imaginary half at offset 4, movss/addss) and _Complex
-   long double (halves of 16, imaginary half at offset 16) need the half size
-   carried through x86_complex_sum, _mul, _div, _equal, _negate, _test and
-   x86_complex_address instead of the literal 8.
-** NEXT Then the two TODO lines left: the qualified types line (code generation
-   ignoring qualifiers is what C says, so it may only need rewording) and
-   "#pragma, and the standard library, which the target does not have".
+** DONE _Complex, all three kinds: source/x86_64_complex.odin holds the two
+   halves of a value in memory and does + - * / (Annex G), == !=, the casts,
+   unary minus, compound assignment and a condition's truth value. A complex
+   value travels as the address of its halves, like a record, so arguments and
+   results go through the existing aggregate paths, and the distance between the
+   halves is the size of one real of the value's kind.
+** NEXT Nothing is left in CONFORMANCE.org: every line there is DONE. The next
+   work is the C11 pass, which the user asked for as a second standard behind
+   --std=c99 and --std=c11, C11 the default once it exists, with its own section
+   in CONFORMANCE.org and C11 features rejected in c99 mode.
 ** NEXT After C99 is all DONE, C11 behind --std=c99 and --std=c11 with a second
    section in CONFORMANCE.org.
 

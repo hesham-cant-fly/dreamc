@@ -332,6 +332,8 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	x86_label_line(f, label)
 	f.return_label = codegen_label(f.c, "return")
 	clear(&f.frame)
+	// Labels belong to one function, so the names are worked out again for each.
+	clear(&f.jumps)
 	f.frame_size = 0
 	f.vararg_save = 0
 	f.named_integers = 0

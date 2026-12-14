@@ -173,10 +173,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    Both backends do this: the x86-64 one saves the argument registers in the frame
    of a variadic function and reads them by offset, and the LLVM one hands
    va_start and va_end to LLVM and reads a long double itself, since the builder
-   reads one from where the call did not put it. Three things are still missing,
-   recorded under Deviations: va_arg of an aggregate, LDBL_MAX and the other two
-   long double macros, and a long double argument that follows another argument on
-   the stack, which is not aligned the way the ABI aligns it
+   reads one from where the call did not put it. Two things are still missing,
+   recorded under Deviations: va_arg of an aggregate, and LDBL_MAX with the other
+   two long double macros. A long double argument that follows another argument on
+   the stack is aligned the way the ABI aligns it: the x86-64 backend lays the
+   stack arguments out at their own alignments instead of pushing them, and keeps
+   the stack sixteen byte aligned at every call, so the frame of a callee is
+   aligned whatever an operand of the calling expression left pushed
 * Tests
 ** DONE test/integration/programs: every program is compiled, linked and run,
    and its exit code is compared with the .exit file beside it

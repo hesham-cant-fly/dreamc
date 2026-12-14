@@ -52,6 +52,10 @@ X86 :: struct {
 	// Where the result of each call that returns an aggregate lands, as a
 	// positive offset below %rbp.
 	temp_slots: map[NodeId]u64,
+	// Where the stack pointer of a call is kept while its arguments are placed:
+	// the area for the arguments that do not fit in registers is aligned from it,
+	// and put back from it after the call.
+	stack_slots: map[NodeId]u64,
 	// Where the hidden pointer of a call that returns a big aggregate is kept:
 	// %rdi holds it at entry, and the body is free to use %rdi afterwards.
 	return_pointer_slot: u64,
@@ -95,6 +99,7 @@ x86_64_emit :: proc(c: ^Codegen) {
 	f := X86{c = c, b = c.out}
 	defer delete(f.frame)
 	defer delete(f.temp_slots)
+	defer delete(f.stack_slots)
 	defer delete(f.vla_sizes)
 	defer delete(f.tls_items)
 	defer delete(f.tls)
@@ -729,7 +734,9 @@ x86_spill_aggregate :: proc(f: ^X86, symbol: SymbolId, size: int, state: ^Parame
 		x86_emit(f, "movb %d(%%rbp), %%al", state.stack + k)
 		x86_emit(f, "movb %%al, -%d(%%rbp)", slot - k)
 	}
-	state.stack += size
+	// An argument takes whole eightbytes of the area, which is what the caller
+	// leaves for it, so the next one starts where the caller put it.
+	state.stack += int(align_up(u64(size), 8))
 }
 
 // ---------------------------------------------------------------------------
@@ -915,6 +922,7 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 		x86_scan_expression(f, data.index)
 	case CallExpr:
 		x86_reserve_return_slot(f, node)
+		f.stack_slots[node] = x86_allocate_bytes(f, 8)
 		for arg in ast_list(f.c.ast, data.args) {
 			x86_scan_expression(f, arg)
 		}

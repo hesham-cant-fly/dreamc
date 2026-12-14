@@ -842,9 +842,9 @@ x86_cond :: proc(f: ^X86, expression: CondExpr) {
 	x86_label_line(f, end)
 }
 
-// x86_call writes a call: the arguments go right to left, so that the ones that
-// do not fit in a register end up in the right order on the stack, then the
-// first ones are popped into their registers. A call that returns an aggregate
+// x86_call writes a call: the arguments that go on the stack are written into
+// the area the ABI lays them out in, and the ones that fit in a register are
+// pushed right to left and popped into it. A call that returns an aggregate
 // leaves the address of its result in %rax, from a slot the frame set aside.
 x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	if x86_fence_call(f, expression) {
@@ -857,20 +857,18 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	hidden := result > 0 && !x86_aggregate_in_registers(result)
 	first_integer := hidden ? 1 : 0
 	popped := x86_call_register_count(f, args, first_integer)
-	// Whatever is left over goes on the stack, and the stack is padded so that
-	// it is 16 byte aligned at the call.
-	stack_bytes := x86_call_stack_bytes(f, args[popped:])
-	// The hidden pointer is pushed too, but it is popped into %rdi before the
-	// call, so only what is still on the stack is given back afterwards.
-	pushed := stack_bytes + first_integer * 8
-	padding := pushed % 16 == 8 ? 8 : 0
-	if padding > 0 {
-		x86_emit(f, "subq $8, %%rsp")
+	offsets, total := x86_call_layout(f, args[popped:])
+	// The stack pointer is kept in the frame and put back after the call, and the
+	// area is taken from a sixteen byte boundary below it. The ABI wants the stack
+	// aligned at the call whatever the area holds, and an operand of an expression
+	// above this one may have left its own value pushed.
+	x86_emit(f, "movq %%rsp, -%d(%%rbp)", f.stack_slots[node])
+	x86_emit(f, "subq $%d, %%rsp", total + 16)
+	x86_emit(f, "andq $-16, %%rsp")
+	for arg, index in args[popped:] {
+		x86_place_argument(f, arg, offsets[index])
 	}
-	// Every argument is pushed, right to left, so that they are in the right order
-	// when the first ones are popped into their registers; what is left on the
-	// stack is where the ABI wants the arguments that do not fit.
-	for index := len(args); index > 0; index -= 1 {
+	for index := len(args[:popped]); index > 0; index -= 1 {
 		x86_push_argument(f, args[index - 1])
 	}
 	if hidden {
@@ -879,10 +877,94 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	}
 	x86_load_arguments(f, args, popped, node, first_integer)
 	x86_emit(f, "call %s", x86_call_target(f, expression.callee))
-	if stack_bytes + padding > 0 {
-		x86_emit(f, "addq $%d, %%rsp", stack_bytes + padding)
-	}
+	x86_emit(f, "movq -%d(%%rbp), %%rsp", f.stack_slots[node])
 	x86_call_result(f, node, result)
+}
+
+// x86_call_layout works out where the arguments that go on the stack sit,
+// measured from the stack pointer at the call, and how many bytes the area takes.
+// Each argument starts on its own alignment, sixteen bytes for a long double and
+// eight for everything else (3.5.7), so the place of one follows from the sizes
+// of the ones before it rather than from the order pushes would fall in.
+x86_call_layout :: proc(f: ^X86, args: []NodeId) -> (offsets: []int, total: int) {
+	offsets = make([]int, len(args), context.temp_allocator)
+	for arg, index in args {
+		size, alignment := x86_stack_argument_size(f, f.c.ast.nodes[arg].type)
+		total = int(align_up(u64(total), u64(alignment)))
+		offsets[index] = total
+		total += size
+	}
+	return offsets, int(align_up(u64(total), 16))
+}
+
+// x86_stack_argument_size is how many bytes an argument takes in the stack area
+// of a call, and the alignment it starts on.
+x86_stack_argument_size :: proc(f: ^X86, type_id: TypeId) -> (size: int, alignment: int) {
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		return 16, 16
+	}
+	if size := x86_by_value_size(f, type_id); size > 0 {
+		return int(align_up(u64(size), 8)), 8
+	}
+	return 8, 8
+}
+
+// x86_place_argument writes one argument into its place in the stack area of a
+// call, at a distance from the stack pointer.
+x86_place_argument :: proc(f: ^X86, arg: NodeId, offset: int) {
+	type_id := f.c.ast.nodes[arg].type
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		x86_expr(f, arg)
+		x86_emit(f, "movq (%%rax), %%rcx")
+		x86_emit(f, "movq %%rcx, %d(%%rsp)", offset)
+		x86_emit(f, "movq 8(%%rax), %%rcx")
+		x86_emit(f, "movq %%rcx, %d(%%rsp)", offset + 8)
+		return
+	}
+	if size := x86_by_value_size(f, type_id); size > 0 {
+		// A complex value is already the address of what it holds, where a record
+		// has to be taken the address of.
+		if x86_is_complex(&f.c.pool.types, type_id) {
+			x86_expr(f, arg)
+		} else {
+			x86_addr(f, arg)
+		}
+		x86_copy_to_stack(f, size, offset)
+		return
+	}
+	if x86_is_float(&f.c.pool.types, type_id) {
+		x86_expr_as_double(f, arg)
+		x86_emit(f, "movsd %%xmm0, %d(%%rsp)", offset)
+		return
+	}
+	x86_expr(f, arg)
+	x86_emit(f, "movq %%rax, %d(%%rsp)", offset)
+}
+
+// x86_copy_to_stack copies size bytes from the address in %rax into the stack
+// area of a call, at a distance from the stack pointer.
+x86_copy_to_stack :: proc(f: ^X86, size, offset: int) {
+	x86_emit(f, "movq %%rax, %%r10")
+	at := offset
+	for size - (at - offset) >= 8 {
+		x86_emit(f, "movq %d(%%r10), %%r11", at - offset)
+		x86_emit(f, "movq %%r11, %d(%%rsp)", at)
+		at += 8
+	}
+	for size - (at - offset) >= 4 {
+		x86_emit(f, "movl %d(%%r10), %%r11d", at - offset)
+		x86_emit(f, "movl %%r11d, %d(%%rsp)", at)
+		at += 4
+	}
+	for size - (at - offset) >= 2 {
+		x86_emit(f, "movw %d(%%r10), %%r11w", at - offset)
+		x86_emit(f, "movw %%r11w, %d(%%rsp)", at)
+		at += 2
+	}
+	if size - (at - offset) == 1 {
+		x86_emit(f, "movb (%%r10), %%r11b")
+		x86_emit(f, "movb %%r11b, %d(%%rsp)", at)
+	}
 }
 
 // x86_call_result leaves the address of an aggregate that a call handed back in
@@ -951,10 +1033,10 @@ x86_push_argument :: proc(f: ^X86, arg: NodeId) {
 	x86_emit(f, "pushq %%rax")
 }
 
-// x86_push_by_value puts an aggregate on the stack for a call: one eightbyte in
-// a register each, or its bytes copied onto the stack when the ABI wants it in
-// memory. The high eightbyte is pushed first, since the registers are filled by
-// popping.
+// x86_push_by_value pushes the eightbytes of an aggregate that the ABI passes in
+// registers, the high one first, since the registers are filled by popping. An
+// aggregate too big for registers goes into the stack area instead, so this only
+// ever sees the ones that fit.
 @(private = "file")
 x86_push_by_value :: proc(f: ^X86, node: NodeId, size: int) {
 	// A long double and a complex value are already the address of what they hold.
@@ -964,62 +1046,10 @@ x86_push_by_value :: proc(f: ^X86, node: NodeId, size: int) {
 	} else {
 		x86_addr(f, node)
 	}
-	count, in_registers := x86_by_value_registers(size)
-	if !in_registers {
-		x86_copy_onto_stack(f, size)
-		return
-	}
+	count, _ := x86_by_value_registers(size)
 	for i := count - 1; i >= 0; i -= 1 {
 		x86_emit(f, "pushq %d(%%rax)", i * 8)
 	}
-}
-
-// x86_copy_onto_stack copies size bytes from the address in %rax to fresh space
-// on the stack, rounded up to whole eightbytes. The copy is exact: a struct of
-// twelve bytes does not read four bytes past its end.
-@(private = "file")
-x86_copy_onto_stack :: proc(f: ^X86, size: int) {
-	x86_emit(f, "subq $%d, %%rsp", int(align_up(u64(size), 8)))
-	x86_emit(f, "movq %%rax, %%r10")
-	offset := 0
-	for size - offset >= 8 {
-		x86_emit(f, "movq %d(%%r10), %%r11", offset)
-		x86_emit(f, "movq %%r11, %d(%%rsp)", offset)
-		offset += 8
-	}
-	for size - offset >= 4 {
-		x86_emit(f, "movl %d(%%r10), %%r11d", offset)
-		x86_emit(f, "movl %%r11d, %d(%%rsp)", offset)
-		offset += 4
-	}
-	for size - offset >= 2 {
-		x86_emit(f, "movw %d(%%r10), %%r11w", offset)
-		x86_emit(f, "movw %%r11w, %d(%%rsp)", offset)
-		offset += 2
-	}
-	if size - offset == 1 {
-		x86_emit(f, "movb %d(%%r10), %%r11b", offset)
-		x86_emit(f, "movb %%r11b, %d(%%rsp)", offset)
-	}
-}
-
-// x86_call_stack_bytes is how many bytes the arguments that do not fit in
-// registers take on the stack.
-@(private = "file")
-x86_call_stack_bytes :: proc(f: ^X86, args: []NodeId) -> int {
-	total := 0
-	for arg in args {
-		if x86_is_long_double(&f.c.pool.types, f.c.ast.nodes[arg].type) {
-			total += 16
-			continue
-		}
-		if size := x86_by_value_size(f, f.c.ast.nodes[arg].type); size > 0 {
-			total += size
-			continue
-		}
-		total += 8
-	}
-	return total
 }
 
 // x86_call_register_count is how many arguments fit in registers, counting from

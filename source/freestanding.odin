@@ -50,9 +50,7 @@ typedef long ptrdiff_t;
 typedef int wchar_t;
 
 #define NULL ((void *)0)
-
-/* offsetof is not here yet: it needs & of a member reached through a pointer to
-   be accepted as an object, which the checker does not do (TODO.org). */
+#define offsetof(type, member) ((size_t)&((type *)0)->member)
 
 #endif
 `},

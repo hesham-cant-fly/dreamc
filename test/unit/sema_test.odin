@@ -312,3 +312,22 @@ sema_allows_one_value_in_two_switches :: proc(t: ^testing.T) {
 	defer delete(report)
 	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
 }
+
+@(test)
+sema_accepts_a_member_of_a_pointer_as_an_object :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// p->m is (*p).m, and *p is an object whatever p holds, which is what
+	// offsetof is built on (6.5.3.2).
+	report, ok := check_source(&f, `struct pair { int a, b; };
+int main(void) {
+	struct pair p;
+	struct pair *q = &p;
+	int *x = &q->b;
+	int *y = &((struct pair *)0)->b;
+	return x == y;
+}
+`)
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}

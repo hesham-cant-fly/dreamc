@@ -137,6 +137,3 @@
    so a variadic function can be written and not only called
 ** TODO A test that compiles and runs a program using each of the seven headers,
    on both targets
-** TODO offsetof in <stddef.h>: "&((type *)0)->member" is rejected with "the
-   operand of '&' must be an object", though a member reached through a pointer
-   is an lvalue (6.5.3.2). Fix the checker, then define offsetof that way

@@ -422,6 +422,11 @@ sema_is_lvalue :: proc(s: ^Sema, node: NodeId) -> bool {
 	case IndexExpr:
 		return true
 	case MemberExpr:
+		// "p->m" is "(*p).m", and *p is an object whatever p points at, which is
+		// what makes offsetof work on a pointer to nothing (6.5.3.2).
+		if data.is_arrow {
+			return true
+		}
 		return sema_is_lvalue(s, data.object)
 	case UnaryExpr:
 		return data.op == .Deref

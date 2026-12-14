@@ -20,7 +20,7 @@ int main(void) {
 	if (INT32_MAX == 2147483647 and UINT64_MAX == 18446744073709551615UL and INT8_MIN == -128) {
 		n += 4;
 	}
-	if (SIZE_MAX == UINT64_MAX and sizeof(struct pair) == 8) {
+	if (offsetof(struct pair, second) == 4 and SIZE_MAX == UINT64_MAX) {
 		n += 8;
 	}
 	int *p = NULL;

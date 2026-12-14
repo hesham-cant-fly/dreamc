@@ -123,7 +123,12 @@
    nested_designators.c checks it for locals and globals.
 ** TODO __func__ is not declared inside a function definition, where C implicitly
    declares it as a static const array of char holding the function's name
-   (6.4.2.2). Found by the 6.10 preprocessing pass.
+   (6.4.2.2). Found by the 6.10 preprocessing pass. A version that built the
+   declaration into the body worked on both targets, but it put a declaration the
+   source never wrote into every function of the --ast dump, so it was taken back
+   out: the clean way is a symbol the checker defines for the name and a case in
+   each backend that hands back the string, which is what the next attempt should
+   do.
 ** NEXT What CONFORMANCE.org still marks open after that: nothing else in the
    initialization rules. ("3[arr]" works now, and so do the two headers C11 4p6
    adds to the freestanding set.)

@@ -915,12 +915,64 @@ intern_identifier :: proc(lexer: ^Lexer, text: string) -> StringId {
 	return pool_intern_string(lexer.pool, strings.to_string(b))
 }
 
+// splice_free is a piece of source with every backslash-newline deleted, since
+// phase 2 of translation deletes them before the source is cut into tokens
+// (5.1.1.2). The text is the same one when there was no splice in it.
+splice_free :: proc(text: string) -> string {
+	if !strings.contains_rune(text, '\\') {
+		return text
+	}
+	b := strings.builder_make()
+	defer strings.builder_destroy(&b)
+	for i := 0; i < len(text); {
+		if text[i] == '\\' && i + 1 < len(text) && text[i + 1] == '\n' {
+			i += 2
+			continue
+		}
+		if text[i] == '\\' && i + 2 < len(text) && text[i + 1] == '\r' && text[i + 2] == '\n' {
+			i += 3
+			continue
+		}
+		strings.write_byte(&b, text[i])
+		i += 1
+	}
+	return strings.clone(strings.to_string(b))
+}
+
+// splice_free_prefix is the next count characters of the source with the splices
+// deleted, and how many bytes of the source they took. A punctuator may be split
+// across a splice, so it is matched against this rather than the raw source.
+@(private = "file")
+splice_free_prefix :: proc(lexer: ^Lexer, count: int, buffer: ^[4]u8) -> (text: string, length: int) {
+	taken := 0
+	i := lexer.pos
+	for taken < count && i < len(lexer.source) {
+		if lexer.source[i] == '\\' && i + 1 < len(lexer.source) && lexer.source[i + 1] == '\n' {
+			i += 2
+			continue
+		}
+		if lexer.source[i] == '\\' && i + 2 < len(lexer.source) && lexer.source[i + 1] == '\r' && lexer.source[i + 2] == '\n' {
+			i += 3
+			continue
+		}
+		buffer[taken] = lexer.source[i]
+		taken += 1
+		i += 1
+	}
+	return string(buffer[:taken]), i - lexer.pos
+}
+
 // scan_number scans a preprocessing number (6.4.8) and checks it with
 // number_parse. An invalid number is reported and skipped, and false returned.
 @(private = "file")
 scan_number :: proc(lexer: ^Lexer) -> (Token, bool) {
 	start := lexer.pos
 	for lexer.pos < len(lexer.source) {
+		// A backslash-newline inside a number is deleted before the number is read,
+		// so "12\\\n34" is one number (5.1.1.2).
+		if skip_continuation(lexer) {
+			continue
+		}
 		c := at(lexer)
 		if (c == 'e' || c == 'E' || c == 'p' || c == 'P') && (at(lexer, 1) == '+' || at(lexer, 1) == '-') {
 			lexer.pos += 2
@@ -930,7 +982,7 @@ scan_number :: proc(lexer: ^Lexer) -> (Token, bool) {
 			break
 		}
 	}
-	number, error := number_parse(lexer.source[start:lexer.pos])
+	number, error := number_parse(splice_free(lexer.source[start:lexer.pos]))
 	if problem, failed := error.?; failed {
 		span := Span{source = lexer.id, start = start + problem.offset, end = start + problem.offset + problem.length}
 		diag_error(lexer.diags, span, "%s", problem.message)
@@ -1049,8 +1101,12 @@ literal_starts_here :: proc(lexer: ^Lexer) -> (prefix: int, ok: bool) {
 // scan_symbol_token scans a punctuator, or reports the bytes that start nothing.
 @(private = "file")
 scan_symbol_token :: proc(lexer: ^Lexer, start: int, c: u8) -> (Token, bool) {
-	if punctuator, ok := match_punctuator(lexer.source[start:]); ok {
-		lexer.pos += len(punctuator.spelling)
+	// The longest punctuator is four characters long, "%:%:".
+	buffer: [4]u8
+	prefix, _ := splice_free_prefix(lexer, 4, &buffer)
+	if punctuator, ok := match_punctuator(prefix); ok {
+		_, length := splice_free_prefix(lexer, len(punctuator.spelling), &buffer)
+		lexer.pos += length
 		return make_token(lexer, punctuator.kind, start, lexer.pos), true
 	}
 	lexer.pos += 1

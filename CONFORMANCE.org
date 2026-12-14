@@ -395,8 +395,10 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    and each backend hands back the address of the string, so the tree keeps only
    what the source wrote. Writing to it is reported, since it is const.
    test/integration/programs/function_name.c checks it on both targets
-** TODO A line splice inside a number or a punctuator is still not joined before
-   the token is read, which is the deviation the 6.4 pass recorded
+** DONE A line splice inside a number, a punctuator, a string literal, a character
+   constant or a name: phase 2 deletes the backslash and the break before the
+   source is cut into tokens (5.1.1.2). A number or a punctuator may now be split
+   across it, and the text of a token is read without its splices
 
 * Audit of 6.8 statements, against the text
 ** DONE A for with no header at all, "for (;;)": the frame walk read the absent

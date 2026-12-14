@@ -188,7 +188,9 @@ pp_destroy :: proc(pp: ^Preprocessor) {
 // pp_text returns the source text of a token. For a token from a macro
 // expansion that is the spelling in the macro body.
 pp_text :: proc(pp: ^Preprocessor, token: Token) -> string {
-	return span_string(pp.diags.manager, token.span)
+	// The text of a token is the source without its line splices, which phase 2
+	// deleted before the source was cut into tokens (5.1.1.2).
+	return splice_free(span_string(pp.diags.manager, token.span))
 }
 
 // pp_location returns where a token should be reported: the place in the file

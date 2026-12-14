@@ -14,35 +14,63 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValu
 	if llvm_fence_call(l, expression) {
 		return nil
 	}
+	function_type, ok := llvm_call_function_type(l, node, expression.callee)
+	if !ok {
+		return nil
+	}
+	made, callee := llvm_call_target(l, expression.callee, function_type)
+	values := llvm_call_arguments(l, function_type, ast_list(l.c.ast, expression.args))
+	result := llvm.LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
+	if l.c.ast.nodes[node].type == TYPE_VOID {
+		return nil
+	}
+	return result
+}
+
+// llvm_call_function_type is the type of the function a call goes to, whether the
+// callee is a function or a pointer to one.
+llvm_call_function_type :: proc(l: ^Llvm, node: NodeId, callee: NodeId) -> (FunctionType, bool) {
 	types := &l.c.pool.types
-	callee_type := types_unqualified(types, type_strip_atomic(types, l.c.ast.nodes[expression.callee].type))
-	function_type, is_function := types_get(types, callee_type).data.(FunctionType)
-	if !is_function {
-		pointer, is_pointer := types_get(types, callee_type).data.(PointerType)
-		if !is_pointer {
-			codegen_error(l.c, node, "this is not a function to call")
-			return nil
-		}
-		function_type, is_function = types_get(types, types_unqualified(types, pointer.pointee)).data.(FunctionType)
-		if !is_function {
-			codegen_error(l.c, node, "this is not a function to call")
-			return nil
+	callee_type := types_unqualified(types, type_strip_atomic(types, l.c.ast.nodes[callee].type))
+	if data, ok := types_get(types, callee_type).data.(FunctionType); ok {
+		return data, true
+	}
+	pointer, is_pointer := types_get(types, callee_type).data.(PointerType)
+	if !is_pointer {
+		codegen_error(l.c, node, "this is not a function to call")
+		return {}, false
+	}
+	data, ok := types_get(types, types_unqualified(types, pointer.pointee)).data.(FunctionType)
+	if !ok {
+		codegen_error(l.c, node, "this is not a function to call")
+		return {}, false
+	}
+	return data, true
+}
+
+// llvm_call_target is the type the call is made with and the function it goes to.
+// A function the program only declared without a prototype has no parameter list
+// to convert the arguments to, so the call is made with the type the function
+// itself has, which for a definition is what it declared.
+llvm_call_target :: proc(l: ^Llvm, callee: NodeId, function_type: FunctionType) -> (made: llvm.LLVMTypeRef, value: llvm.LLVMValueRef) {
+	made = llvm_type(l, types_intern(&l.c.pool.types, function_type))
+	value = llvm_callee(l, callee, made)
+	if !llvm_calls_function_directly(l, callee) {
+		return made, value
+	}
+	if declared := llvm.LLVMGlobalGetValueType(value); declared != nil {
+		if llvm.LLVMGetTypeKind(declared) == .Function {
+			made = declared
 		}
 	}
-	made := llvm_type(l, types_intern(types, function_type))
-	callee := llvm_callee(l, expression.callee, made)
-	// A function the program only declared without a prototype has no parameter
-	// list to convert the arguments to, so the call is made with the type the
-	// function itself has, which for a definition is what it declared.
-	if llvm_calls_function_directly(l, expression.callee) {
-		if value_type := llvm.LLVMGlobalGetValueType(callee); value_type != nil {
-			if llvm.LLVMGetTypeKind(value_type) == .Function {
-				made = value_type
-			}
-		}
-	}
+	return made, value
+}
+
+// llvm_call_arguments converts the arguments of a call and hands back the values to
+// pass, in order.
+llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeId) -> [dynamic]llvm.LLVMValueRef {
+	types := &l.c.pool.types
 	params := types_params(types, function_type)
-	args := ast_list(l.c.ast, expression.args)
 	values := make([dynamic]llvm.LLVMValueRef, 0, len(args), context.temp_allocator)
 	for arg, index in args {
 		value := llvm_value(l, arg)
@@ -63,11 +91,7 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValu
 		}
 		append(&values, value)
 	}
-	result := llvm.LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
-	if l.c.ast.nodes[node].type == TYPE_VOID {
-		return nil
-	}
-	return result
+	return values
 }
 
 // llvm_callee is the function a call goes to: the function itself when the name

@@ -1,143 +1,581 @@
-translation_unit
-  function_def int control(int n)
-    compound_stmt
-      declaration int sum
-        init
-          int_literal 0
-      if_stmt
-        cond
-          binary_expr >
-            ident_expr n
-            int_literal 0
-        then
-          compound_stmt
-            expr_stmt
-              assign_expr =
-                target
-                  ident_expr sum
-                value
-                  int_literal 1
-        else
-          if_stmt
-            cond
-              binary_expr <
-                ident_expr n
-                int_literal 0
-            then
-              compound_stmt
-                expr_stmt
-                  assign_expr =
-                    target
-                      ident_expr sum
-                    value
-                      unary_expr -
-                        int_literal 1
-            else
-              compound_stmt
-                expr_stmt
-                  assign_expr =
-                    target
-                      ident_expr sum
-                    value
-                      int_literal 0
-      while_stmt
-        cond
-          binary_expr >
-            ident_expr n
-            int_literal 0
-        body
-          compound_stmt
-            expr_stmt
-              unary_expr -- (postfix)
-                ident_expr n
-            continue_stmt
-      do_while_stmt
-        body
-          compound_stmt
-            expr_stmt
-              unary_expr ++ (postfix)
-                ident_expr n
-        cond
-          binary_expr <
-            ident_expr n
-            int_literal 3
-      for_stmt
-        init
-          declaration int i
-            init
-              int_literal 0
-        cond
-          binary_expr <
-            ident_expr i
-            int_literal 10
-        step
-          unary_expr ++ (postfix)
-            ident_expr i
-        body
-          compound_stmt
-            if_stmt
-              cond
-                binary_expr ==
-                  ident_expr i
-                  int_literal 5
-              then
-                compound_stmt
-                  break_stmt
-            expr_stmt
-              assign_expr +=
-                target
-                  ident_expr sum
-                value
-                  ident_expr i
-      for_stmt
-        body
-          compound_stmt
-            break_stmt
-      switch_stmt
-        cond
-          ident_expr n
-        body
-          compound_stmt
-            case_stmt
-              value
-                int_literal 0
-              body
-                expr_stmt
-                  assign_expr =
-                    target
-                      ident_expr sum
-                    value
-                      int_literal 10
-            break_stmt
-            case_stmt
-              value
-                int_literal 1
-              body
-                case_stmt
-                  value
-                    int_literal 2
-                  body
-                    expr_stmt
-                      assign_expr =
-                        target
-                          ident_expr sum
-                        value
-                          int_literal 20
-            break_stmt
-            default_stmt
-              body
-                goto_stmt done
-      compound_stmt
-        declaration int inner
-          init
-            int_literal 1
-        expr_stmt
-          assign_expr +=
-            target
-              ident_expr sum
-            value
-              ident_expr inner
-      expr_stmt
-      labeled_stmt done
-        return_stmt
-          ident_expr sum
+{
+  "kind": "translation_unit",
+  "decls": [
+    {
+      "kind": "function_def",
+      "text": "int control(int n)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarator": {
+        "kind": "declarator",
+        "text": "control(int n)",
+        "pointers": [],
+        "direct": {
+          "kind": "func_declarator",
+          "is_variadic": false,
+          "result": {
+            "kind": "ident_declarator",
+            "name": "control"
+          },
+          "params": [
+            {
+              "kind": "param_decl",
+              "text": "int n",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "n",
+                "pointers": [],
+                "direct": {
+                  "kind": "ident_declarator",
+                  "name": "n"
+                }
+              }
+            }
+          ],
+          "old_names": []
+        }
+      },
+      "old_decls": [],
+      "body": {
+        "kind": "compound_stmt",
+        "items": [
+          {
+            "kind": "declaration",
+            "text": "int sum",
+            "specs": {
+              "kind": "decl_specs",
+              "text": "int",
+              "qualifiers": [],
+              "builtins": [
+                "int"
+              ]
+            },
+            "declarators": [
+              {
+                "kind": "init_declarator",
+                "declarator": {
+                  "kind": "declarator",
+                  "text": "sum",
+                  "pointers": [],
+                  "direct": {
+                    "kind": "ident_declarator",
+                    "name": "sum"
+                  }
+                },
+                "init": {
+                  "kind": "int_literal",
+                  "value": 0,
+                  "base": "decimal",
+                  "suffix": "",
+                  "type": "int"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "if_stmt",
+            "cond": {
+              "kind": "binary_expr",
+              "op": ">",
+              "left": {
+                "kind": "ident_expr",
+                "name": "n",
+                "type": "int"
+              },
+              "right": {
+                "kind": "int_literal",
+                "value": 0,
+                "base": "decimal",
+                "suffix": "",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "then": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "expr_stmt",
+                  "expr": {
+                    "kind": "assign_expr",
+                    "op": "=",
+                    "target": {
+                      "kind": "ident_expr",
+                      "name": "sum",
+                      "type": "int"
+                    },
+                    "value": {
+                      "kind": "int_literal",
+                      "value": 1,
+                      "base": "decimal",
+                      "suffix": "",
+                      "type": "int"
+                    },
+                    "type": "int"
+                  }
+                }
+              ]
+            },
+            "else": {
+              "kind": "if_stmt",
+              "cond": {
+                "kind": "binary_expr",
+                "op": "<",
+                "left": {
+                  "kind": "ident_expr",
+                  "name": "n",
+                  "type": "int"
+                },
+                "right": {
+                  "kind": "int_literal",
+                  "value": 0,
+                  "base": "decimal",
+                  "suffix": "",
+                  "type": "int"
+                },
+                "type": "int"
+              },
+              "then": {
+                "kind": "compound_stmt",
+                "items": [
+                  {
+                    "kind": "expr_stmt",
+                    "expr": {
+                      "kind": "assign_expr",
+                      "op": "=",
+                      "target": {
+                        "kind": "ident_expr",
+                        "name": "sum",
+                        "type": "int"
+                      },
+                      "value": {
+                        "kind": "unary_expr",
+                        "op": "-",
+                        "operand": {
+                          "kind": "int_literal",
+                          "value": 1,
+                          "base": "decimal",
+                          "suffix": "",
+                          "type": "int"
+                        },
+                        "type": "int"
+                      },
+                      "type": "int"
+                    }
+                  }
+                ]
+              },
+              "else": {
+                "kind": "compound_stmt",
+                "items": [
+                  {
+                    "kind": "expr_stmt",
+                    "expr": {
+                      "kind": "assign_expr",
+                      "op": "=",
+                      "target": {
+                        "kind": "ident_expr",
+                        "name": "sum",
+                        "type": "int"
+                      },
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 0,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      },
+                      "type": "int"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "kind": "while_stmt",
+            "cond": {
+              "kind": "binary_expr",
+              "op": ">",
+              "left": {
+                "kind": "ident_expr",
+                "name": "n",
+                "type": "int"
+              },
+              "right": {
+                "kind": "int_literal",
+                "value": 0,
+                "base": "decimal",
+                "suffix": "",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "body": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "expr_stmt",
+                  "expr": {
+                    "kind": "unary_expr",
+                    "op": "-- (postfix)",
+                    "operand": {
+                      "kind": "ident_expr",
+                      "name": "n",
+                      "type": "int"
+                    },
+                    "type": "int"
+                  }
+                },
+                {
+                  "kind": "continue_stmt"
+                }
+              ]
+            }
+          },
+          {
+            "kind": "do_while_stmt",
+            "body": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "expr_stmt",
+                  "expr": {
+                    "kind": "unary_expr",
+                    "op": "++ (postfix)",
+                    "operand": {
+                      "kind": "ident_expr",
+                      "name": "n",
+                      "type": "int"
+                    },
+                    "type": "int"
+                  }
+                }
+              ]
+            },
+            "cond": {
+              "kind": "binary_expr",
+              "op": "<",
+              "left": {
+                "kind": "ident_expr",
+                "name": "n",
+                "type": "int"
+              },
+              "right": {
+                "kind": "int_literal",
+                "value": 3,
+                "base": "decimal",
+                "suffix": "",
+                "type": "int"
+              },
+              "type": "int"
+            }
+          },
+          {
+            "kind": "for_stmt",
+            "init": {
+              "kind": "declaration",
+              "text": "int i",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarators": [
+                {
+                  "kind": "init_declarator",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "i",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "i"
+                    }
+                  },
+                  "init": {
+                    "kind": "int_literal",
+                    "value": 0,
+                    "base": "decimal",
+                    "suffix": "",
+                    "type": "int"
+                  }
+                }
+              ]
+            },
+            "cond": {
+              "kind": "binary_expr",
+              "op": "<",
+              "left": {
+                "kind": "ident_expr",
+                "name": "i",
+                "type": "int"
+              },
+              "right": {
+                "kind": "int_literal",
+                "value": 10,
+                "base": "decimal",
+                "suffix": "",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "step": {
+              "kind": "unary_expr",
+              "op": "++ (postfix)",
+              "operand": {
+                "kind": "ident_expr",
+                "name": "i",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "body": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "if_stmt",
+                  "cond": {
+                    "kind": "binary_expr",
+                    "op": "==",
+                    "left": {
+                      "kind": "ident_expr",
+                      "name": "i",
+                      "type": "int"
+                    },
+                    "right": {
+                      "kind": "int_literal",
+                      "value": 5,
+                      "base": "decimal",
+                      "suffix": "",
+                      "type": "int"
+                    },
+                    "type": "int"
+                  },
+                  "then": {
+                    "kind": "compound_stmt",
+                    "items": [
+                      {
+                        "kind": "break_stmt"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "kind": "expr_stmt",
+                  "expr": {
+                    "kind": "assign_expr",
+                    "op": "+=",
+                    "target": {
+                      "kind": "ident_expr",
+                      "name": "sum",
+                      "type": "int"
+                    },
+                    "value": {
+                      "kind": "ident_expr",
+                      "name": "i",
+                      "type": "int"
+                    },
+                    "type": "int"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "kind": "for_stmt",
+            "body": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "break_stmt"
+                }
+              ]
+            }
+          },
+          {
+            "kind": "switch_stmt",
+            "cond": {
+              "kind": "ident_expr",
+              "name": "n",
+              "type": "int"
+            },
+            "body": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "case_stmt",
+                  "value": {
+                    "kind": "int_literal",
+                    "value": 0,
+                    "base": "decimal",
+                    "suffix": ""
+                  },
+                  "body": {
+                    "kind": "expr_stmt",
+                    "expr": {
+                      "kind": "assign_expr",
+                      "op": "=",
+                      "target": {
+                        "kind": "ident_expr",
+                        "name": "sum",
+                        "type": "int"
+                      },
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 10,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      },
+                      "type": "int"
+                    }
+                  }
+                },
+                {
+                  "kind": "break_stmt"
+                },
+                {
+                  "kind": "case_stmt",
+                  "value": {
+                    "kind": "int_literal",
+                    "value": 1,
+                    "base": "decimal",
+                    "suffix": ""
+                  },
+                  "body": {
+                    "kind": "case_stmt",
+                    "value": {
+                      "kind": "int_literal",
+                      "value": 2,
+                      "base": "decimal",
+                      "suffix": ""
+                    },
+                    "body": {
+                      "kind": "expr_stmt",
+                      "expr": {
+                        "kind": "assign_expr",
+                        "op": "=",
+                        "target": {
+                          "kind": "ident_expr",
+                          "name": "sum",
+                          "type": "int"
+                        },
+                        "value": {
+                          "kind": "int_literal",
+                          "value": 20,
+                          "base": "decimal",
+                          "suffix": "",
+                          "type": "int"
+                        },
+                        "type": "int"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "break_stmt"
+                },
+                {
+                  "kind": "default_stmt",
+                  "body": {
+                    "kind": "goto_stmt",
+                    "label": "done"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "kind": "compound_stmt",
+            "items": [
+              {
+                "kind": "declaration",
+                "text": "int inner",
+                "specs": {
+                  "kind": "decl_specs",
+                  "text": "int",
+                  "qualifiers": [],
+                  "builtins": [
+                    "int"
+                  ]
+                },
+                "declarators": [
+                  {
+                    "kind": "init_declarator",
+                    "declarator": {
+                      "kind": "declarator",
+                      "text": "inner",
+                      "pointers": [],
+                      "direct": {
+                        "kind": "ident_declarator",
+                        "name": "inner"
+                      }
+                    },
+                    "init": {
+                      "kind": "int_literal",
+                      "value": 1,
+                      "base": "decimal",
+                      "suffix": "",
+                      "type": "int"
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "expr_stmt",
+                "expr": {
+                  "kind": "assign_expr",
+                  "op": "+=",
+                  "target": {
+                    "kind": "ident_expr",
+                    "name": "sum",
+                    "type": "int"
+                  },
+                  "value": {
+                    "kind": "ident_expr",
+                    "name": "inner",
+                    "type": "int"
+                  },
+                  "type": "int"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "expr_stmt"
+          },
+          {
+            "kind": "labeled_stmt",
+            "label": "done",
+            "body": {
+              "kind": "return_stmt",
+              "value": {
+                "kind": "ident_expr",
+                "name": "sum",
+                "type": "int"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

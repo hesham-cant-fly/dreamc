@@ -5,7 +5,8 @@ package main
 //   dreamc [file]...        compile the files (not implemented yet)
 //   dreamc -E [file]        print the file after preprocessing
 //   dreamc --check [file]   check the file and print what is wrong with it
-//   dreamc --ast [file]     print the abstract syntax tree of the file
+//   dreamc --ast [file]     print the abstract syntax tree of the file, as JSON
+//   dreamc --ast --check [file]  the same tree, after type checking
 //   dreamc --tokens [file]  print every token of the file
 //   dreamc --tokens -E [file]  print every token after preprocessing
 //   dreamc -I dir ...       also search dir for #include files (-Idir works too)
@@ -15,7 +16,8 @@ USAGE :: `usage:
   dreamc [file]...        compile the files (not implemented yet)
   dreamc -E [file]        print the file after preprocessing
   dreamc --check [file]   check the file, print the errors and warnings
-  dreamc --ast [file]     display the abstract syntax tree of the file
+  dreamc --ast [file]     display the abstract syntax tree of the file, as JSON
+  dreamc --ast --check [file]  the same tree, after type checking
   dreamc --tokens [file]  display all the tokens of the file
   dreamc --tokens -E [file]  display the tokens after preprocessing
   dreamc -I dir           search dir for #include files, as many times as needed
@@ -34,6 +36,9 @@ Mode :: enum {
 
 Options :: struct {
 	mode:  Mode,
+	// --check: run the type checker. It changes what --ast prints, which is
+	// then the tree after checking.
+	check: bool,
 	preprocess: bool, // -E: work on the preprocessed text (Tokens and Preprocess)
 	files: []string, // allocated with the temp allocator
 	include_dirs: []string, // the -I directories, in order, temp allocator
@@ -57,13 +62,19 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 		} else if len(arg) > 1 && arg[0] == '-' {
 			switch arg {
 			case "--check":
-				if options.mode != .Compile {
+				if options.check {
 					return {}, "--check can only be given once"
 				}
-				options.mode = .Check
+				options.check = true
+				if options.mode == .Compile {
+					options.mode = .Check
+				}
 			case "--ast":
-				if options.mode != .Compile {
+				if options.mode == .Ast {
 					return {}, "--ast can only be given once"
+				}
+				if options.mode != .Compile && options.mode != .Check {
+					return {}, "--ast cannot be combined with another mode"
 				}
 				options.mode = .Ast
 			case "--tokens":

@@ -14,6 +14,15 @@ import "core:strings"
 // them: a declarator is what goes after the base type. "int (*f)(int)" has the
 // declarator "(*f)(int)", and the printer builds it that way.
 
+// AstDumper is what the text helpers need: the tree, the names and the file the
+// nodes came from.
+AstDumper :: struct {
+	b:       ^strings.Builder,
+	ast:     ^Ast,
+	pool:    ^Pool,
+	manager: ^SourceManager,
+}
+
 // ---------------------------------------------------------------------------
 // Whole declarations
 // ---------------------------------------------------------------------------
@@ -306,7 +315,6 @@ int_literal_text :: proc(d: ^AstDumper, literal: IntLiteral) -> string {
 	return strings.to_string(b)
 }
 
-@(private = "file")
 int_suffix_text :: proc(suffix: IntSuffix) -> string {
 	switch suffix {
 	case .None:
@@ -514,6 +522,28 @@ field_text :: proc(d: ^AstDumper, field: NodeId) -> string {
 	strings.write_string(&b, declarator_text(d, data.declarator))
 	if data.bit_width != NULL_NODE {
 		fmt.sbprintf(&b, " : %s", expression_source_text(d, data.bit_width))
+	}
+	return strings.to_string(b)
+}
+
+// source_text_of is the source spelling of a node, used where the printer shows
+// a value instead of a subtree, such as the length of an array.
+source_text_of :: proc(d: ^AstDumper, id: NodeId) -> string {
+	span := ast_span(d.ast, id)
+	if d.manager == nil || !span_valid(d.manager, span) {
+		return ""
+	}
+	return span_string(d.manager, span)
+}
+
+// param_decl_text renders one parameter the way it is written.
+param_decl_text :: proc(d: ^AstDumper, id: NodeId) -> string {
+	param := d.ast.nodes[id].data.(ParamDecl)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, specs_text(d, param.specs))
+	declarator := declarator_text(d, param.declarator)
+	if declarator != "" {
+		fmt.sbprintf(&b, " %s", declarator)
 	}
 	return strings.to_string(b)
 }

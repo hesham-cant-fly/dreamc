@@ -1,124 +1,1123 @@
-translation_unit
-  declaration struct Node
-    field_decl int value
-    field_decl struct Node *next
-  declaration int add(int a, int b)
-  function_def int add(int a, int b)
-    compound_stmt
-      return_stmt
-        binary_expr +
-          ident_expr a
-          ident_expr b
-  function_def static int unused(void)
-    compound_stmt
-      return_stmt
-        int_literal 0
-  declaration int variadic(const char *format, ...)
-  function_def void takes_array(int values[], int count)
-    compound_stmt
-      for_stmt
-        init
-          declaration int i
-            init
-              int_literal 0
-        cond
-          binary_expr <
-            ident_expr i
-            ident_expr count
-        step
-          unary_expr ++ (postfix)
-            ident_expr i
-        body
-          compound_stmt
-            expr_stmt
-              assign_expr =
-                target
-                  index_expr
-                    array
-                      ident_expr values
-                    index
-                      ident_expr i
-                value
-                  int_literal 0
-  function_def int initializers(void)
-    compound_stmt
-      declaration int a[3]
-        init
-          init_list
-            init_item
-              int_literal 1
-            init_item
-              int_literal 2
-            init_item
-              int_literal 3
-      declaration int b[3]
-        init
-          init_list
-            init_item
-              index_designator
-                int_literal 2
-              int_literal 1
-      declaration struct Node n
-        init
-          init_list
-            init_item
-              field_designator .value
-              int_literal 1
-            init_item
-              field_designator .next
-              int_literal 0
-      declaration struct Node m
-        init
-          init_list
-            init_item
-              int_literal 1
-            init_item
-              int_literal 0
-      declaration int local
-        init
-          init_list
-            init_item
-              int_literal 7
-      return_stmt
-        binary_expr +
-          binary_expr +
-            binary_expr +
-              binary_expr +
-                index_expr
-                  array
-                    ident_expr a
-                  index
-                    int_literal 0
-                index_expr
-                  array
-                    ident_expr b
-                  index
-                    int_literal 2
-              member_expr .value
-                object
-                  ident_expr n
-            member_expr .value
-              object
-                ident_expr m
-          ident_expr local
-  function_def int recursion(int n)
-    compound_stmt
-      if_stmt
-        cond
-          binary_expr <=
-            ident_expr n
-            int_literal 1
-        then
-          compound_stmt
-            return_stmt
-              int_literal 1
-      return_stmt
-        binary_expr *
-          ident_expr n
-          call_expr
-            callee
-              ident_expr recursion
-            arg
-              binary_expr -
-                ident_expr n
-                int_literal 1
+{
+  "kind": "translation_unit",
+  "decls": [
+    {
+      "kind": "declaration",
+      "text": "struct Node",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "struct Node",
+        "qualifiers": [],
+        "builtins": [],
+        "type": {
+          "kind": "struct_type",
+          "tag": "Node",
+          "has_body": true,
+          "members": [
+            {
+              "kind": "field_decl",
+              "text": "int value",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "value",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "value"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "struct Node *next",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "struct Node",
+                "qualifiers": [],
+                "builtins": [],
+                "type": {
+                  "kind": "struct_type",
+                  "tag": "Node",
+                  "has_body": false,
+                  "members": []
+                }
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "*next",
+                    "pointers": [
+                      {
+                        "kind": "pointer_level",
+                        "qualifiers": []
+                      }
+                    ],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "next"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "declarators": []
+    },
+    {
+      "kind": "declaration",
+      "text": "int add(int a, int b)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "add(int a, int b)",
+            "pointers": [],
+            "direct": {
+              "kind": "func_declarator",
+              "is_variadic": false,
+              "result": {
+                "kind": "ident_declarator",
+                "name": "add"
+              },
+              "params": [
+                {
+                  "kind": "param_decl",
+                  "text": "int a",
+                  "specs": {
+                    "kind": "decl_specs",
+                    "text": "int",
+                    "qualifiers": [],
+                    "builtins": [
+                      "int"
+                    ]
+                  },
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "a",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "a"
+                    }
+                  }
+                },
+                {
+                  "kind": "param_decl",
+                  "text": "int b",
+                  "specs": {
+                    "kind": "decl_specs",
+                    "text": "int",
+                    "qualifiers": [],
+                    "builtins": [
+                      "int"
+                    ]
+                  },
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "b",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "b"
+                    }
+                  }
+                }
+              ],
+              "old_names": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "function_def",
+      "text": "int add(int a, int b)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarator": {
+        "kind": "declarator",
+        "text": "add(int a, int b)",
+        "pointers": [],
+        "direct": {
+          "kind": "func_declarator",
+          "is_variadic": false,
+          "result": {
+            "kind": "ident_declarator",
+            "name": "add"
+          },
+          "params": [
+            {
+              "kind": "param_decl",
+              "text": "int a",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "a",
+                "pointers": [],
+                "direct": {
+                  "kind": "ident_declarator",
+                  "name": "a"
+                }
+              }
+            },
+            {
+              "kind": "param_decl",
+              "text": "int b",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "b",
+                "pointers": [],
+                "direct": {
+                  "kind": "ident_declarator",
+                  "name": "b"
+                }
+              }
+            }
+          ],
+          "old_names": []
+        }
+      },
+      "old_decls": [],
+      "body": {
+        "kind": "compound_stmt",
+        "items": [
+          {
+            "kind": "return_stmt",
+            "value": {
+              "kind": "binary_expr",
+              "op": "+",
+              "left": {
+                "kind": "ident_expr",
+                "name": "a",
+                "type": "int"
+              },
+              "right": {
+                "kind": "ident_expr",
+                "name": "b",
+                "type": "int"
+              },
+              "type": "int"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "function_def",
+      "text": "static int unused(void)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "static int",
+        "storage": "static",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarator": {
+        "kind": "declarator",
+        "text": "unused(void)",
+        "pointers": [],
+        "direct": {
+          "kind": "func_declarator",
+          "is_variadic": false,
+          "result": {
+            "kind": "ident_declarator",
+            "name": "unused"
+          },
+          "params": [
+            {
+              "kind": "param_decl",
+              "text": "void",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "void",
+                "qualifiers": [],
+                "builtins": [
+                  "void"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "",
+                "pointers": []
+              }
+            }
+          ],
+          "old_names": []
+        }
+      },
+      "old_decls": [],
+      "body": {
+        "kind": "compound_stmt",
+        "items": [
+          {
+            "kind": "return_stmt",
+            "value": {
+              "kind": "int_literal",
+              "value": 0,
+              "base": "decimal",
+              "suffix": "",
+              "type": "int"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "declaration",
+      "text": "int variadic(const char *format, ...)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "variadic(const char *format, ...)",
+            "pointers": [],
+            "direct": {
+              "kind": "func_declarator",
+              "is_variadic": true,
+              "result": {
+                "kind": "ident_declarator",
+                "name": "variadic"
+              },
+              "params": [
+                {
+                  "kind": "param_decl",
+                  "text": "const char *format",
+                  "specs": {
+                    "kind": "decl_specs",
+                    "text": "const char",
+                    "qualifiers": [
+                      "const"
+                    ],
+                    "builtins": [
+                      "char"
+                    ]
+                  },
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "*format",
+                    "pointers": [
+                      {
+                        "kind": "pointer_level",
+                        "qualifiers": []
+                      }
+                    ],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "format"
+                    }
+                  }
+                }
+              ],
+              "old_names": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "function_def",
+      "text": "void takes_array(int values[], int count)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "void",
+        "qualifiers": [],
+        "builtins": [
+          "void"
+        ]
+      },
+      "declarator": {
+        "kind": "declarator",
+        "text": "takes_array(int values[], int count)",
+        "pointers": [],
+        "direct": {
+          "kind": "func_declarator",
+          "is_variadic": false,
+          "result": {
+            "kind": "ident_declarator",
+            "name": "takes_array"
+          },
+          "params": [
+            {
+              "kind": "param_decl",
+              "text": "int values[]",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "values[]",
+                "pointers": [],
+                "direct": {
+                  "kind": "array_declarator",
+                  "qualifiers": [],
+                  "is_static": false,
+                  "is_star": false,
+                  "element": {
+                    "kind": "ident_declarator",
+                    "name": "values"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "param_decl",
+              "text": "int count",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "count",
+                "pointers": [],
+                "direct": {
+                  "kind": "ident_declarator",
+                  "name": "count"
+                }
+              }
+            }
+          ],
+          "old_names": []
+        }
+      },
+      "old_decls": [],
+      "body": {
+        "kind": "compound_stmt",
+        "items": [
+          {
+            "kind": "for_stmt",
+            "init": {
+              "kind": "declaration",
+              "text": "int i",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarators": [
+                {
+                  "kind": "init_declarator",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "i",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "i"
+                    }
+                  },
+                  "init": {
+                    "kind": "int_literal",
+                    "value": 0,
+                    "base": "decimal",
+                    "suffix": "",
+                    "type": "int"
+                  }
+                }
+              ]
+            },
+            "cond": {
+              "kind": "binary_expr",
+              "op": "<",
+              "left": {
+                "kind": "ident_expr",
+                "name": "i",
+                "type": "int"
+              },
+              "right": {
+                "kind": "ident_expr",
+                "name": "count",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "step": {
+              "kind": "unary_expr",
+              "op": "++ (postfix)",
+              "operand": {
+                "kind": "ident_expr",
+                "name": "i",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "body": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "expr_stmt",
+                  "expr": {
+                    "kind": "assign_expr",
+                    "op": "=",
+                    "target": {
+                      "kind": "index_expr",
+                      "array": {
+                        "kind": "ident_expr",
+                        "name": "values",
+                        "type": "int *"
+                      },
+                      "index": {
+                        "kind": "ident_expr",
+                        "name": "i",
+                        "type": "int"
+                      },
+                      "type": "int"
+                    },
+                    "value": {
+                      "kind": "int_literal",
+                      "value": 0,
+                      "base": "decimal",
+                      "suffix": "",
+                      "type": "int"
+                    },
+                    "type": "int"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "function_def",
+      "text": "int initializers(void)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarator": {
+        "kind": "declarator",
+        "text": "initializers(void)",
+        "pointers": [],
+        "direct": {
+          "kind": "func_declarator",
+          "is_variadic": false,
+          "result": {
+            "kind": "ident_declarator",
+            "name": "initializers"
+          },
+          "params": [
+            {
+              "kind": "param_decl",
+              "text": "void",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "void",
+                "qualifiers": [],
+                "builtins": [
+                  "void"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "",
+                "pointers": []
+              }
+            }
+          ],
+          "old_names": []
+        }
+      },
+      "old_decls": [],
+      "body": {
+        "kind": "compound_stmt",
+        "items": [
+          {
+            "kind": "declaration",
+            "text": "int a[3]",
+            "specs": {
+              "kind": "decl_specs",
+              "text": "int",
+              "qualifiers": [],
+              "builtins": [
+                "int"
+              ]
+            },
+            "declarators": [
+              {
+                "kind": "init_declarator",
+                "declarator": {
+                  "kind": "declarator",
+                  "text": "a[3]",
+                  "pointers": [],
+                  "direct": {
+                    "kind": "array_declarator",
+                    "qualifiers": [],
+                    "is_static": false,
+                    "is_star": false,
+                    "element": {
+                      "kind": "ident_declarator",
+                      "name": "a"
+                    },
+                    "size": {
+                      "kind": "int_literal",
+                      "value": 3,
+                      "base": "decimal",
+                      "suffix": ""
+                    }
+                  }
+                },
+                "init": {
+                  "kind": "init_list",
+                  "items": [
+                    {
+                      "kind": "init_item",
+                      "designators": [],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 1,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    },
+                    {
+                      "kind": "init_item",
+                      "designators": [],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 2,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    },
+                    {
+                      "kind": "init_item",
+                      "designators": [],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 3,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "declaration",
+            "text": "int b[3]",
+            "specs": {
+              "kind": "decl_specs",
+              "text": "int",
+              "qualifiers": [],
+              "builtins": [
+                "int"
+              ]
+            },
+            "declarators": [
+              {
+                "kind": "init_declarator",
+                "declarator": {
+                  "kind": "declarator",
+                  "text": "b[3]",
+                  "pointers": [],
+                  "direct": {
+                    "kind": "array_declarator",
+                    "qualifiers": [],
+                    "is_static": false,
+                    "is_star": false,
+                    "element": {
+                      "kind": "ident_declarator",
+                      "name": "b"
+                    },
+                    "size": {
+                      "kind": "int_literal",
+                      "value": 3,
+                      "base": "decimal",
+                      "suffix": ""
+                    }
+                  }
+                },
+                "init": {
+                  "kind": "init_list",
+                  "items": [
+                    {
+                      "kind": "init_item",
+                      "designators": [
+                        {
+                          "kind": "index_designator",
+                          "index": {
+                            "kind": "int_literal",
+                            "value": 2,
+                            "base": "decimal",
+                            "suffix": ""
+                          }
+                        }
+                      ],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 1,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "declaration",
+            "text": "struct Node n",
+            "specs": {
+              "kind": "decl_specs",
+              "text": "struct Node",
+              "qualifiers": [],
+              "builtins": [],
+              "type": {
+                "kind": "struct_type",
+                "tag": "Node",
+                "has_body": false,
+                "members": []
+              }
+            },
+            "declarators": [
+              {
+                "kind": "init_declarator",
+                "declarator": {
+                  "kind": "declarator",
+                  "text": "n",
+                  "pointers": [],
+                  "direct": {
+                    "kind": "ident_declarator",
+                    "name": "n"
+                  }
+                },
+                "init": {
+                  "kind": "init_list",
+                  "items": [
+                    {
+                      "kind": "init_item",
+                      "designators": [
+                        {
+                          "kind": "field_designator",
+                          "name": "value"
+                        }
+                      ],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 1,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    },
+                    {
+                      "kind": "init_item",
+                      "designators": [
+                        {
+                          "kind": "field_designator",
+                          "name": "next"
+                        }
+                      ],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 0,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "declaration",
+            "text": "struct Node m",
+            "specs": {
+              "kind": "decl_specs",
+              "text": "struct Node",
+              "qualifiers": [],
+              "builtins": [],
+              "type": {
+                "kind": "struct_type",
+                "tag": "Node",
+                "has_body": false,
+                "members": []
+              }
+            },
+            "declarators": [
+              {
+                "kind": "init_declarator",
+                "declarator": {
+                  "kind": "declarator",
+                  "text": "m",
+                  "pointers": [],
+                  "direct": {
+                    "kind": "ident_declarator",
+                    "name": "m"
+                  }
+                },
+                "init": {
+                  "kind": "init_list",
+                  "items": [
+                    {
+                      "kind": "init_item",
+                      "designators": [],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 1,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    },
+                    {
+                      "kind": "init_item",
+                      "designators": [],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 0,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "declaration",
+            "text": "int local",
+            "specs": {
+              "kind": "decl_specs",
+              "text": "int",
+              "qualifiers": [],
+              "builtins": [
+                "int"
+              ]
+            },
+            "declarators": [
+              {
+                "kind": "init_declarator",
+                "declarator": {
+                  "kind": "declarator",
+                  "text": "local",
+                  "pointers": [],
+                  "direct": {
+                    "kind": "ident_declarator",
+                    "name": "local"
+                  }
+                },
+                "init": {
+                  "kind": "init_list",
+                  "items": [
+                    {
+                      "kind": "init_item",
+                      "designators": [],
+                      "value": {
+                        "kind": "int_literal",
+                        "value": 7,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "return_stmt",
+            "value": {
+              "kind": "binary_expr",
+              "op": "+",
+              "left": {
+                "kind": "binary_expr",
+                "op": "+",
+                "left": {
+                  "kind": "binary_expr",
+                  "op": "+",
+                  "left": {
+                    "kind": "binary_expr",
+                    "op": "+",
+                    "left": {
+                      "kind": "index_expr",
+                      "array": {
+                        "kind": "ident_expr",
+                        "name": "a",
+                        "type": "int[3]"
+                      },
+                      "index": {
+                        "kind": "int_literal",
+                        "value": 0,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      },
+                      "type": "int"
+                    },
+                    "right": {
+                      "kind": "index_expr",
+                      "array": {
+                        "kind": "ident_expr",
+                        "name": "b",
+                        "type": "int[3]"
+                      },
+                      "index": {
+                        "kind": "int_literal",
+                        "value": 2,
+                        "base": "decimal",
+                        "suffix": "",
+                        "type": "int"
+                      },
+                      "type": "int"
+                    },
+                    "type": "int"
+                  },
+                  "right": {
+                    "kind": "member_expr",
+                    "operator": ".",
+                    "name": "value",
+                    "object": {
+                      "kind": "ident_expr",
+                      "name": "n",
+                      "type": "struct Node"
+                    },
+                    "type": "int"
+                  },
+                  "type": "int"
+                },
+                "right": {
+                  "kind": "member_expr",
+                  "operator": ".",
+                  "name": "value",
+                  "object": {
+                    "kind": "ident_expr",
+                    "name": "m",
+                    "type": "struct Node"
+                  },
+                  "type": "int"
+                },
+                "type": "int"
+              },
+              "right": {
+                "kind": "ident_expr",
+                "name": "local",
+                "type": "int"
+              },
+              "type": "int"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "function_def",
+      "text": "int recursion(int n)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarator": {
+        "kind": "declarator",
+        "text": "recursion(int n)",
+        "pointers": [],
+        "direct": {
+          "kind": "func_declarator",
+          "is_variadic": false,
+          "result": {
+            "kind": "ident_declarator",
+            "name": "recursion"
+          },
+          "params": [
+            {
+              "kind": "param_decl",
+              "text": "int n",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "declarator": {
+                "kind": "declarator",
+                "text": "n",
+                "pointers": [],
+                "direct": {
+                  "kind": "ident_declarator",
+                  "name": "n"
+                }
+              }
+            }
+          ],
+          "old_names": []
+        }
+      },
+      "old_decls": [],
+      "body": {
+        "kind": "compound_stmt",
+        "items": [
+          {
+            "kind": "if_stmt",
+            "cond": {
+              "kind": "binary_expr",
+              "op": "<=",
+              "left": {
+                "kind": "ident_expr",
+                "name": "n",
+                "type": "int"
+              },
+              "right": {
+                "kind": "int_literal",
+                "value": 1,
+                "base": "decimal",
+                "suffix": "",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "then": {
+              "kind": "compound_stmt",
+              "items": [
+                {
+                  "kind": "return_stmt",
+                  "value": {
+                    "kind": "int_literal",
+                    "value": 1,
+                    "base": "decimal",
+                    "suffix": "",
+                    "type": "int"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "kind": "return_stmt",
+            "value": {
+              "kind": "binary_expr",
+              "op": "*",
+              "left": {
+                "kind": "ident_expr",
+                "name": "n",
+                "type": "int"
+              },
+              "right": {
+                "kind": "call_expr",
+                "callee": {
+                  "kind": "ident_expr",
+                  "name": "recursion",
+                  "type": "int (int)"
+                },
+                "args": [
+                  {
+                    "kind": "binary_expr",
+                    "op": "-",
+                    "left": {
+                      "kind": "ident_expr",
+                      "name": "n",
+                      "type": "int"
+                    },
+                    "right": {
+                      "kind": "int_literal",
+                      "value": 1,
+                      "base": "decimal",
+                      "suffix": "",
+                      "type": "int"
+                    },
+                    "type": "int"
+                  }
+                ],
+                "type": "int"
+              },
+              "type": "int"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

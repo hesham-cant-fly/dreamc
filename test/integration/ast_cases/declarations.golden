@@ -1,45 +1,872 @@
-translation_unit
-  declaration typedef unsigned long size_t
-  declaration typedef struct Node Node
-  declaration struct Node
-    field_decl Node *next
-    field_decl int value
-    field_decl unsigned flags : 4
-      bit_width
-        int_literal 4
-    field_decl signed int sign : 1
-      bit_width
-        int_literal 1
-    field_decl char name[16]
-    field_decl const char *label
-  declaration union Value
-    field_decl int i
-    field_decl double d
-    field_decl struct parts
-      field_decl short lo, hi
-  declaration enum Color
-    enumerator Red
-    enumerator Green
-      value
-        int_literal 2
-    enumerator Blue
-  declaration static const char *names[]
-    init
-      init_list
-        init_item
-          string_literal "red"
-        init_item
-          string_literal "green"
-        init_item
-          string_literal "blue"
-  declaration int (*compare)(const void *, const void *)
-  declaration void (*handlers[4])(int)
-  declaration extern int global
-  declaration register int counter
-  declaration const volatile int fixed
-    init
-      int_literal 7
-  declaration int matrix[3][4]
-  declaration char *const fixed_pointer
-    init
-      int_literal 0
+{
+  "kind": "translation_unit",
+  "decls": [
+    {
+      "kind": "declaration",
+      "text": "typedef unsigned long size_t",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "typedef unsigned long",
+        "storage": "typedef",
+        "qualifiers": [],
+        "builtins": [
+          "unsigned",
+          "long"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "size_t",
+            "pointers": [],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "size_t"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "typedef struct Node Node",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "typedef struct Node",
+        "storage": "typedef",
+        "qualifiers": [],
+        "builtins": [],
+        "type": {
+          "kind": "struct_type",
+          "tag": "Node",
+          "has_body": false,
+          "members": []
+        }
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "Node",
+            "pointers": [],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "Node"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "struct Node",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "struct Node",
+        "qualifiers": [],
+        "builtins": [],
+        "type": {
+          "kind": "struct_type",
+          "tag": "Node",
+          "has_body": true,
+          "members": [
+            {
+              "kind": "field_decl",
+              "text": "Node *next",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "Node",
+                "qualifiers": [],
+                "builtins": [],
+                "type": {
+                  "kind": "typedef_name",
+                  "name": "Node"
+                }
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "*next",
+                    "pointers": [
+                      {
+                        "kind": "pointer_level",
+                        "qualifiers": []
+                      }
+                    ],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "next"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "int value",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "value",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "value"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "unsigned flags : 4",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "unsigned",
+                "qualifiers": [],
+                "builtins": [
+                  "unsigned"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "flags",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "flags"
+                    }
+                  },
+                  "bit_width": {
+                    "kind": "int_literal",
+                    "value": 4,
+                    "base": "decimal",
+                    "suffix": ""
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "signed int sign : 1",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "signed int",
+                "qualifiers": [],
+                "builtins": [
+                  "signed",
+                  "int"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "sign",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "sign"
+                    }
+                  },
+                  "bit_width": {
+                    "kind": "int_literal",
+                    "value": 1,
+                    "base": "decimal",
+                    "suffix": ""
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "char name[16]",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "char",
+                "qualifiers": [],
+                "builtins": [
+                  "char"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "name[16]",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "array_declarator",
+                      "qualifiers": [],
+                      "is_static": false,
+                      "is_star": false,
+                      "element": {
+                        "kind": "ident_declarator",
+                        "name": "name"
+                      },
+                      "size": {
+                        "kind": "int_literal",
+                        "value": 16,
+                        "base": "decimal",
+                        "suffix": ""
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "const char *label",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "const char",
+                "qualifiers": [
+                  "const"
+                ],
+                "builtins": [
+                  "char"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "*label",
+                    "pointers": [
+                      {
+                        "kind": "pointer_level",
+                        "qualifiers": []
+                      }
+                    ],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "label"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "declarators": []
+    },
+    {
+      "kind": "declaration",
+      "text": "union Value",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "union Value",
+        "qualifiers": [],
+        "builtins": [],
+        "type": {
+          "kind": "union_type",
+          "tag": "Value",
+          "has_body": true,
+          "members": [
+            {
+              "kind": "field_decl",
+              "text": "int i",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "int",
+                "qualifiers": [],
+                "builtins": [
+                  "int"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "i",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "i"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "double d",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "double",
+                "qualifiers": [],
+                "builtins": [
+                  "double"
+                ]
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "d",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "d"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field_decl",
+              "text": "struct parts",
+              "specs": {
+                "kind": "decl_specs",
+                "text": "struct",
+                "qualifiers": [],
+                "builtins": [],
+                "type": {
+                  "kind": "struct_type",
+                  "has_body": true,
+                  "members": [
+                    {
+                      "kind": "field_decl",
+                      "text": "short lo, hi",
+                      "specs": {
+                        "kind": "decl_specs",
+                        "text": "short",
+                        "qualifiers": [],
+                        "builtins": [
+                          "short"
+                        ]
+                      },
+                      "fields": [
+                        {
+                          "kind": "field",
+                          "declarator": {
+                            "kind": "declarator",
+                            "text": "lo",
+                            "pointers": [],
+                            "direct": {
+                              "kind": "ident_declarator",
+                              "name": "lo"
+                            }
+                          }
+                        },
+                        {
+                          "kind": "field",
+                          "declarator": {
+                            "kind": "declarator",
+                            "text": "hi",
+                            "pointers": [],
+                            "direct": {
+                              "kind": "ident_declarator",
+                              "name": "hi"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              "fields": [
+                {
+                  "kind": "field",
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "parts",
+                    "pointers": [],
+                    "direct": {
+                      "kind": "ident_declarator",
+                      "name": "parts"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "declarators": []
+    },
+    {
+      "kind": "declaration",
+      "text": "enum Color",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "enum Color",
+        "qualifiers": [],
+        "builtins": [],
+        "type": {
+          "kind": "enum_type",
+          "tag": "Color",
+          "has_body": true,
+          "enumerators": [
+            {
+              "kind": "enumerator",
+              "name": "Red"
+            },
+            {
+              "kind": "enumerator",
+              "name": "Green",
+              "value": {
+                "kind": "int_literal",
+                "value": 2,
+                "base": "decimal",
+                "suffix": ""
+              }
+            },
+            {
+              "kind": "enumerator",
+              "name": "Blue"
+            }
+          ]
+        }
+      },
+      "declarators": []
+    },
+    {
+      "kind": "declaration",
+      "text": "static const char *names[]",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "static const char",
+        "storage": "static",
+        "qualifiers": [
+          "const"
+        ],
+        "builtins": [
+          "char"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "*names[]",
+            "pointers": [
+              {
+                "kind": "pointer_level",
+                "qualifiers": []
+              }
+            ],
+            "direct": {
+              "kind": "array_declarator",
+              "qualifiers": [],
+              "is_static": false,
+              "is_star": false,
+              "element": {
+                "kind": "ident_declarator",
+                "name": "names"
+              }
+            }
+          },
+          "init": {
+            "kind": "init_list",
+            "items": [
+              {
+                "kind": "init_item",
+                "designators": [],
+                "value": {
+                  "kind": "string_literal",
+                  "value": "red",
+                  "type": "char[4]"
+                }
+              },
+              {
+                "kind": "init_item",
+                "designators": [],
+                "value": {
+                  "kind": "string_literal",
+                  "value": "green",
+                  "type": "char[6]"
+                }
+              },
+              {
+                "kind": "init_item",
+                "designators": [],
+                "value": {
+                  "kind": "string_literal",
+                  "value": "blue",
+                  "type": "char[5]"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "int (*compare)(const void *, const void *)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "(*compare)(const void *, const void *)",
+            "pointers": [],
+            "direct": {
+              "kind": "func_declarator",
+              "is_variadic": false,
+              "result": {
+                "kind": "paren_declarator",
+                "inner": {
+                  "kind": "declarator",
+                  "text": "*compare",
+                  "pointers": [
+                    {
+                      "kind": "pointer_level",
+                      "qualifiers": []
+                    }
+                  ],
+                  "direct": {
+                    "kind": "ident_declarator",
+                    "name": "compare"
+                  }
+                }
+              },
+              "params": [
+                {
+                  "kind": "param_decl",
+                  "text": "const void *",
+                  "specs": {
+                    "kind": "decl_specs",
+                    "text": "const void",
+                    "qualifiers": [
+                      "const"
+                    ],
+                    "builtins": [
+                      "void"
+                    ]
+                  },
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "*",
+                    "pointers": [
+                      {
+                        "kind": "pointer_level",
+                        "qualifiers": []
+                      }
+                    ]
+                  }
+                },
+                {
+                  "kind": "param_decl",
+                  "text": "const void *",
+                  "specs": {
+                    "kind": "decl_specs",
+                    "text": "const void",
+                    "qualifiers": [
+                      "const"
+                    ],
+                    "builtins": [
+                      "void"
+                    ]
+                  },
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "*",
+                    "pointers": [
+                      {
+                        "kind": "pointer_level",
+                        "qualifiers": []
+                      }
+                    ]
+                  }
+                }
+              ],
+              "old_names": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "void (*handlers[4])(int)",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "void",
+        "qualifiers": [],
+        "builtins": [
+          "void"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "(*handlers[4])(int)",
+            "pointers": [],
+            "direct": {
+              "kind": "func_declarator",
+              "is_variadic": false,
+              "result": {
+                "kind": "paren_declarator",
+                "inner": {
+                  "kind": "declarator",
+                  "text": "*handlers[4]",
+                  "pointers": [
+                    {
+                      "kind": "pointer_level",
+                      "qualifiers": []
+                    }
+                  ],
+                  "direct": {
+                    "kind": "array_declarator",
+                    "qualifiers": [],
+                    "is_static": false,
+                    "is_star": false,
+                    "element": {
+                      "kind": "ident_declarator",
+                      "name": "handlers"
+                    },
+                    "size": {
+                      "kind": "int_literal",
+                      "value": 4,
+                      "base": "decimal",
+                      "suffix": ""
+                    }
+                  }
+                }
+              },
+              "params": [
+                {
+                  "kind": "param_decl",
+                  "text": "int",
+                  "specs": {
+                    "kind": "decl_specs",
+                    "text": "int",
+                    "qualifiers": [],
+                    "builtins": [
+                      "int"
+                    ]
+                  },
+                  "declarator": {
+                    "kind": "declarator",
+                    "text": "",
+                    "pointers": []
+                  }
+                }
+              ],
+              "old_names": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "extern int global",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "extern int",
+        "storage": "extern",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "global",
+            "pointers": [],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "global"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "register int counter",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "register int",
+        "storage": "register",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "counter",
+            "pointers": [],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "counter"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "const volatile int fixed",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "const volatile int",
+        "qualifiers": [
+          "const",
+          "volatile"
+        ],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "fixed",
+            "pointers": [],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "fixed"
+            }
+          },
+          "init": {
+            "kind": "int_literal",
+            "value": 7,
+            "base": "decimal",
+            "suffix": "",
+            "type": "int"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "int matrix[3][4]",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "matrix[3][4]",
+            "pointers": [],
+            "direct": {
+              "kind": "array_declarator",
+              "qualifiers": [],
+              "is_static": false,
+              "is_star": false,
+              "element": {
+                "kind": "array_declarator",
+                "qualifiers": [],
+                "is_static": false,
+                "is_star": false,
+                "element": {
+                  "kind": "ident_declarator",
+                  "name": "matrix"
+                },
+                "size": {
+                  "kind": "int_literal",
+                  "value": 3,
+                  "base": "decimal",
+                  "suffix": ""
+                }
+              },
+              "size": {
+                "kind": "int_literal",
+                "value": 4,
+                "base": "decimal",
+                "suffix": ""
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "declaration",
+      "text": "char *const fixed_pointer",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "char",
+        "qualifiers": [],
+        "builtins": [
+          "char"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "*const fixed_pointer",
+            "pointers": [
+              {
+                "kind": "pointer_level",
+                "qualifiers": [
+                  "const"
+                ]
+              }
+            ],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "fixed_pointer"
+            }
+          },
+          "init": {
+            "kind": "int_literal",
+            "value": 0,
+            "base": "decimal",
+            "suffix": "",
+            "type": "int"
+          }
+        }
+      ]
+    }
+  ]
+}

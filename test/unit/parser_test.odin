@@ -4,7 +4,8 @@ import "core:strings"
 import "core:testing"
 import dreamc "dreamc:."
 
-// A source file and the pieces that parse it, for the parser tests.
+// A source file and the pieces that parse and check it, for the tests of the
+// front end.
 ParseFixture :: struct {
 	manager: dreamc.SourceManager,
 	diags:   dreamc.Diagnostics,
@@ -45,10 +46,30 @@ parse_and_dump :: proc(f: ^ParseFixture, source: string) -> (text: string, ok: b
 	parse_fixture_init(f, source)
 	ok = dreamc.parser_parse(&f.parser)
 	if ok {
-		dump := strings.builder_make()
-		defer strings.builder_destroy(&dump)
-		dreamc.dump_ast(&dump, &f.ast, &f.pool, &f.manager)
-		text = strings.clone(strings.to_string(dump))
+		text = dump_json(f)
+	}
+	return text, ok
+}
+
+// dump_json is what --ast prints for the tree of the fixture.
+dump_json :: proc(f: ^ParseFixture) -> string {
+	dump := strings.builder_make()
+	defer strings.builder_destroy(&dump)
+	dreamc.dump_ast_json(&dump, &f.ast, &f.pool, &f.manager)
+	return strings.clone(strings.to_string(dump))
+}
+
+// check_and_dump parses, type checks, and returns the tree as --ast --check
+// prints it.
+check_and_dump :: proc(f: ^ParseFixture, source: string) -> (text: string, ok: bool) {
+	parse_fixture_init(f, source)
+	if !dreamc.parser_parse(&f.parser) {
+		return "", false
+	}
+	sema: dreamc.Sema
+	ok = dreamc.sema_check(&sema, &f.ast, &f.pool, &f.diags)
+	if ok {
+		text = dump_json(f)
 	}
 	return text, ok
 }
@@ -60,11 +81,50 @@ parse_a_function :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, "int main(void) { return 0; }")
 	defer delete(text)
 	testing.expect(t, ok)
-	want := `translation_unit
-  function_def int main(void)
-    compound_stmt
-      return_stmt
-        int_literal 0
+	testing.expect(t, strings.contains(text, `"kind": "translation_unit"`))
+	testing.expect(t, strings.contains(text, `"kind": "function_def"`))
+	testing.expect(t, strings.contains(text, `"text": "int main(void)"`))
+	testing.expect(t, strings.contains(text, `"kind": "return_stmt"`))
+}
+
+@(test)
+parse_json_is_stable :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	text, ok := parse_and_dump(&f, "int x;\n")
+	defer delete(text)
+	testing.expect(t, ok)
+	want := `{
+  "kind": "translation_unit",
+  "decls": [
+    {
+      "kind": "declaration",
+      "text": "int x",
+      "specs": {
+        "kind": "decl_specs",
+        "text": "int",
+        "qualifiers": [],
+        "builtins": [
+          "int"
+        ]
+      },
+      "declarators": [
+        {
+          "kind": "init_declarator",
+          "declarator": {
+            "kind": "declarator",
+            "text": "x",
+            "pointers": [],
+            "direct": {
+              "kind": "ident_declarator",
+              "name": "x"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
 `
 	testing.expect_value(t, text, want)
 }
@@ -76,18 +136,10 @@ parse_binary_precedence :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, "int f(void) { return 1 + 2 * 3; }")
 	defer delete(text)
 	testing.expect(t, ok)
-	// '*' binds tighter than '+', so it is the child of the '+'.
-	want := `translation_unit
-  function_def int f(void)
-    compound_stmt
-      return_stmt
-        binary_expr +
-          int_literal 1
-          binary_expr *
-            int_literal 2
-            int_literal 3
-`
-	testing.expect_value(t, text, want)
+	// '*' binds tighter than '+', so it is the right side of the '+'.
+	plus := strings.index(text, `"op": "+"`)
+	times := strings.index(text, `"op": "*"`)
+	testing.expect(t, plus >= 0 && times > plus)
 }
 
 @(test)
@@ -97,11 +149,8 @@ parse_typedef_name_is_a_type :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, "typedef int T;\nT x;\n")
 	defer delete(text)
 	testing.expect(t, ok)
-	want := `translation_unit
-  declaration typedef int T
-  declaration T x
-`
-	testing.expect_value(t, text, want)
+	testing.expect(t, strings.contains(text, `"kind": "typedef_name"`))
+	testing.expect(t, strings.contains(text, `"name": "T"`))
 }
 
 @(test)
@@ -112,9 +161,9 @@ parse_declarator_shapes :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, source)
 	defer delete(text)
 	testing.expect(t, ok)
-	testing.expect(t, strings.contains(text, "declaration int (*f)(int)"))
-	testing.expect(t, strings.contains(text, "declaration char **argv[]"))
-	testing.expect(t, strings.contains(text, "declaration void (*signal(int, void (*)(int)))(int)"))
+	testing.expect(t, strings.contains(text, `"text": "int (*f)(int)"`))
+	testing.expect(t, strings.contains(text, `"text": "char **argv[]"`))
+	testing.expect(t, strings.contains(text, `"text": "void (*signal(int, void (*)(int)))(int)"`))
 }
 
 @(test)
@@ -124,10 +173,10 @@ parse_struct_bit_field_and_enum :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, "struct S { unsigned a : 3; int b; };\nenum E { A, B = 2 };\n")
 	defer delete(text)
 	testing.expect(t, ok)
-	testing.expect(t, strings.contains(text, "field_decl unsigned a : 3"))
-	testing.expect(t, strings.contains(text, "field_decl int b"))
-	testing.expect(t, strings.contains(text, "enumerator A"))
-	testing.expect(t, strings.contains(text, "enumerator B"))
+	testing.expect(t, strings.contains(text, `"kind": "struct_type"`))
+	testing.expect(t, strings.contains(text, `"text": "unsigned a : 3"`))
+	testing.expect(t, strings.contains(text, `"kind": "enum_type"`))
+	testing.expect(t, strings.contains(text, `"name": "B"`))
 }
 
 @(test)
@@ -159,15 +208,16 @@ parse_initializers :: proc(t: ^testing.T) {
 	text, ok := parse_and_dump(&f, source)
 	defer delete(text)
 	testing.expect(t, ok)
-	testing.expect(t, strings.contains(text, "field_designator .y"))
-	testing.expect(t, strings.contains(text, "index_designator"))
+	testing.expect(t, strings.contains(text, `"kind": "field_designator"`))
+	testing.expect(t, strings.contains(text, `"kind": "index_designator"`))
 }
 
 @(test)
 parse_reports_one_error_and_stops :: proc(t: ^testing.T) {
 	f: ParseFixture
 	defer parse_fixture_destroy(&f)
-	_, ok := parse_and_dump(&f, "int f( { return 0; }\n")
+	text, ok := parse_and_dump(&f, "int f( { return 0; }\n")
+	defer delete(text)
 	testing.expect(t, !ok)
 	testing.expect(t, strings.contains(strings.to_string(f.report), "expected"))
 }
@@ -180,4 +230,24 @@ parse_needs_the_semicolon :: proc(t: ^testing.T) {
 	defer delete(text)
 	testing.expect(t, !ok)
 	testing.expect(t, strings.contains(strings.to_string(f.report), "expected Semicolon"))
+}
+
+@(test)
+ast_after_checking_carries_types :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	text, ok := check_and_dump(&f, "int f(void) { char c = 0; return c; }\n")
+	defer delete(text)
+	testing.expect(t, ok)
+	testing.expect(t, strings.contains(text, `"type": "char"`))
+}
+
+@(test)
+ast_without_checking_has_no_types :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	text, ok := parse_and_dump(&f, "int f(void) { return 0; }\n")
+	defer delete(text)
+	testing.expect(t, ok)
+	testing.expect(t, !strings.contains(text, `"type":`))
 }

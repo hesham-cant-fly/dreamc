@@ -21,7 +21,7 @@ UPDATE_GOLDEN :: #config(UPDATE_GOLDEN, false)
 
 CASES_DIR :: "test/integration/cases"
 
-// The AST cases are in their own folder. Their golden file has the text
+// The AST cases are in their own folder. Their golden file has the JSON
 // `dreamc --ast` prints, then the diagnostics under "# diagnostics".
 AST_CASES_DIR :: "test/integration/ast_cases"
 
@@ -151,8 +151,8 @@ run_golden_cases :: proc(t: ^testing.T, dir: string, convert: proc(path, source:
 	}
 }
 
-// ast_to_text parses source the way `dreamc --ast` does.
-ast_to_text :: proc(path: string, source: string) -> string {
+// ast_to_json parses and type checks source the way `dreamc --ast --check` does.
+ast_to_json :: proc(path: string, source: string) -> string {
 	manager: dreamc.SourceManager
 	dreamc.source_manager_init(&manager)
 	defer dreamc.source_manager_destroy(&manager)
@@ -184,7 +184,10 @@ ast_to_text :: proc(path: string, source: string) -> string {
 
 	out := strings.builder_make()
 	if dreamc.parser_parse(&parser) {
-		dreamc.dump_ast(&out, &ast, &pool, &manager)
+		sema: dreamc.Sema
+		if dreamc.sema_check(&sema, &ast, &pool, &diags) {
+			dreamc.dump_ast_json(&out, &ast, &pool, &manager)
+		}
 	}
 	if len(report.buf) > 0 {
 		strings.write_string(&out, "# diagnostics\n")
@@ -195,7 +198,7 @@ ast_to_text :: proc(path: string, source: string) -> string {
 
 @(test)
 test_golden_ast_cases :: proc(t: ^testing.T) {
-	run_golden_cases(t, AST_CASES_DIR, ast_to_text)
+	run_golden_cases(t, AST_CASES_DIR, ast_to_json)
 }
 
 @(test)

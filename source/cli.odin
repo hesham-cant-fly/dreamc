@@ -62,65 +62,13 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	files := make([dynamic]string, context.temp_allocator)
 	dirs := make([dynamic]string, context.temp_allocator)
 	for i := 0; i < len(args); i += 1 {
-		arg := args[i]
-		if arg == "-I" {
-			i += 1
-			if i >= len(args) {
-				return {}, "-I needs a directory"
-			}
-			append(&dirs, args[i])
-		} else if len(arg) > 2 && arg[:2] == "-I" {
-			append(&dirs, arg[2:])
-		} else if arg == "-o" {
-			i += 1
-			if i >= len(args) {
-				return {}, "-o needs a file name"
-			}
-			options.output = args[i]
-		} else if arg == "--target" {
-			i += 1
-			if i >= len(args) {
-				return {}, "--target needs a target name"
-			}
-			options.target = args[i]
-		} else if len(arg) > 1 && arg[0] == '-' {
-			switch arg {
-			case "--check":
-				if options.check {
-					return {}, "--check can only be given once"
-				}
-				options.check = true
-				if options.mode == .Compile {
-					options.mode = .Check
-				}
-			case "--ast":
-				if options.mode == .Ast {
-					return {}, "--ast can only be given once"
-				}
-				if options.mode != .Compile && options.mode != .Check {
-					return {}, "--ast cannot be combined with another mode"
-				}
-				options.mode = .Ast
-			case "--tokens":
-				if options.mode != .Compile {
-					return {}, "--tokens can only be given once"
-				}
-				options.mode = .Tokens
-			case "-E":
-				if options.preprocess {
-					return {}, "-E can only be given once"
-				}
-				options.preprocess = true
-			case "-S":
-				options.assembly = true
-			case "--help", "-h":
-				return Options{mode = .Help}, ""
-			case:
-				return {}, "unknown option"
-			}
-		} else {
+		is_file, arg_error := cli_argument(&options, args, &i, &dirs)
+		if arg_error != "" {
+			return {}, arg_error
+		}
+		if is_file {
 			// The files are the arguments that are not options, in order.
-			append(&files, arg)
+			append(&files, args[i])
 		}
 	}
 	options.files = files[:]
@@ -128,29 +76,125 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	if options.preprocess && options.mode == .Compile {
 		options.mode = .Preprocess
 	}
+	if check_error := cli_check(&options); check_error != "" {
+		return {}, check_error
+	}
+	return options, ""
+}
 
-	switch options.mode {
+// cli_argument reads the argument at args[index] and moves the index past
+// whatever the argument takes with it. It returns whether the argument was a
+// file name, and what was wrong with it when something was.
+cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs: ^[dynamic]string) -> (is_file: bool, error: string) {
+	arg := args[index^]
+	if arg == "-I" {
+		directory, value_error := cli_value(args, index, "-I needs a directory")
+		if value_error != "" {
+			return false, value_error
+		}
+		append(dirs, directory)
+		return false, ""
+	}
+	if len(arg) > 2 && arg[:2] == "-I" {
+		append(dirs, arg[2:])
+		return false, ""
+	}
+	if arg == "-o" {
+		output, value_error := cli_value(args, index, "-o needs a file name")
+		if value_error != "" {
+			return false, value_error
+		}
+		options.output = output
+		return false, ""
+	}
+	if arg == "--target" {
+		target, value_error := cli_value(args, index, "--target needs a target name")
+		if value_error != "" {
+			return false, value_error
+		}
+		options.target = target
+		return false, ""
+	}
+	if len(arg) > 1 && arg[0] == '-' {
+		return false, cli_option(options, arg)
+	}
+	return true, ""
+}
+
+// cli_value is the value an option takes from the argument after it.
+cli_value :: proc(args: []string, index: ^int, missing: string) -> (value: string, error: string) {
+	index^ += 1
+	if index^ >= len(args) {
+		return "", missing
+	}
+	return args[index^], ""
+}
+
+// cli_option reads one option that takes no value.
+cli_option :: proc(options: ^Options, arg: string) -> string {
+	switch arg {
+	case "-S":
+		options.assembly = true
+	case "--tokens":
+		if options.mode != .Compile {
+			return "--tokens can only be given once"
+		}
+		options.mode = .Tokens
+	case "--check":
+		if options.check {
+			return "--check can only be given once"
+		}
+		options.check = true
+		if options.mode == .Compile {
+			options.mode = .Check
+		}
+	case "-E":
+		if options.preprocess {
+			return "-E can only be given once"
+		}
+		options.preprocess = true
+	case "--ast":
+		if options.mode == .Ast {
+			return "--ast can only be given once"
+		}
+		if options.mode != .Compile && options.mode != .Check {
+			return "--ast cannot be combined with another mode"
+		}
+		options.mode = .Ast
+	case "--help", "-h":
+		options.mode = .Help
+	case:
+		return "unknown option"
+	}
+	return ""
+}
+
+// cli_check reports what is wrong with the command line as a whole.
+cli_check :: proc(options: ^Options) -> string {
+	#partial switch options.mode {
 	case .Compile:
 		if len(options.files) == 0 {
-			return {}, "no input files"
+			return "no input files"
 		}
-	case .Check:
+	case .Check, .Ast, .Tokens, .Preprocess:
 		if len(options.files) != 1 {
-			return {}, "--check takes exactly one file"
-		}
-	case .Ast:
-		if len(options.files) != 1 {
-			return {}, "--ast takes exactly one file"
-		}
-	case .Tokens:
-		if len(options.files) != 1 {
-			return {}, "--tokens takes exactly one file"
-		}
-	case .Preprocess:
-		if len(options.files) != 1 {
-			return {}, "-E takes exactly one file"
+			return cli_one_file_message(options.mode)
 		}
 	case .Help:
 	}
-	return options, ""
+	return ""
+}
+
+cli_one_file_message :: proc(mode: Mode) -> string {
+	#partial switch mode {
+	case .Check:
+		return "--check takes exactly one file"
+	case .Ast:
+		return "--ast takes exactly one file"
+	case .Tokens:
+		return "--tokens takes exactly one file"
+	case .Preprocess:
+		return "-E takes exactly one file"
+	}
+	return "no input files"
 }

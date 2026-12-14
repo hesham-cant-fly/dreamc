@@ -29,100 +29,162 @@ NumberError :: struct {
 	length:  int,
 }
 
+// NumberScan is the state of reading one numeric constant: where the digits
+// start, where the mantissa ended, and what has been seen so far.
+NumberScan :: struct {
+	text:         string,
+	index:        int,
+	is_hex:       bool,
+	digits_start: int,
+	mantissa_end: int,
+	is_float:     bool,
+}
+
 number_parse :: proc(text: string) -> (number: Number, error: Maybe(NumberError)) {
-	fail :: proc(offset, length: int, format: string, args: ..any) -> Maybe(NumberError) {
-		return NumberError{message = fmt.tprintf(format, ..args), offset = offset, length = length}
+	scan := NumberScan{text = text, is_hex = has_hex_prefix(text)}
+	if scan.is_hex {
+		scan.index = 2
 	}
+	scan.digits_start = scan.index
+	if problem := number_scan_mantissa(&scan); problem != nil {
+		return {}, problem
+	}
+	if problem := number_scan_exponent(&scan); problem != nil {
+		return {}, problem
+	}
+	if scan.is_float {
+		return number_float(&scan)
+	}
+	return number_integer(&scan)
+}
 
-	i := 0
-	is_hex := len(text) > 1 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')
-	if is_hex {
-		i = 2
-	}
-	digits_start := i
+number_fail :: proc(offset, length: int, format: string, args: ..any) -> Maybe(NumberError) {
+	return NumberError{message = fmt.tprintf(format, ..args), offset = offset, length = length}
+}
+
+has_hex_prefix :: proc(text: string) -> bool {
+	return len(text) > 1 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')
+}
+
+// number_scan_mantissa reads the digits and the point of a constant.
+number_scan_mantissa :: proc(scan: ^NumberScan) -> Maybe(NumberError) {
 	digits := 0
-	is_float := false
 	point := -1
-
-	// Mantissa: digits with at most one point.
-	for i < len(text) {
-		c := text[i]
-		if is_hex ? is_hex_digit(c) : (c >= '0' && c <= '9') {
+	for scan.index < len(scan.text) {
+		c := scan.text[scan.index]
+		if scan.is_hex ? is_hex_digit(c) : (c >= '0' && c <= '9') {
 			digits += 1
 		} else if c == '.' && point < 0 {
-			point = i
-			is_float = true
+			point = scan.index
+			scan.is_float = true
 		} else {
 			break
 		}
-		i += 1
+		scan.index += 1
 	}
-	mantissa_end := i
+	scan.mantissa_end = scan.index
 	if digits == 0 {
-		return {}, fail(0, max(i, 2), "%s constant has no digits", is_hex ? "hexadecimal" : "decimal")
+		return number_fail(0, max(scan.index, 2), "%s constant has no digits", scan.is_hex ? "hexadecimal" : "decimal")
 	}
+	return nil
+}
 
-	// Exponent: e/E for decimal, p/P for hexadecimal.
-	if i < len(text) && (is_hex ? (text[i] == 'p' || text[i] == 'P') : (text[i] == 'e' || text[i] == 'E')) {
-		exponent_start := i
-		i += 1
-		if i < len(text) && (text[i] == '+' || text[i] == '-') {
-			i += 1
+// number_scan_exponent reads the exponent, which a hexadecimal constant must
+// have to be a floating point one.
+number_scan_exponent :: proc(scan: ^NumberScan) -> Maybe(NumberError) {
+	if scan.index >= len(scan.text) {
+		if scan.is_hex && scan.is_float {
+			return number_fail(0, scan.index, "hexadecimal floating constant requires an exponent")
 		}
-		exponent_digits := 0
-		for i < len(text) && text[i] >= '0' && text[i] <= '9' {
-			exponent_digits += 1
-			i += 1
-		}
-		if exponent_digits == 0 {
-			return {}, fail(exponent_start, i - exponent_start, "exponent has no digits")
-		}
-		is_float = true
-	} else if is_hex && is_float {
-		return {}, fail(0, i, "hexadecimal floating constant requires an exponent")
+		return nil
 	}
-
-	suffix := text[i:]
-	if is_float {
-		number.kind = .Float
-		switch suffix {
-		case "":
-			number.float_suffix = .None
-		case "f", "F":
-			number.float_suffix = .F
-		case "l", "L":
-			number.float_suffix = .L
-		case:
-			return {}, fail(i, len(suffix), "invalid suffix '%s' on floating constant", suffix)
+	c := scan.text[scan.index]
+	has_exponent := scan.is_hex ? (c == 'p' || c == 'P') : (c == 'e' || c == 'E')
+	if !has_exponent {
+		if scan.is_hex && scan.is_float {
+			return number_fail(0, scan.index, "hexadecimal floating constant requires an exponent")
 		}
-		return number, nil
+		return nil
 	}
+	start := scan.index
+	scan.index += 1
+	if scan.index < len(scan.text) && (scan.text[scan.index] == '+' || scan.text[scan.index] == '-') {
+		scan.index += 1
+	}
+	digits := 0
+	for scan.index < len(scan.text) && scan.text[scan.index] >= '0' && scan.text[scan.index] <= '9' {
+		digits += 1
+		scan.index += 1
+	}
+	if digits == 0 {
+		return number_fail(start, scan.index - start, "exponent has no digits")
+	}
+	scan.is_float = true
+	return nil
+}
 
+// number_float finishes a floating point constant: only its suffix is left.
+number_float :: proc(scan: ^NumberScan) -> (number: Number, error: Maybe(NumberError)) {
+	suffix := scan.text[scan.index:]
+	number.kind = .Float
+	switch suffix {
+	case "":
+		number.float_suffix = .None
+	case "f", "F":
+		number.float_suffix = .F
+	case "l", "L":
+		number.float_suffix = .L
+	case:
+		return {}, number_fail(scan.index, len(suffix), "invalid suffix '%s' on floating constant", suffix)
+	}
+	return number, nil
+}
+
+// number_integer finishes an integer constant: its suffix and its value.
+number_integer :: proc(scan: ^NumberScan) -> (number: Number, error: Maybe(NumberError)) {
+	suffix := scan.text[scan.index:]
 	number.kind = .Integer
 	ok: bool
 	number.int_suffix, ok = int_suffix_parse(suffix)
 	if !ok {
-		return {}, fail(i, len(suffix), "invalid suffix '%s' on integer constant", suffix)
+		return {}, number_fail(scan.index, len(suffix), "invalid suffix '%s' on integer constant", suffix)
 	}
+	number.base = integer_base(scan)
+	if problem := number_read_digits(scan, &number); problem != nil {
+		return {}, problem
+	}
+	return number, nil
+}
 
-	number.base = .Decimal
-	if is_hex {
-		number.base = .Hex
-	} else if mantissa_end - digits_start > 1 && text[0] == '0' {
-		number.base = .Octal
+integer_base :: proc(scan: ^NumberScan) -> IntBase {
+	if scan.is_hex {
+		return .Hex
 	}
-	radix: u64 = number.base == .Hex ? 16 : (number.base == .Octal ? 8 : 10)
-	for j in digits_start ..< mantissa_end {
-		digit := u64(hex_digit_value(text[j]))
+	if scan.mantissa_end - scan.digits_start > 1 && scan.text[0] == '0' {
+		return .Octal
+	}
+	return .Decimal
+}
+
+// number_read_digits turns the digits of an integer constant into its value.
+number_read_digits :: proc(scan: ^NumberScan, number: ^Number) -> Maybe(NumberError) {
+	radix: u64 = 10
+	if number.base == .Hex {
+		radix = 16
+	} else if number.base == .Octal {
+		radix = 8
+	}
+	for j in scan.digits_start ..< scan.mantissa_end {
+		digit := u64(hex_digit_value(scan.text[j]))
 		if digit >= radix {
-			return {}, fail(j, 1, "invalid digit '%c' in octal constant", text[j])
+			return number_fail(j, 1, "invalid digit '%c' in octal constant", scan.text[j])
 		}
 		if number.value > (max(u64) - digit) / radix {
-			return {}, fail(0, len(text), "integer constant is too large")
+			return number_fail(0, len(scan.text), "integer constant is too large")
 		}
 		number.value = number.value * radix + digit
 	}
-	return number, nil
+	return nil
 }
 
 // int_suffix_parse accepts u, l, ll and their combinations in either order. A

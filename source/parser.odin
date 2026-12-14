@@ -393,7 +393,6 @@ token_starts_type :: proc(p: ^Parser, token: Token) -> bool {
 	}
 }
 
-// parse_decl_specs reads the specifier-qualifier-list of a declaration.
 // parser_at_decl_spec reports whether the token being looked at is part of the
 // specifier-qualifier-list of a declaration. A typedef name continues the list
 // only while no type was given yet, which is what makes "T x" a declaration of
@@ -417,66 +416,91 @@ parse_decl_specs :: proc(p: ^Parser) -> DeclSpecs {
 	specs := DeclSpecs{type = NULL_NODE, alignment = NULL_NODE}
 	builtins := make([dynamic]NodeId, context.temp_allocator)
 	for !p.failed && parser_at_decl_spec(p, &specs) {
-		token := p.tok
-		#partial switch token.kind {
-		case .KwTypedef:
-			specs.storage = .Typedef
-			parser_advance(p)
-		case .KwExtern:
-			specs.storage = .Extern
-			parser_advance(p)
-		case .KwStatic:
-			specs.storage = .Static
-			parser_advance(p)
-		case .KwAuto:
-			specs.storage = .Auto
-			parser_advance(p)
-		case .KwRegister:
-			specs.storage = .Register
-			parser_advance(p)
-		case .KwThreadLocal:
-			specs.storage = .ThreadLocal
-			parser_advance(p)
-		case .KwInline:
-			specs.functions += {.Inline}
-			parser_advance(p)
-		case .KwNoreturn:
-			specs.functions += {.Noreturn}
-			parser_advance(p)
-		case .KwConst:
-			specs.qualifiers += {.Const}
-			parser_advance(p)
-		case .KwRestrict:
-			specs.qualifiers += {.Restrict}
-			parser_advance(p)
-		case .KwVolatile:
-			specs.qualifiers += {.Volatile}
-			parser_advance(p)
-		case .KwAtomic:
-			if parser_peek_kind(p) == .LParen {
-				specs.type = parse_atomic_type(p)
-			} else {
-				specs.qualifiers += {.Atomic}
-				parser_advance(p)
-			}
-		case .KwVoid, .KwChar, .KwShort, .KwInt, .KwLong, .KwFloat, .KwDouble,
-		     .KwSigned, .KwUnsigned, .KwBool, .KwComplex, .KwImaginary:
-			append(&builtins, parse_builtin_spec(p))
-		case .KwStruct, .KwUnion:
-			specs.type = parse_struct_type(p)
-		case .KwEnum:
-			specs.type = parse_enum_type(p)
-		case .KwAlignas:
-			specs.alignment = parse_alignas(p)
-		case .Identifier:
-			span := pp_location(token)
-			specs.type = parser_node(p, span, TypedefName{name = pool_string(p.pool, token.name)})
-			parser_advance(p)
-		case:
-		}
+		parse_one_spec(p, &specs, &builtins)
 	}
 	specs.builtins = ast_add_list(p.ast, builtins[:])
 	return specs
+}
+
+// parse_one_spec reads the one specifier the parser is looking at.
+parse_one_spec :: proc(p: ^Parser, specs: ^DeclSpecs, builtins: ^[dynamic]NodeId) {
+	#partial switch p.tok.kind {
+	case .KwTypedef, .KwExtern, .KwStatic, .KwAuto, .KwRegister, .KwThreadLocal:
+		specs.storage = storage_class(p.tok.kind)
+		parser_advance(p)
+	case .KwInline, .KwNoreturn:
+		specs.functions += function_specifier(p.tok.kind)
+		parser_advance(p)
+	case .KwConst, .KwRestrict, .KwVolatile:
+		specs.qualifiers += type_qualifier(p.tok.kind)
+		parser_advance(p)
+	case .KwAtomic:
+		parse_atomic_spec(p, specs)
+	case .KwVoid, .KwChar, .KwShort, .KwInt, .KwLong, .KwFloat, .KwDouble,
+	     .KwSigned, .KwUnsigned, .KwBool, .KwComplex, .KwImaginary:
+		append(builtins, parse_builtin_spec(p))
+	case .KwStruct, .KwUnion:
+		specs.type = parse_struct_type(p)
+	case .KwEnum:
+		specs.type = parse_enum_type(p)
+	case .KwAlignas:
+		specs.alignment = parse_alignas(p)
+	case .Identifier:
+		span := pp_location(p.tok)
+		specs.type = parser_node(p, span, TypedefName{name = pool_string(p.pool, p.tok.name)})
+		parser_advance(p)
+	}
+}
+
+// parse_atomic_spec reads _Atomic, which is a type specifier with a '(' after
+// it and a qualifier without one.
+parse_atomic_spec :: proc(p: ^Parser, specs: ^DeclSpecs) {
+	if parser_peek_kind(p) == .LParen {
+		specs.type = parse_atomic_type(p)
+		return
+	}
+	specs.qualifiers += {.Atomic}
+	parser_advance(p)
+}
+
+storage_class :: proc(kind: TokenKind) -> StorageClass {
+	#partial switch kind {
+	case .KwTypedef:
+		return .Typedef
+	case .KwExtern:
+		return .Extern
+	case .KwStatic:
+		return .Static
+	case .KwAuto:
+		return .Auto
+	case .KwRegister:
+		return .Register
+	case .KwThreadLocal:
+		return .ThreadLocal
+	}
+	return .None
+}
+
+function_specifier :: proc(kind: TokenKind) -> FunctionSpecifiers {
+	#partial switch kind {
+	case .KwInline:
+		return {.Inline}
+	case .KwNoreturn:
+		return {.Noreturn}
+	}
+	return {}
+}
+
+type_qualifier :: proc(kind: TokenKind) -> TypeQualifiers {
+	#partial switch kind {
+	case .KwConst:
+		return {.Const}
+	case .KwRestrict:
+		return {.Restrict}
+	case .KwVolatile:
+		return {.Volatile}
+	}
+	return {}
 }
 
 parse_builtin_spec :: proc(p: ^Parser) -> NodeId {

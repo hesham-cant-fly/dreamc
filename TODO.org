@@ -183,11 +183,14 @@
 ** TODO A test that compiles and runs a program using each of the seven headers,
    on both targets
 * Bugs found by the 6.2/6.7 audit, in the order they matter
-** TODO A compound literal of a union that has a complex member takes the compiler
-   down: "((union u){{1.0, 2.0}}).z" stops at the assertion in source/types.odin
-   that a type id is not TYPE_NONE, and the LLVM backend segfaults on the same
-   program. The same union as an object initialized the same way is fine, and so is
-   the value built by a static function, which is how <complex.h> builds CMPLX.
+** DONE The initializer of a compound literal was never checked, so the values in
+   it had no type of their own: "((union u){{1.0, 2.0}}).z" stopped at the
+   assertion in source/types.odin that a type id is not TYPE_NONE, and the LLVM
+   backend segfaulted on the same program. It is checked against the literal's type
+   now, as an object's initializer is (6.5.2.5), which also reports a brace pair
+   around a scalar member as excess elements instead of quietly accepting it.
+   test/integration/programs/compound_literals.c covers a union and a struct
+   literal with a brace list inside, on both targets.
 ** TODO A variable length array parameter may be declared with the size of an
    earlier parameter, "int f(int n, int a[n])"; the name is not in scope when the
    parameter is declared (6.7.5.2).

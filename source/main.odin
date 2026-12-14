@@ -187,57 +187,94 @@ command_check :: proc(path: string, include_dirs: []string) -> int {
 // command_compile compiles the file into an executable, or prints its assembly
 // with -S. It returns the exit code.
 command_compile :: proc(options: Options) -> int {
-	target_name := options.target == "" ? DEFAULT_TARGET : options.target
-	target, known := target_find(target_name)
-	if !known {
-		fmt.eprintfln("Error: unknown target '%s', the targets are %s", target_name, target_names())
+	target, ok := compile_target(options)
+	if !ok {
 		return 2
 	}
-	output := options.output == "" ? "a.out" : options.output
-
 	front: Front
 	if !front_init(&front, options.files[0]) {
 		return 1
 	}
 	defer front_destroy(&front)
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	if !compile_assembly(&front, options, target, &out) {
+		return 1
+	}
+	return compile_emit(strings.to_string(out), options)
+}
 
+// compile_target finds the target to generate code for.
+@(private = "file")
+compile_target :: proc(options: Options) -> (target: Target, ok: bool) {
+	name := options.target == "" ? DEFAULT_TARGET : options.target
+	target, ok = target_find(name)
+	if !ok {
+		fmt.eprintfln("Error: unknown target '%s', the targets are %s", name, target_names())
+	}
+	return
+}
+
+// compile_assembly runs the front end and the code generator, and writes the
+// assembly to out. It returns false when there was an error, already reported.
+@(private = "file")
+compile_assembly :: proc(front: ^Front, options: Options, target: Target, out: ^strings.Builder) -> bool {
+	ast: Ast
+	sema: Sema
+	ok := compile_checked(front, options, &ast, &sema)
+	defer ast_destroy(&ast)
+	if !ok {
+		return false
+	}
+	defer sema_destroy(&sema)
+	codegen_run(&ast, &front.pool, &front.diags, &sema, target, out)
+	if diag_has_errors(&front.diags) {
+		diag_abort_if_errors(&front.diags)
+		return false
+	}
+	return true
+}
+
+// compile_checked preprocesses, parses and checks the file.
+@(private = "file")
+compile_checked :: proc(front: ^Front, options: Options, ast: ^Ast, sema: ^Sema) -> bool {
+	if !parse_program(front, options, ast) {
+		return false
+	}
+	if sema_run(sema, ast, &front.pool, &front.diags) {
+		return true
+	}
+	sema_destroy(sema)
+	diag_abort_if_errors(&front.diags)
+	return false
+}
+
+// parse_program preprocesses and parses the file into ast.
+@(private = "file")
+parse_program :: proc(front: ^Front, options: Options, ast: ^Ast) -> bool {
 	pp: Preprocessor
 	pp_init(&pp, &front.diags, front.id, &front.pool)
 	pp.include_dirs = options.include_dirs
 	defer pp_destroy(&pp)
-
-	ast: Ast
-	ast_init(&ast)
-	defer ast_destroy(&ast)
-
+	ast_init(ast)
 	parser: Parser
-	parser_init(&parser, &pp, &ast)
+	parser_init(&parser, &pp, ast)
 	defer parser_destroy(&parser)
-	if !parser_parse(&parser) {
-		diag_abort_if_errors(&front.diags)
-		return 1
+	if parser_parse(&parser) {
+		return true
 	}
+	diag_abort_if_errors(&front.diags)
+	return false
+}
 
-	sema: Sema
-	if !sema_run(&sema, &ast, &front.pool, &front.diags) {
-		sema_destroy(&sema)
-		diag_abort_if_errors(&front.diags)
-		return 1
-	}
-	defer sema_destroy(&sema)
-
-	out := strings.builder_make()
-	defer strings.builder_destroy(&out)
-	codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out)
-	if diag_has_errors(&front.diags) {
-		diag_abort_if_errors(&front.diags)
-		return 1
-	}
-	assembly := strings.to_string(out)
+// compile_emit prints the assembly, or turns it into an executable.
+@(private = "file")
+compile_emit :: proc(assembly: string, options: Options) -> int {
 	if options.assembly {
 		fmt.print(assembly)
 		return 0
 	}
+	output := options.output == "" ? "a.out" : options.output
 	return assemble_and_link(assembly, output)
 }
 

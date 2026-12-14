@@ -34,6 +34,10 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Trigraphs (??=, ??/, ??', ??(, ??), ??!, ??<, ??>, ??-) are not replaced,
    which is what gcc and clang do unless they are asked for them. C99 5.2.1.1
    requires them, so this is a deviation from the letter of the standard.
+** DONE A long double constant is read as a double and widened, so its digits are
+   those of a double and a value outside the range of a double (LDBL_MAX,
+   LDBL_MIN, LDBL_TRUE_MIN) cannot be written at all. Both backends agree, and
+   arithmetic on long double is 80 bit; only the constant is limited.
 ** DONE A backslash-newline inside a number (12\<newline>34) or inside a punctuator
    (+\<newline>+) is not joined: the number is reported as a bad number and the
    punctuator is read as two tokens. Every other place a splice may stand is joined.
@@ -160,11 +164,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    <stddef.h> and <stdint.h>. The compiler carries five of the seven as text
    (source/freestanding.odin), found when no file on the search path has the name,
    and a file of that name on the path still wins: <iso646.h>, <limits.h>,
-   <stdbool.h>, <stddef.h> and <stdint.h>. Two are missing: <float.h> (its values
-   have to be written and checked against the target's three floating types) and
-   <stdarg.h>, which is the hard one: it needs __builtin_va_list,
-   __builtin_va_start, __builtin_va_arg and __builtin_va_end over the System V
-   va_list, a backend job. <stddef.h> has no offsetof yet (TODO.org)
+   <stdbool.h>, <stddef.h>, <stdint.h> and <float.h>. <float.h> is missing
+   LDBL_MAX, LDBL_MIN and LDBL_TRUE_MIN, whose values are past the range of a
+   double and so cannot be written as constants yet (see Deviations).
+   <stdarg.h> is the one header still missing altogether: it needs
+   __builtin_va_list, __builtin_va_start, __builtin_va_arg and __builtin_va_end
+   over the System V va_list, a backend job (TODO.org)
 
 * Tests
 ** DONE test/integration/programs: every program is compiled, linked and run,

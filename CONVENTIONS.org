@@ -9,3 +9,10 @@
 
 * Control flow
 - Never use =if ... do= or =for ... do=. Always use braces: =if { }= and =for { }=.
+
+* Functions
+- Comment every function: what it does, and the rule of the standard it follows
+  when one applies.
+- Keep a body near fifteen lines. A switch over the kinds of a node is the
+  exception: it is a table, and splitting it up hides the table.
+- One thing per commit, with the test that covers it.

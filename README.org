@@ -18,3 +18,41 @@ builds, without that backend, and --target llvm says so:
   export LLVM_CONFIG=/path/to/llvm/bin/llvm-config
   odin run build.odin -file -- debug
   .build/debug/dreamc --target llvm program.c
+
+* What it compiles
+
+  - C99 and C11, chosen with =--std=c99= or =--std=c11= (the default).
+  - Two backends, both writing for System V x86-64 Linux: =llvm=, the default, and
+    =x86_64-linux=. =--target= picks one. Every test program is built and run with
+    both.
+  - No standard library, and no need of one: the compiler carries the nine headers
+    a freestanding implementation must provide (C99 4p6: <float.h>, <iso646.h>,
+    <limits.h>, <stdarg.h>, <stdbool.h>, <stddef.h> and <stdint.h>, plus the
+    <stdalign.h> and <stdnoreturn.h> that C11 4p6 adds) and <complex.h> with CMPLX,
+    CMPLXF and CMPLXL. A header of that name on the search path wins, so a hosted
+    one can replace any of them. There is no built-in search path: =/-I= and
+    =-isystem= say where to look.
+  - The x86-64 backend writes its own =_start=, so a program links against nothing.
+
+* Looking at the front end
+
+  =--tokens= shows the tokens, =-E= the file after preprocessing, =--check= the
+  errors and warnings, =--ast= the tree as JSON, and =--ast --check= the same tree
+  after type checking. =-S= prints the assembly.
+
+* Tests
+
+  =odin run build.odin -file -- test= runs the unit tests and the integration
+  tests. Every program in =test/integration/programs= is compiled, linked and run
+  on both targets, with its expected exit code in the =.exit= file beside it. The
+  trees in =test/integration/cases=, =ast_cases= and =pp_cases= are compared with
+  their golden files; a golden file is regenerated with
+
+  odin test test/integration -collection:dreamc=source -define:UPDATE_GOLDEN=true \
+    -define:ODIN_TEST_NAMES=integration.test_golden_ast_cases
+
+* Layout
+
+  =source/= the front end and both backends, =test/= the tests, =CONFORMANCE.org=
+  what of C99 and C11 is implemented, rule by rule and with the deviations named,
+  and =TODO.org= what is left.

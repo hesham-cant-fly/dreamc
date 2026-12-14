@@ -4,6 +4,7 @@ package main
 //
 //   dreamc [file]...        compile the files (not implemented yet)
 //   dreamc -E [file]        print the file after preprocessing
+//   dreamc --check [file]   check the file and print what is wrong with it
 //   dreamc --ast [file]     print the abstract syntax tree of the file
 //   dreamc --tokens [file]  print every token of the file
 //   dreamc --tokens -E [file]  print every token after preprocessing
@@ -13,6 +14,7 @@ package main
 USAGE :: `usage:
   dreamc [file]...        compile the files (not implemented yet)
   dreamc -E [file]        print the file after preprocessing
+  dreamc --check [file]   check the file, print the errors and warnings
   dreamc --ast [file]     display the abstract syntax tree of the file
   dreamc --tokens [file]  display all the tokens of the file
   dreamc --tokens -E [file]  display the tokens after preprocessing
@@ -23,6 +25,7 @@ USAGE :: `usage:
 
 Mode :: enum {
 	Compile,
+	Check,
 	Ast,
 	Tokens,
 	Preprocess,
@@ -53,6 +56,11 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 			append(&dirs, arg[2:])
 		} else if len(arg) > 1 && arg[0] == '-' {
 			switch arg {
+			case "--check":
+				if options.mode != .Compile {
+					return {}, "--check can only be given once"
+				}
+				options.mode = .Check
 			case "--ast":
 				if options.mode != .Compile {
 					return {}, "--ast can only be given once"
@@ -88,6 +96,10 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	case .Compile:
 		if len(options.files) == 0 {
 			return {}, "no input files"
+		}
+	case .Check:
+		if len(options.files) != 1 {
+			return {}, "--check takes exactly one file"
 		}
 	case .Ast:
 		if len(options.files) != 1 {

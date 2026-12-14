@@ -15,6 +15,8 @@ main :: proc() {
 	switch options.mode {
 	case .Help:
 		fmt.print(USAGE)
+	case .Check:
+		os.exit(command_check(options.files[0], options.include_dirs))
 	case .Ast:
 		os.exit(command_ast(options.files[0], options.include_dirs))
 	case .Tokens:
@@ -138,4 +140,38 @@ command_ast :: proc(path: string, include_dirs: []string) -> int {
 	}
 	fmt.print(strings.to_string(out))
 	return diag_has_errors(&front.diags) ? 1 : 0
+}
+
+// command_check parses and checks the file, printing the diagnostics, and
+// returns the exit code: 1 when there was an error.
+command_check :: proc(path: string, include_dirs: []string) -> int {
+	front: Front
+	if !front_init(&front, path) {
+		return 1
+	}
+	defer front_destroy(&front)
+
+	pp: Preprocessor
+	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp.include_dirs = include_dirs
+	defer pp_destroy(&pp)
+
+	ast: Ast
+	ast_init(&ast)
+	defer ast_destroy(&ast)
+
+	parser: Parser
+	parser_init(&parser, &pp, &ast)
+	defer parser_destroy(&parser)
+	if !parser_parse(&parser) {
+		diag_abort_if_errors(&front.diags)
+		return 1
+	}
+
+	sema: Sema
+	if !sema_check(&sema, &ast, &front.pool, &front.diags) {
+		diag_abort_if_errors(&front.diags)
+		return 1
+	}
+	return 0
 }

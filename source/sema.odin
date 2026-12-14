@@ -1,0 +1,345 @@
+package main
+
+// Semantic analysis (ISO/IEC 9899:2011 6.2 and 6.7): turns the names of the
+// tree into symbols, gives every declaration and expression a type, and reports
+// what does not make sense.
+//
+// The types are the interned ones of types.odin, so a type is a TypeId. Every
+// expression node gets its type in Node.type, which later phases read.
+//
+// Scopes are the C ones: file scope, block scope, function prototype scope and
+// the scope of a struct or union body. Symbols live in one flat array and a
+// scope is a map from name to SymbolId, innermost last.
+
+SymbolKind :: enum {
+	Variable,
+	Parameter,
+	Function,
+	Typedef,
+	Enumerator,
+}
+
+SymbolId :: distinct u32
+
+// A goto waiting for the label it jumps to, matched once the body was seen.
+Goto :: struct {
+	label: StringId,
+	node:  NodeId,
+}
+
+NO_SYMBOL :: SymbolId(max(u32))
+
+Symbol :: struct {
+	name:    StringId,
+	kind:    SymbolKind,
+	type:    TypeId,
+	// The node that declared it: a declarator, a struct type or an enumerator.
+	decl:    NodeId,
+	storage: StorageClass,
+	// Functions and variables: true once a definition was seen.
+	defined: bool,
+	// Enumerators: the value.
+	value:   i64,
+}
+
+Sema :: struct {
+	ast:   ^Ast,
+	pool:  ^Pool,
+	diags: ^Diagnostics,
+	// The symbols, in declaration order.
+	symbols: [dynamic]Symbol,
+	// One map per open scope, innermost last.
+	scopes:  [dynamic]map[StringId]SymbolId,
+	// Tags (struct, union and enum names) share one namespace in C, and one
+	// table for the whole file is enough for now.
+	tags:    map[StringId]TypeId,
+	// The function whose body is being checked, for 'return'.
+	function: SymbolId,
+	// How many loops and switches enclose the statement being checked.
+	loops:    int,
+	switches: int,
+	// True while the operand of sizeof is being checked, where some errors are
+	// not errors (an incomplete type is fine there).
+	in_sizeof: bool,
+	// The labels of the function being checked, and its gotos, which are
+	// matched once the whole body was seen.
+	labels: map[StringId]NodeId,
+	gotos:  [dynamic]Goto,
+}
+
+sema_init :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) {
+	s.ast = ast
+	s.pool = pool
+	s.diags = diags
+	s.symbols = make([dynamic]Symbol)
+	s.scopes = make([dynamic]map[StringId]SymbolId)
+	s.tags = make(map[StringId]TypeId)
+	s.labels = make(map[StringId]NodeId)
+	s.gotos = make([dynamic]Goto)
+	s.function = NO_SYMBOL
+	sema_push_scope(s)
+}
+
+sema_destroy :: proc(s: ^Sema) {
+	for scope in s.scopes {
+		delete(scope)
+	}
+	delete(s.scopes)
+	delete(s.symbols)
+	delete(s.tags)
+	delete(s.labels)
+	delete(s.gotos)
+	s^ = {}
+}
+
+// sema_check checks the whole file. It returns false when an error was
+// reported.
+sema_check :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) -> bool {
+	sema_init(s, ast, pool, diags)
+	defer sema_destroy(s)
+	unit := ast.nodes[ast.root].data.(TranslationUnit)
+	for decl in ast_list(ast, unit.decls) {
+		sema_external_declaration(s, decl)
+	}
+	return !diag_has_errors(diags)
+}
+
+// ---------------------------------------------------------------------------
+// Scopes and symbols
+// ---------------------------------------------------------------------------
+
+sema_push_scope :: proc(s: ^Sema) {
+	append(&s.scopes, make(map[StringId]SymbolId))
+}
+
+sema_pop_scope :: proc(s: ^Sema) {
+	if len(s.scopes) == 0 {
+		return
+	}
+	delete(s.scopes[len(s.scopes) - 1])
+	pop(&s.scopes)
+}
+
+// sema_lookup finds a symbol by name, innermost scope first.
+sema_lookup :: proc(s: ^Sema, name: StringId) -> SymbolId {
+	for i := len(s.scopes) - 1; i >= 0; i -= 1 {
+		if id, ok := s.scopes[i][name]; ok {
+			return id
+		}
+	}
+	return NO_SYMBOL
+}
+
+// sema_define adds a symbol to the innermost scope and reports a name that is
+// already taken there.
+sema_define :: proc(s: ^Sema, symbol: Symbol) -> SymbolId {
+	scope := &s.scopes[len(s.scopes) - 1]
+	if existing, ok := scope[symbol.name]; ok {
+		sema_error_at_decl(s, symbol.decl, "'%s' is already declared in this scope", sema_name(s, symbol.name))
+		_ = existing
+		return NO_SYMBOL
+	}
+	id := SymbolId(len(s.symbols))
+	append(&s.symbols, symbol)
+	scope[symbol.name] = id
+	return id
+}
+
+sema_symbol :: proc(s: ^Sema, id: SymbolId) -> ^Symbol {
+	assert(id != NO_SYMBOL && int(id) < len(s.symbols))
+	return &s.symbols[id]
+}
+
+// sema_name is pool_string for a StringId, which keeps the rules short.
+sema_name :: proc(s: ^Sema, id: StringId) -> string {
+	return pool_string(s.pool, id)
+}
+
+// sema_span is where a node is, for diagnostics.
+sema_span :: proc(s: ^Sema, id: NodeId) -> Span {
+	if id == NULL_NODE {
+		return Span{}
+	}
+	return ast_span(s.ast, id)
+}
+
+sema_error_at_decl :: proc(s: ^Sema, id: NodeId, format: string, args: ..any) {
+	diag_error(s.diags, sema_span(s, id), format, ..args)
+}
+
+sema_error :: proc(s: ^Sema, id: NodeId, format: string, args: ..any) {
+	sema_error_at_decl(s, id, format, ..args)
+}
+
+// ---------------------------------------------------------------------------
+// Declarations
+// ---------------------------------------------------------------------------
+
+// sema_external_declaration checks one item of the file: a function definition,
+// a declaration or a static assertion.
+sema_external_declaration :: proc(s: ^Sema, decl: NodeId) {
+	#partial switch data in s.ast.nodes[decl].data {
+	case FunctionDef:
+		sema_function_definition(s, decl, data)
+	case Declaration:
+		sema_declaration(s, data)
+	case StaticAssert:
+		sema_static_assert(s, data)
+	}
+}
+
+// sema_declaration checks a declaration and defines its names.
+sema_declaration :: proc(s: ^Sema, declaration: Declaration) {
+	base := sema_specs_type(s, declaration.specs)
+	for item in ast_list(s.ast, declaration.items) {
+		init_declarator := s.ast.nodes[item].data.(InitDeclarator)
+		declarator := init_declarator.declarator
+		type_id := sema_declarator_type(s, base, declarator)
+		if init_declarator.init != NULL_NODE {
+			type_id = sema_complete_array(s, type_id, init_declarator.init)
+		}
+		if declaration.specs.storage == .Typedef {
+			sema_define_typedef(s, declarator, type_id)
+			continue
+		}
+		name, has_name := declarator_name(s.ast, s.pool, declarator)
+		if !has_name {
+			// A declaration with no name declares nothing, as in "struct S;".
+			continue
+		}
+		symbol := Symbol{
+			name    = name,
+			kind    = type_is_function(&s.pool.types, type_id) ? .Function : .Variable,
+			type    = type_id,
+			decl    = declarator,
+			storage = declaration.specs.storage,
+		}
+		id := sema_define(s, symbol)
+		if init_declarator.init != NULL_NODE {
+			sema_initializer(s, id, type_id, init_declarator.init)
+		}
+	}
+}
+
+// sema_define_typedef defines the name a typedef declares.
+sema_define_typedef :: proc(s: ^Sema, declarator: NodeId, type_id: TypeId) {
+	name, has_name := declarator_name(s.ast, s.pool, declarator)
+	if !has_name {
+		sema_error(s, declarator, "a typedef needs a name")
+		return
+	}
+	sema_define(s, Symbol{name = name, kind = .Typedef, type = type_id, decl = declarator})
+}
+
+// sema_function_definition checks a function definition: its type, its
+// parameters and its body.
+sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) {
+	base := sema_specs_type(s, function.specs)
+	type_id := sema_declarator_type(s, base, function.declarator)
+	name, has_name := declarator_name(s.ast, s.pool, function.declarator)
+	if !has_name {
+		sema_error(s, node, "a function definition needs a name")
+		return
+	}
+	if !type_is_function(&s.pool.types, type_id) {
+		sema_error(s, function.declarator, "'%s' is defined as a function but has type %s", sema_name(s, name), type_string(s, type_id))
+		return
+	}
+	id := sema_declare_function(s, name, type_id, function.declarator)
+	if id == NO_SYMBOL {
+		return
+	}
+	if s.symbols[id].defined {
+		sema_error(s, function.declarator, "'%s' is defined twice", sema_name(s, name))
+		return
+	}
+	s.symbols[id].defined = true
+	s.function = id
+	sema_push_scope(s)
+	sema_declare_parameters(s, function.declarator, type_id)
+	sema_statement(s, function.body)
+	sema_check_gotos(s)
+	sema_pop_scope(s)
+	s.function = NO_SYMBOL
+}
+
+// sema_declare_function defines a function name, or checks that a redeclaration
+// agrees with the one already there.
+sema_declare_function :: proc(s: ^Sema, name: StringId, type_id: TypeId, declarator: NodeId) -> SymbolId {
+	existing := sema_lookup(s, name)
+	if existing != NO_SYMBOL {
+		if !type_same_unqualified(&s.pool.types, s.symbols[existing].type, type_id) {
+			sema_error(s, declarator, "'%s' is declared with a different type", sema_name(s, name))
+			return NO_SYMBOL
+		}
+		return existing
+	}
+	return sema_define(s, Symbol{
+		name = name,
+		kind = .Function,
+		type = type_id,
+		decl = declarator,
+	})
+}
+
+// sema_declare_parameters defines the parameters of a function in the scope of
+// its body.
+sema_declare_parameters :: proc(s: ^Sema, declarator: NodeId, function_type: TypeId) {
+	node := sema_function_declarator(s, declarator)
+	if node == NULL_NODE {
+		return
+	}
+	function := s.ast.nodes[node].data.(FuncDeclarator)
+	params := ast_list(s.ast, function.params)
+	types := types_params(&s.pool.types, s.pool.types.types[function_type].data.(FunctionType))
+	for param, i in params {
+		param_decl := s.ast.nodes[param].data.(ParamDecl)
+		name, has_name := declarator_name(s.ast, s.pool, param_decl.declarator)
+		if !has_name {
+			continue
+		}
+		type_id := types[i]
+		// A parameter of array or function type is a pointer (6.7.5.3).
+		type_id = type_decay(&s.pool.types, type_id)
+		sema_define(s, Symbol{
+			name = name,
+			kind = .Parameter,
+			type = type_id,
+			decl = param_decl.declarator,
+		})
+	}
+}
+
+// sema_function_declarator is the FuncDeclarator node of a declarator, or
+// NULL_NODE when its outermost type is not a function.
+sema_function_declarator :: proc(s: ^Sema, declarator: NodeId) -> NodeId {
+	direct := s.ast.nodes[declarator].data.(Declarator).direct
+	for direct != NULL_NODE {
+		#partial switch data in s.ast.nodes[direct].data {
+		case FuncDeclarator:
+			return direct
+		case ParenDeclarator:
+			return sema_function_declarator(s, data.inner)
+		case:
+			return NULL_NODE
+		}
+	}
+	return NULL_NODE
+}
+
+// sema_static_assert checks _Static_assert: the condition must be a nonzero
+// integer constant.
+sema_static_assert :: proc(s: ^Sema, assertion: StaticAssert) {
+	value, ok := sema_constant(s, assertion.cond)
+	if !ok {
+		sema_error(s, assertion.cond, "the condition of _Static_assert is not a constant")
+		return
+	}
+	if value == 0 {
+		message := ""
+		if assertion.message != NULL_NODE {
+			message = s.ast.nodes[assertion.message].data.(StringLiteral).value
+		}
+		sema_error(s, assertion.cond, "static assertion failed: %s", message)
+	}
+}

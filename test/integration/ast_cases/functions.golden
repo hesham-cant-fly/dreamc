@@ -1,4 +1,7 @@
 translation_unit
+  declaration struct Node
+    field_decl int value
+    field_decl struct Node *next
   declaration int add(int a, int b)
   function_def int add(int a, int b)
     compound_stmt
@@ -68,9 +71,9 @@ translation_unit
         init
           init_list
             init_item
-              int_literal 0
-            init_item
               int_literal 1
+            init_item
+              int_literal 0
       declaration int local
         init
           init_list

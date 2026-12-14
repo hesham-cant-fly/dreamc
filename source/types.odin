@@ -498,6 +498,24 @@ type_is_scalar :: proc(types: ^Types, id: TypeId) -> bool {
 	return ok
 }
 
+// Whether the type is void.
+type_is_void :: proc(types: ^Types, id: TypeId) -> bool {
+	if id == TYPE_NONE {
+		return false
+	}
+	_, ok := types_get(types, id).data.(VoidType)
+	return ok
+}
+
+// Whether the type is an array.
+type_is_array :: proc(types: ^Types, id: TypeId) -> bool {
+	if id == TYPE_NONE {
+		return false
+	}
+	_, ok := types_get(types, id).data.(ArrayType)
+	return ok
+}
+
 type_is_pointer :: proc(types: ^Types, id: TypeId) -> bool {
 	_, ok := types_get(types, id).data.(PointerType)
 	return ok

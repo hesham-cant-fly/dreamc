@@ -1,3 +1,8 @@
+struct Node {
+	int value;
+	struct Node *next;
+};
+
 int add(int a, int b);
 
 int add(int a, int b) {
@@ -20,7 +25,7 @@ int initializers(void) {
 	int a[3] = {1, 2, 3};
 	int b[3] = {[2] = 1};
 	struct Node n = {.value = 1, .next = 0};
-	struct Node m = {0, 1};
+	struct Node m = {1, 0};
 	int local = {7};
 	return a[0] + b[2] + n.value + m.value + local;
 }

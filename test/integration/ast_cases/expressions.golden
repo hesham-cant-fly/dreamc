@@ -130,6 +130,9 @@ translation_unit
             int_literal 15
       return_stmt
         ident_expr c
+  declaration struct Node
+    field_decl int value
+    field_decl struct Node *next
   function_def int postfix(int *p, struct Node *n)
     compound_stmt
       declaration int a

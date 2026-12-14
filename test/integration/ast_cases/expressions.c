@@ -17,6 +17,11 @@ int arithmetic(int a, int b) {
 	return c;
 }
 
+struct Node {
+	int value;
+	struct Node *next;
+};
+
 int postfix(int *p, struct Node *n) {
 	int a = p[1] + *p;
 	a = n->value + (*n).value;

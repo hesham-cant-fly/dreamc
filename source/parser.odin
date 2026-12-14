@@ -261,24 +261,24 @@ parse_declaration_rest :: proc(
 @(private = "file")
 record_typedef_name :: proc(p: ^Parser, item: NodeId) {
 	init_declarator := &p.ast.nodes[item].data.(InitDeclarator)
-	if name, ok := declarator_name(p, init_declarator.declarator); ok {
+	if name, ok := declarator_name(p.ast, p.pool, init_declarator.declarator); ok {
 		parser_declare_typedef(p, name)
 	} else {
 	}
 }
 
 // declarator_name returns the name a declarator declares, if it declares one.
-declarator_name :: proc(p: ^Parser, declarator: NodeId) -> (name: StringId, ok: bool) {
+declarator_name :: proc(ast: ^Ast, pool: ^Pool, declarator: NodeId) -> (name: StringId, ok: bool) {
 	if declarator == NULL_NODE {
 		return NULL_STRING, false
 	}
-	direct := p.ast.nodes[declarator].data.(Declarator).direct
+	direct := ast.nodes[declarator].data.(Declarator).direct
 	for direct != NULL_NODE {
-		#partial switch data in p.ast.nodes[direct].data {
+		#partial switch data in ast.nodes[direct].data {
 		case IdentDeclarator:
-			return pool_intern_string(p.pool, data.name), true
+			return pool_intern_string(pool, data.name), true
 		case ParenDeclarator:
-			return declarator_name(p, data.inner)
+			return declarator_name(ast, pool, data.inner)
 		case ArrayDeclarator:
 			direct = data.element
 		case FuncDeclarator:

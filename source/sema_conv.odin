@@ -1,0 +1,438 @@
+package main
+
+// The conversions C applies without a cast (6.3), the constant values that
+// declarations need, and the checking of initializers.
+
+// sema_check_assign reports a value that cannot be stored in a target of
+// another type. `what` names the context for the message: assignment, return,
+// argument or initializer.
+sema_check_assign :: proc(s: ^Sema, node: NodeId, target, value: TypeId, what: string) {
+	types := &s.pool.types
+	if type_can_coerce(types, value, target) {
+		return
+	}
+	if type_is_pointer(types, type_strip_atomic(types, target)) && sema_is_null_constant(s, node, value) {
+		return
+	}
+	sema_error(s, node, "cannot use a value of type %s for the %s of type %s", type_string(s, value), what, type_string(s, target))
+}
+
+// sema_is_null_constant reports whether an expression is the null pointer
+// constant, the integer constant 0 (6.3.2.3).
+sema_is_null_constant :: proc(s: ^Sema, node: NodeId, type_id: TypeId) -> bool {
+	if !type_is_integer(&s.pool.types, type_id) {
+		return false
+	}
+	value, ok := sema_constant(s, node)
+	return ok && value == 0
+}
+
+// sema_promote is the integer promotion (6.3.1.1): a type narrower than int
+// becomes int.
+sema_promote :: proc(s: ^Sema, node: NodeId, type_id: TypeId) -> TypeId {
+	types := &s.pool.types
+	t := type_strip_atomic(types, type_id)
+	#partial switch data in types_get(types, t).data {
+	case IntType:
+		if data.kind == .Char || data.kind == .Short {
+			return TYPE_INT
+		}
+	case BoolType, EnumeratedType:
+		return TYPE_INT
+	}
+	return t
+}
+
+// sema_usual_arithmetic is the type both operands of an arithmetic operator or
+// a comparison are converted to (6.3.1.8).
+sema_usual_arithmetic :: proc(s: ^Sema, a, b: TypeId) -> TypeId {
+	types := &s.pool.types
+	left := sema_promote(s, NULL_NODE, a)
+	right := sema_promote(s, NULL_NODE, b)
+	if type_same_unqualified(types, left, right) {
+		return left
+	}
+	if type_is_floating(types, left) || type_is_floating(types, right) {
+		return sema_wider_float(s, left, right)
+	}
+	#partial switch data in types_get(types, left).data {
+	case ComplexType:
+		return left
+	}
+	#partial switch data in types_get(types, right).data {
+	case ComplexType:
+		return right
+	}
+	return sema_integer_arithmetic(s, left, right)
+}
+
+@(private = "file")
+sema_wider_float :: proc(s: ^Sema, left, right: TypeId) -> TypeId {
+	types := &s.pool.types
+	complex := false
+	left_complex, left_is_complex := types_get(types, left).data.(ComplexType)
+	right_complex, right_is_complex := types_get(types, right).data.(ComplexType)
+	complex = left_is_complex || right_is_complex
+	kind := FloatKind.Double
+	for type_id in ([]TypeId{left, right}) {
+		#partial switch data in types_get(types, type_id).data {
+		case FloatType:
+			kind = wider_float_kind(kind, data.kind)
+		case ComplexType:
+			kind = wider_float_kind(kind, data.kind)
+		}
+	}
+	_ = left_complex
+	_ = right_complex
+	if complex {
+		switch kind {
+		case .Float:
+			return TYPE_COMPLEX_FLOAT
+		case .Double:
+			return TYPE_COMPLEX_DOUBLE
+		case .LongDouble:
+			return TYPE_COMPLEX_LDOUBLE
+		}
+	}
+	switch kind {
+	case .Float:
+		return TYPE_FLOAT
+	case .Double:
+		return TYPE_DOUBLE
+	case .LongDouble:
+		return TYPE_LDOUBLE
+	}
+	return TYPE_DOUBLE
+}
+
+@(private = "file")
+wider_float_kind :: proc(a, b: FloatKind) -> FloatKind {
+	if a == .LongDouble || b == .LongDouble {
+		return .LongDouble
+	}
+	if a == .Double || b == .Double {
+		return .Double
+	}
+	return .Float
+}
+
+// sema_integer_arithmetic is the usual arithmetic conversion of two integer
+// types: the wider rank wins, and a signed type gives way to an unsigned one of
+// the same or a wider rank.
+@(private = "file")
+sema_integer_arithmetic :: proc(s: ^Sema, left, right: TypeId) -> TypeId {
+	types := &s.pool.types
+	left_int, left_ok := types_get(types, left).data.(IntType)
+	right_int, right_ok := types_get(types, right).data.(IntType)
+	if !left_ok || !right_ok {
+		return TYPE_INT
+	}
+	if left_int.is_signed == right_int.is_signed {
+		return int_rank(left_int) >= int_rank(right_int) ? left : right
+	}
+	signed, unsigned := left, right
+	signed_int, unsigned_int := left_int, right_int
+	if !left_int.is_signed {
+		signed, unsigned = right, left
+		signed_int, unsigned_int = right_int, left_int
+	}
+	if int_rank(unsigned_int) >= int_rank(signed_int) {
+		return unsigned
+	}
+	// The signed type is wider, so it can hold every value of the unsigned one.
+	return signed
+}
+
+int_rank :: proc(value: IntType) -> int {
+	switch value.kind {
+	case .Char:
+		return 1
+	case .Short:
+		return 2
+	case .Int:
+		return 3
+	case .Long:
+		return 4
+	case .LongLong:
+		return 5
+	}
+	return 3
+}
+
+// type_unqualified is the type without its top level qualifiers.
+type_unqualified :: proc(s: ^Sema, id: TypeId) -> TypeId {
+	return types_unqualified(&s.pool.types, id)
+}
+
+// ---------------------------------------------------------------------------
+// Integer constant expressions (6.6)
+// ---------------------------------------------------------------------------
+
+// sema_constant evaluates an integer constant expression. It returns the value
+// and whether the expression was one.
+sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
+	if node == NULL_NODE {
+		return 0, false
+	}
+	#partial switch data in s.ast.nodes[node].data {
+	case IntLiteral:
+		return i64(data.value), true
+	case CharLiteral:
+		return i64(data.value), true
+	case IdentExpr:
+		name := pool_intern_string(s.pool, data.name)
+		symbol := sema_lookup(s, name)
+		if symbol != NO_SYMBOL && s.symbols[symbol].kind == .Enumerator {
+			return s.symbols[symbol].value, true
+		}
+	case ParenExpr:
+		return sema_constant(s, data.inner)
+	case UnaryExpr:
+		return sema_constant_unary(s, data)
+	case BinaryExpr:
+		return sema_constant_binary(s, data)
+	case CondExpr:
+		cond, cond_ok := sema_constant(s, data.cond)
+		if !cond_ok {
+			return 0, false
+		}
+		return sema_constant(s, cond != 0 ? data.then_expr : data.else_expr)
+	case CastExpr:
+		return sema_constant_cast(s, data)
+	case SizeofTypeExpr:
+		return i64(type_size(&s.pool.types, sema_type_name_type(s, data.type))), true
+	case SizeofExpr:
+		return i64(type_size(&s.pool.types, s.ast.nodes[data.operand].type)), true
+	case AlignofExpr:
+		return i64(type_align(&s.pool.types, sema_type_name_type(s, data.type))), true
+	}
+	return 0, false
+}
+
+@(private = "file")
+sema_constant_unary :: proc(s: ^Sema, expression: UnaryExpr) -> (i64, bool) {
+	operand, ok := sema_constant(s, expression.operand)
+	if !ok {
+		return 0, false
+	}
+	#partial switch expression.op {
+	case .Plus:
+		return operand, true
+	case .Minus:
+		return -operand, true
+	case .BitNot:
+		return ~operand, true
+	case .LogicalNot:
+		return operand == 0 ? 1 : 0, true
+	}
+	return 0, false
+}
+
+@(private = "file")
+sema_constant_binary :: proc(s: ^Sema, expression: BinaryExpr) -> (i64, bool) {
+	left, left_ok := sema_constant(s, expression.left)
+	if !left_ok {
+		return 0, false
+	}
+	right, right_ok := sema_constant(s, expression.right)
+	if !right_ok {
+		return 0, false
+	}
+	#partial switch expression.op {
+	case .Add:
+		return left + right, true
+	case .Sub:
+		return left - right, true
+	case .Mul:
+		return left * right, true
+	case .Div:
+		if right == 0 {
+			return 0, false
+		}
+		return left / right, true
+	case .Mod:
+		if right == 0 {
+			return 0, false
+		}
+		return left % right, true
+	case .ShiftLeft:
+		return left << u64(right), true
+	case .ShiftRight:
+		return left >> u64(right), true
+	case .BitAnd:
+		return left & right, true
+	case .BitOr:
+		return left | right, true
+	case .BitXor:
+		return left ~ right, true
+	case .Less:
+		return left < right ? 1 : 0, true
+	case .Greater:
+		return left > right ? 1 : 0, true
+	case .LessEqual:
+		return left <= right ? 1 : 0, true
+	case .GreaterEqual:
+		return left >= right ? 1 : 0, true
+	case .Equal:
+		return left == right ? 1 : 0, true
+	case .NotEqual:
+		return left != right ? 1 : 0, true
+	case .LogicalAnd:
+		return left != 0 && right != 0 ? 1 : 0, true
+	case .LogicalOr:
+		return left != 0 || right != 0 ? 1 : 0, true
+	}
+	return 0, false
+}
+
+@(private = "file")
+sema_constant_cast :: proc(s: ^Sema, expression: CastExpr) -> (i64, bool) {
+	operand, ok := sema_constant(s, expression.operand)
+	if !ok {
+		return 0, false
+	}
+	target := sema_type_name_type(s, expression.type)
+	if !type_is_integer(&s.pool.types, target) {
+		return 0, false
+	}
+	return truncate_to_type(s, operand, target), true
+}
+
+// truncate_to_type keeps the bits of an integer that fit in a type, which is
+// what a conversion to that type does (6.3.1.3).
+@(private = "file")
+truncate_to_type :: proc(s: ^Sema, value: i64, type_id: TypeId) -> i64 {
+	size := type_size(&s.pool.types, type_id) * 8
+	if size >= 64 {
+		return value
+	}
+	shift := 64 - u64(size)
+	return (value << shift) >> shift
+}
+
+// ---------------------------------------------------------------------------
+// Initializers (6.7.8)
+// ---------------------------------------------------------------------------
+
+// sema_complete_array gives an array of unknown size the size of the
+// initializer that follows it.
+sema_complete_array :: proc(s: ^Sema, type_id: TypeId, init: NodeId) -> TypeId {
+	array, ok := s.pool.types.types[type_id].data.(ArrayType)
+	if !ok || array.kind != .Incomplete {
+		return type_id
+	}
+	init_list, is_list := s.ast.nodes[init].data.(InitList)
+	if !is_list {
+		return type_id
+	}
+	count := u64(0)
+	for item in ast_list(s.ast, init_list.items) {
+		index := sema_init_item_index(s, item, count)
+		count = max(count, index + 1)
+	}
+	return types_add_array(&s.pool.types, array.element, count)
+}
+
+// sema_init_item_index is the position an item of an initializer list fills,
+// taking its designators into account.
+@(private = "file")
+sema_init_item_index :: proc(s: ^Sema, item: NodeId, position: u64) -> u64 {
+	data := s.ast.nodes[item].data.(InitItem)
+	designators := ast_list(s.ast, data.designators)
+	if len(designators) == 0 {
+		return position
+	}
+	first := s.ast.nodes[designators[0]].data.(IndexDesignator)
+	index, ok := sema_constant(s, first.index)
+	if !ok || index < 0 {
+		return position
+	}
+	return u64(index)
+}
+
+// sema_initializer checks the initializer of a declaration against its type.
+sema_initializer :: proc(s: ^Sema, symbol: SymbolId, type_id: TypeId, init: NodeId) {
+	_ = symbol
+	sema_init_value(s, type_id, init)
+}
+
+// sema_init_value checks one initializer for a value of a type, which may be a
+// braced list.
+sema_init_value :: proc(s: ^Sema, type_id: TypeId, init: NodeId) {
+	if init == NULL_NODE {
+		return
+	}
+	init_list, is_list := s.ast.nodes[init].data.(InitList)
+	if !is_list {
+		value := sema_value(s, init)
+		sema_check_assign(s, init, type_id, value, "initializer")
+		return
+	}
+	types := &s.pool.types
+	#partial switch data in types_get(types, type_id).data {
+	case ArrayType:
+		sema_init_array(s, data, init_list)
+	case RecordType:
+		sema_init_record(s, type_id, data, init_list)
+	case:
+		// A scalar in braces: int x = {1};
+		items := ast_list(s.ast, init_list.items)
+		if len(items) > 1 {
+			sema_error(s, init, "too many values for %s", type_string(s, type_id))
+		}
+		for item in items {
+			sema_init_value(s, type_id, s.ast.nodes[item].data.(InitItem).value)
+		}
+	}
+}
+
+@(private = "file")
+sema_init_array :: proc(s: ^Sema, array: ArrayType, init: InitList) {
+	position := u64(0)
+	for item in ast_list(s.ast, init.items) {
+		position = sema_init_item_index(s, item, position)
+		if array.kind == .Fixed && position >= array.count {
+			sema_error(s, item, "this array has only %d elements", array.count)
+			return
+		}
+		sema_init_value(s, array.element, s.ast.nodes[item].data.(InitItem).value)
+		position += 1
+	}
+}
+
+@(private = "file")
+sema_init_record :: proc(s: ^Sema, type_id: TypeId, record: RecordType, init: InitList) {
+	fields := types_fields(&s.pool.types, record)
+	position := 0
+	for item in ast_list(s.ast, init.items) {
+		data := s.ast.nodes[item].data.(InitItem)
+		position = sema_init_item_field(s, fields, item, position)
+		if position >= len(fields) {
+			sema_error(s, item, "%s has only %d member%s", type_string(s, type_id), len(fields), len(fields) == 1 ? "" : "s")
+			return
+		}
+		sema_init_value(s, fields[position].type, data.value)
+		position += 1
+	}
+}
+
+// sema_init_item_field is the member an item of an initializer list fills,
+// taking its designator into account.
+@(private = "file")
+sema_init_item_field :: proc(s: ^Sema, fields: []RecordField, item: NodeId, position: int) -> int {
+	designators := ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators)
+	if len(designators) == 0 {
+		return position
+	}
+	#partial switch data in s.ast.nodes[designators[0]].data {
+	case FieldDesignator:
+		name := pool_intern_string(s.pool, data.name)
+		for field, i in fields {
+			if field.name == name {
+				return i
+			}
+		}
+		sema_error(s, item, "there is no member named '%s'", data.name)
+	}
+	return position
+}

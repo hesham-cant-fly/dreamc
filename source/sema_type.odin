@@ -1,0 +1,458 @@
+package main
+
+import "core:fmt"
+import "core:strings"
+
+// Types of declarations: what a specifier-qualifier-list means, what a
+// declarator adds to it, and what a struct, union or enum defines. The types
+// themselves live in types.odin.
+
+// sema_specs_type is the type a declaration's specifiers give, before its
+// declarator is applied.
+sema_specs_type :: proc(s: ^Sema, specs: DeclSpecs) -> TypeId {
+	base := TYPE_NONE
+	if specs.type != NULL_NODE {
+		base = sema_type_spec(s, specs.type)
+	}
+	builtins := ast_list(s.ast, specs.builtins)
+	if len(builtins) > 0 {
+		if base != TYPE_NONE {
+			sema_error(s, specs.type, "two or more data types in the declaration")
+			return base
+		}
+		base = sema_builtin_type(s, builtins, specs.type)
+	}
+	if base == TYPE_NONE {
+		base = TYPE_INT
+	}
+	return types_qualified(&s.pool.types, base, specs.qualifiers)
+}
+
+// sema_type_spec is the type of the struct, union, enum, typedef name or
+// _Atomic type of a declaration.
+sema_type_spec :: proc(s: ^Sema, id: NodeId) -> TypeId {
+	#partial switch data in s.ast.nodes[id].data {
+	case StructType:
+		return sema_record_type(s, id, data)
+	case EnumType:
+		return sema_enum_type(s, id, data)
+	case TypedefName:
+		return sema_typedef_type(s, id, data)
+	case AtomicType:
+		return types_add_atomic(&s.pool.types, sema_type_name_type(s, data.type))
+	}
+	return TYPE_NONE
+}
+
+sema_typedef_type :: proc(s: ^Sema, id: NodeId, name: TypedefName) -> TypeId {
+	symbol := sema_lookup(s, pool_intern_string(s.pool, name.name))
+	if symbol == NO_SYMBOL || s.symbols[symbol].kind != .Typedef {
+		sema_error(s, id, "unknown type name '%s'", name.name)
+		return TYPE_INT
+	}
+	return s.symbols[symbol].type
+}
+
+// sema_type_name_type is the type of a type-name, as in a cast or sizeof.
+sema_type_name_type :: proc(s: ^Sema, id: NodeId) -> TypeId {
+	type_name := s.ast.nodes[id].data.(TypeName)
+	base := sema_specs_type(s, type_name.specs)
+	return sema_declarator_type(s, base, type_name.declarator)
+}
+
+// sema_declarator_type applies a declarator to the type its specifiers give.
+//
+// The declarator is read from the outside in, which is how C writes it: a '*'
+// wraps the type, and an array or function suffix is handed the type of what it
+// is attached to. "int (*a)[3]" is a pointer to an array because the pointer is
+// inside the parentheses and the array is outside them.
+sema_declarator_type :: proc(s: ^Sema, base: TypeId, declarator: NodeId) -> TypeId {
+	if declarator == NULL_NODE {
+		return base
+	}
+	data := s.ast.nodes[declarator].data.(Declarator)
+	type_id := base
+	for level in ast_list(s.ast, data.pointer) {
+		qualifiers := s.ast.nodes[level].data.(PointerLevel).qualifiers
+		type_id = types_add_pointer(&s.pool.types, type_id, qualifiers)
+	}
+	return sema_direct_type(s, type_id, data.direct)
+}
+
+sema_direct_type :: proc(s: ^Sema, base: TypeId, direct: NodeId) -> TypeId {
+	if direct == NULL_NODE {
+		return base
+	}
+	#partial switch data in s.ast.nodes[direct].data {
+	case IdentDeclarator:
+		return base
+	case ParenDeclarator:
+		return sema_declarator_type(s, base, data.inner)
+	case ArrayDeclarator:
+		return sema_direct_type(s, sema_array_type(s, base, direct, data), data.element)
+	case FuncDeclarator:
+		return sema_direct_type(s, sema_function_type(s, base, data), data.result)
+	}
+	return base
+}
+
+// sema_array_type builds the array type an array declarator declares, with the
+// element type it is given.
+sema_array_type :: proc(s: ^Sema, element: TypeId, id: NodeId, array: ArrayDeclarator) -> TypeId {
+	if array.is_star {
+		return types_add_variable_array(&s.pool.types, element)
+	}
+	if array.size == NULL_NODE {
+		return types_add_incomplete_array(&s.pool.types, element)
+	}
+	count, ok := sema_constant(s, array.size)
+	if !ok {
+		// A variable length array, allowed at block scope (6.7.5.2).
+		return types_add_variable_array(&s.pool.types, element)
+	}
+	if count < 0 {
+		sema_error(s, id, "an array cannot have a negative size")
+		return types_add_incomplete_array(&s.pool.types, element)
+	}
+	if !type_is_complete(&s.pool.types, element) {
+		sema_error(s, id, "an array element type must be complete")
+	}
+	return types_add_array(&s.pool.types, element, u64(count))
+}
+
+// sema_function_type builds the function type a function declarator declares,
+// with the result type it is given.
+sema_function_type :: proc(s: ^Sema, result: TypeId, function: FuncDeclarator) -> TypeId {
+	params := make([dynamic]TypeId, context.temp_allocator)
+	has_prototype := true
+	for param in ast_list(s.ast, function.params) {
+		param_decl := s.ast.nodes[param].data.(ParamDecl)
+		base := sema_specs_type(s, param_decl.specs)
+		type_id := sema_declarator_type(s, base, param_decl.declarator)
+		if param_decl.declarator == NULL_NODE && len(ast_list(s.ast, function.params)) == 1 && type_is_void(&s.pool.types, type_id) {
+			// "(void)" is a function with no parameters.
+			break
+		}
+		append(&params, type_decay(&s.pool.types, type_id))
+	}
+	if len(ast_list(s.ast, function.old_names)) > 0 {
+		has_prototype = false
+	}
+	if type_is_array(&s.pool.types, result) {
+		sema_error(s, function.result, "a function cannot return an array")
+	}
+	if type_is_function(&s.pool.types, result) {
+		sema_error(s, function.result, "a function cannot return a function")
+	}
+	return types_add_function(&s.pool.types, result, params[:], function.is_variadic, has_prototype)
+}
+
+// ---------------------------------------------------------------------------
+// Struct, union and enum types
+// ---------------------------------------------------------------------------
+
+// sema_record_type is the type of a struct or union specifier, defining the
+// body the first time it is seen.
+sema_record_type :: proc(s: ^Sema, id: NodeId, record: StructType) -> TypeId {
+	kind := record.kind == .Union ? RecordKind.Union : RecordKind.Struct
+	name := pool_intern_string(s.pool, record.name)
+	if !record.has_body {
+		if existing, ok := s.tags[name]; ok {
+			return existing
+		}
+		// A forward declaration, complete only once the body is seen.
+		type_id := types_add_record(&s.pool.types, kind, name)
+		s.tags[name] = type_id
+		return type_id
+	}
+	type_id, exists := s.tags[name]
+	if !exists {
+		type_id = types_add_record(&s.pool.types, kind, name)
+		s.tags[name] = type_id
+	} else if type_is_complete(&s.pool.types, type_id) {
+		sema_error(s, id, "%s '%s' is defined twice", kind == .Union ? "union" : "struct", record.name)
+		return type_id
+	}
+	fields := sema_record_fields(s, record)
+	types_complete_record(&s.pool.types, type_id, fields[:])
+	return type_id
+}
+
+// sema_record_fields lays out the members of a struct or union body.
+sema_record_fields :: proc(s: ^Sema, record: StructType) -> [dynamic]RecordField {
+	fields := make([dynamic]RecordField)
+	for member in ast_list(s.ast, record.members) {
+		#partial switch data in s.ast.nodes[member].data {
+		case FieldDecl:
+			base := sema_specs_type(s, data.specs)
+			sema_fields(s, &fields, member, base, data)
+		case StaticAssert:
+			sema_static_assert(s, data)
+		}
+	}
+	return fields
+}
+
+// sema_fields adds the members of one field declaration to the fields of a
+// struct or union.
+sema_fields :: proc(s: ^Sema, fields: ^[dynamic]RecordField, id: NodeId, base: TypeId, field_decl: FieldDecl) {
+	for field in ast_list(s.ast, field_decl.fields) {
+		data := s.ast.nodes[field].data.(Field)
+		type_id := sema_declarator_type(s, base, data.declarator)
+		name := NULL_STRING
+		if data.declarator != NULL_NODE {
+			name, _ = declarator_name(s.ast, s.pool, data.declarator)
+		}
+		bit_width: i32 = -1
+		if data.bit_width != NULL_NODE {
+			width, ok := sema_constant(s, data.bit_width)
+			if !ok {
+				sema_error(s, data.bit_width, "a bit-field width must be an integer constant")
+			} else if !type_is_integer(&s.pool.types, type_id) {
+				sema_error(s, field, "a bit-field must have an integer type")
+			} else {
+				bit_width = i32(width)
+			}
+		}
+		append(fields, RecordField{name = name, type = type_id, bit_width = bit_width})
+	}
+	_ = id
+}
+
+// sema_enum_type is the type of an enum specifier, with its enumerators defined
+// as symbols of type int.
+sema_enum_type :: proc(s: ^Sema, id: NodeId, enum_type: EnumType) -> TypeId {
+	name := pool_intern_string(s.pool, enum_type.name)
+	if !enum_type.has_body {
+		if existing, ok := s.tags[name]; ok {
+			return existing
+		}
+		type_id := types_add_enum(&s.pool.types, name, TYPE_INT, nil)
+		s.tags[name] = type_id
+		return type_id
+	}
+	enumerators := make([dynamic]EnumConstant)
+	next: i64 = 0
+	for enumerator_id in ast_list(s.ast, enum_type.enumerators) {
+		enumerator := s.ast.nodes[enumerator_id].data.(Enumerator)
+		value := next
+		if enumerator.value != NULL_NODE {
+			constant, ok := sema_constant(s, enumerator.value)
+			if !ok {
+				sema_error(s, enumerator.value, "an enumerator value must be an integer constant")
+			} else {
+				value = constant
+			}
+		}
+		next = value + 1
+		name_id := pool_intern_string(s.pool, enumerator.name)
+		sema_define(s, Symbol{
+			name  = name_id,
+			kind  = .Enumerator,
+			type  = TYPE_INT,
+			decl  = enumerator_id,
+			value = value,
+		})
+		append(&enumerators, EnumConstant{name = name_id, value = value})
+	}
+	type_id := types_add_enum(&s.pool.types, name, TYPE_INT, enumerators[:])
+	s.tags[name] = type_id
+	return type_id
+}
+
+// ---------------------------------------------------------------------------
+// Builtin type keywords
+// ---------------------------------------------------------------------------
+
+// sema_builtin_type combines the builtin type keywords of a declaration, as in
+// "unsigned long long int", into one type (6.7.2).
+sema_builtin_type :: proc(s: ^Sema, builtins: []NodeId, span_node: NodeId) -> TypeId {
+	counts: [BuiltinType]int
+	for id in builtins {
+		counts[s.ast.nodes[id].data.(BuiltinSpec).type] += 1
+	}
+	signed := counts[.Signed] > 0
+	unsigned := counts[.Unsigned] > 0
+	if signed && unsigned {
+		sema_error(s, span_node, "a type cannot be both signed and unsigned")
+		return TYPE_INT
+	}
+	if counts[.Void] > 0 {
+		return TYPE_VOID
+	}
+	if counts[.Bool] > 0 {
+		return TYPE_BOOL
+	}
+	if counts[.Complex] > 0 {
+		return sema_complex_type(s, counts, span_node)
+	}
+	if counts[.Float] > 0 {
+		return TYPE_FLOAT
+	}
+	if counts[.Double] > 0 {
+		if counts[.Long] > 0 {
+			return TYPE_LDOUBLE
+		}
+		return TYPE_DOUBLE
+	}
+	if counts[.Char] > 0 {
+		return sema_char_type(signed, unsigned)
+	}
+	if counts[.Short] > 0 {
+		return unsigned ? TYPE_USHORT : TYPE_SHORT
+	}
+	switch counts[.Long] {
+	case 0:
+	case 1:
+		return unsigned ? TYPE_ULONG : TYPE_LONG
+	case:
+		return unsigned ? TYPE_ULLONG : TYPE_LLONG
+	}
+	return unsigned ? TYPE_UINT : TYPE_INT
+}
+
+@(private = "file")
+sema_char_type :: proc(signed, unsigned: bool) -> TypeId {
+	if signed {
+		return TYPE_SCHAR
+	}
+	if unsigned {
+		return TYPE_UCHAR
+	}
+	return TYPE_CHAR
+}
+
+@(private = "file")
+sema_complex_type :: proc(s: ^Sema, counts: [BuiltinType]int, span_node: NodeId) -> TypeId {
+	if counts[.Double] > 0 {
+		if counts[.Long] > 0 {
+			return TYPE_COMPLEX_LDOUBLE
+		}
+		return TYPE_COMPLEX_DOUBLE
+	}
+	if counts[.Float] > 0 {
+		return TYPE_COMPLEX_FLOAT
+	}
+	sema_error(s, span_node, "_Complex needs float, double or long double")
+	return TYPE_COMPLEX_DOUBLE
+}
+
+// ---------------------------------------------------------------------------
+// Types as text, for diagnostics
+// ---------------------------------------------------------------------------
+
+type_string :: proc(s: ^Sema, id: TypeId) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	write_type_string(&b, s, id)
+	return strings.to_string(b)
+}
+
+@(private = "file")
+write_type_string :: proc(b: ^strings.Builder, s: ^Sema, id: TypeId) {
+	if id == TYPE_NONE {
+		strings.write_string(b, "<none>")
+		return
+	}
+	types := &s.pool.types
+	t := types_get(types, id)
+	write_qualifiers_string(b, t.qualifiers)
+	#partial switch data in t.data {
+	case VoidType:
+		strings.write_string(b, "void")
+	case BoolType:
+		strings.write_string(b, "_Bool")
+	case IntType:
+		strings.write_string(b, int_type_string(data))
+	case FloatType:
+		strings.write_string(b, float_type_string(data))
+	case ComplexType:
+		strings.write_string(b, "_Complex ")
+		strings.write_string(b, float_type_string(FloatType{kind = data.kind}))
+	case PointerType:
+		write_type_string(b, s, data.pointee)
+		strings.write_string(b, " *")
+	case ArrayType:
+		write_type_string(b, s, data.element)
+		if data.kind == .Fixed {
+			fmt.sbprintf(b, "[%d]", data.count)
+		} else {
+			strings.write_string(b, "[]")
+		}
+	case FunctionType:
+		write_type_string(b, s, data.result)
+		strings.write_string(b, " (")
+		for param, i in types_params(types, data) {
+			if i > 0 {
+				strings.write_string(b, ", ")
+			}
+			write_type_string(b, s, param)
+		}
+		if data.is_variadic {
+			strings.write_string(b, ", ...")
+		}
+		strings.write_string(b, ")")
+	case RecordType:
+		record := types_record(types, data)
+		keyword := record.kind == .Union ? "union" : "struct"
+		if record.name == NULL_STRING {
+			fmt.sbprintf(b, "%s <anonymous>", keyword)
+		} else {
+			fmt.sbprintf(b, "%s %s", keyword, pool_string(s.pool, record.name))
+		}
+	case EnumeratedType:
+		e := types_enum(types, data)
+		if e.name == NULL_STRING {
+			strings.write_string(b, "enum <anonymous>")
+		} else {
+			fmt.sbprintf(b, "enum %s", pool_string(s.pool, e.name))
+		}
+	case AtomicOf:
+		strings.write_string(b, "_Atomic(")
+		write_type_string(b, s, data.inner)
+		strings.write_string(b, ")")
+	}
+}
+
+@(private = "file")
+write_qualifiers_string :: proc(b: ^strings.Builder, qualifiers: TypeQualifiers) {
+	if .Const in qualifiers {
+		strings.write_string(b, "const ")
+	}
+	if .Volatile in qualifiers {
+		strings.write_string(b, "volatile ")
+	}
+	if .Restrict in qualifiers {
+		strings.write_string(b, "restrict ")
+	}
+}
+
+int_type_string :: proc(int: IntType) -> string {
+	if int.is_plain_char {
+		return "char"
+	}
+	switch int.kind {
+	case .Char:
+		return int.is_signed ? "signed char" : "unsigned char"
+	case .Short:
+		return int.is_signed ? "short" : "unsigned short"
+	case .Int:
+		return int.is_signed ? "int" : "unsigned int"
+	case .Long:
+		return int.is_signed ? "long" : "unsigned long"
+	case .LongLong:
+		return int.is_signed ? "long long" : "unsigned long long"
+	}
+	return "int"
+}
+
+float_type_string :: proc(float: FloatType) -> string {
+	switch float.kind {
+	case .Float:
+		return "float"
+	case .Double:
+		return "double"
+	case .LongDouble:
+		return "long double"
+	}
+	return "double"
+}

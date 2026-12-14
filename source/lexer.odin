@@ -816,6 +816,11 @@ scan_identifier :: proc(lexer: ^Lexer, start: int) -> (Token, bool) {
 // the identifier is over, and valid is false when the character was reported.
 @(private = "file")
 scan_ident_character :: proc(lexer: ^Lexer, start: int) -> (more, valid: bool) {
+	// A backslash-newline is deleted before the source is cut into tokens, so it
+	// may stand in the middle of a name (5.1.1.2).
+	if skip_continuation(lexer) {
+		return true, true
+	}
 	c := at(lexer)
 	first := lexer.pos == start
 	switch {
@@ -873,9 +878,10 @@ scan_ident_ucn :: proc(lexer: ^Lexer, first: bool) -> bool {
 @(private = "file")
 finish_identifier :: proc(lexer: ^Lexer, start: int) -> Token {
 	text := lexer.source[start:lexer.pos]
-	token := make_token(lexer, token_keyword(text), start, lexer.pos)
+	name := intern_identifier(lexer, text)
+	token := make_token(lexer, token_keyword(pool_string(lexer.pool, name)), start, lexer.pos)
 	if token.kind == .Identifier {
-		token.name = intern_identifier(lexer, text)
+		token.name = name
 	}
 	return token
 }
@@ -891,7 +897,9 @@ intern_identifier :: proc(lexer: ^Lexer, text: string) -> StringId {
 	b := strings.builder_make()
 	defer strings.builder_destroy(&b)
 	for i := 0; i < len(text); {
-		if text[i] == '\\' {
+		if text[i] == '\\' && i + 1 < len(text) && (text[i + 1] == '\n' || text[i + 1] == '\r') {
+			i += text[i + 1] == '\n' ? 2 : 3
+		} else if text[i] == '\\' {
 			length := text[i + 1] == 'u' ? 4 : 8
 			value: u32
 			for digit in text[i + 2:i + 2 + length] {

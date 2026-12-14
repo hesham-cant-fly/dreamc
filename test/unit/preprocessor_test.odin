@@ -66,12 +66,14 @@ expect_pp_error :: proc(t: ^testing.T, source, fragment: string, loc := #caller_
 
 @(test)
 test_lexer_line_and_space_flags :: proc(t: ^testing.T) {
+	// The backslash-newline after d is deleted before the source is cut into
+	// tokens, so d and e are one name (5.1.1.2).
 	tokens := lex_all("a b\n  c /* x */ d\\\ne\n/* */ f")
 	defer delete(tokens)
-	// a, b, c, d, e, f
-	testing.expect_value(t, len(tokens), 6)
-	want_line_start := [?]bool{true, false, true, false, false, true}
-	want_space := [?]bool{false, true, true, true, false, true}
+	// a, b, c, de, f
+	testing.expect_value(t, len(tokens), 5)
+	want_line_start := [?]bool{true, false, true, false, true}
+	want_space := [?]bool{false, true, true, true, true}
 	for token, i in tokens {
 		testing.expectf(t, token.at_line_start == want_line_start[i], "token %d at_line_start", i)
 		testing.expectf(t, token.space_before == want_space[i], "token %d space_before", i)

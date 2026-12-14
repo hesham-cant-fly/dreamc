@@ -601,3 +601,37 @@ sema_reports_the_address_of_a_register_object :: proc(t: ^testing.T) {
 	defer delete(report3)
 	testing.expectf(t, ok3, "%s", report3)
 }
+
+@(test)
+sema_register_array_decays_only_where_it_may :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// An array declared register has no address to decay to when its value is
+	// taken, but indexing it needs none, so that stays allowed (6.5.3.2p1).
+	report, ok := check_source(&f, "int main(void) { register int a[2]; int *p = a; return *p; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "the address of an object declared register cannot be taken"))
+	parse_fixture_destroy(&f)
+	report2, ok2 := check_source(&f, "int main(void) { register int a[2]; a[0] = 1; return a[0]; }\n")
+	defer delete(report2)
+	testing.expectf(t, ok2, "%s", report2)
+}
+
+@(test)
+sema_reports_subtracting_incompatible_pointers :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// The difference is counted in elements, so both pointers have to point at
+	// compatible types (6.5.6p3).
+	report, ok := check_source(&f, "int main(void) { int a[2]; char *c = 0; return (int)(c - a); }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "the two pointers of a subtraction must point at compatible types"))
+	parse_fixture_destroy(&f)
+	// Pointers to the same type, and a void pointer with any object pointer, stay
+	// accepted.
+	report2, ok2 := check_source(&f, "int main(void) { int a[2]; int *p = a; void *v = p; return (int)(p - a) + (int)(v - v); }\n")
+	defer delete(report2)
+	testing.expectf(t, ok2, "%s", report2)
+}

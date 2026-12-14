@@ -400,10 +400,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    narrowing conversion (char += 257 wraps), the comma operator (6.5.10 to 6.5.14)
 ** DONE _Generic selects the association the checker chose (6.5.1.1)
 ** DONE The address of an object declared register, and of a member of one, is
-   reported, which the rule forbids (6.5.3.2p1). What is still accepted is the
-   pointer a register *array* decays to when it is assigned or passed, which gcc
-   reports: the decay happens in the checker before it knows the context, so it is
-   recorded here rather than half fixed
+   reported, which the rule forbids (6.5.3.2p1), and so is the pointer a register
+   array decays to when its value is taken. Indexing a register array needs no
+   address of it as a value, so that stays allowed, which is where gcc draws the
+   line too
+** DONE Subtracting two pointers that do not point at compatible types is reported,
+   since the difference is counted in elements of one of them (6.5.6p3); a void
+   pointer stands for any object pointer, as it does in an assignment
 ** DONE Assignment to a const object, to a member of one, through a pointer to one,
    to an array, to a function result and to the result of an assignment; '++' and
    '--' of a const object; '%' '&' '|' '^' '~' and a shift on a floating value; a

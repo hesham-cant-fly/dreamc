@@ -24,7 +24,14 @@ sema_expr :: proc(s: ^Sema, node: NodeId) -> TypeId {
 // sema_value is the type an expression has in a context that takes its value,
 // where an array or a function becomes a pointer.
 sema_value :: proc(s: ^Sema, node: NodeId) -> TypeId {
-	return type_decay(&s.pool.types, sema_expr(s, node))
+	type_id := sema_expr(s, node)
+	// An array becomes a pointer to its first element here, which is its address,
+	// and an object declared register has none to give. Indexing it does not come
+	// through here, so "a[0]" of a register array is still allowed (6.5.3.2p1).
+	if type_is_array(&s.pool.types, type_id) && sema_is_register_object(s, node) {
+		sema_error(s, node, "the address of an object declared register cannot be taken")
+	}
+	return type_decay(&s.pool.types, type_id)
 }
 
 sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
@@ -214,7 +221,10 @@ sema_string_literal_type :: proc(s: ^Sema, literal: StringLiteral) -> TypeId {
 // ---------------------------------------------------------------------------
 
 sema_index_expr :: proc(s: ^Sema, node: NodeId, expression: IndexExpr) -> TypeId {
-	array := sema_value(s, expression.array)
+	// The base is checked without the decay an array takes on elsewhere: indexing a
+	// register array needs no address of it as a value, and C allows it (6.5.2.1,
+	// 6.5.3.2p1).
+	array := type_decay(&s.pool.types, sema_expr(s, expression.array))
 	index := sema_value(s, expression.index)
 	// "a[1]" and "1[a]" are the same expression: one of the two is the array and
 	// the other the index, whichever way round they were written (6.5.2.1).
@@ -645,6 +655,11 @@ sema_additive :: proc(s: ^Sema, node: NodeId, op: BinaryOp, left, right: TypeId)
 		}
 	} else {
 		if left_pointer && right_pointer {
+			// The difference is counted in elements of the type they point at, so
+			// both have to point at compatible types (6.5.6p3).
+			if !sema_pointers_compatible(s, left, right) {
+				sema_error(s, node, "the two pointers of a subtraction must point at compatible types")
+			}
 			return TYPE_LONG
 		}
 		if left_pointer && type_is_integer(types, right) {
@@ -652,6 +667,24 @@ sema_additive :: proc(s: ^Sema, node: NodeId, op: BinaryOp, left, right: TypeId)
 		}
 	}
 	return sema_arithmetic(s, node, left, right)
+}
+
+// sema_pointers_compatible says whether two pointer types point at compatible
+// types, which a subtraction and a comparison need. A void pointer stands for any
+// object pointer, as it does in an assignment.
+sema_pointers_compatible :: proc(s: ^Sema, left, right: TypeId) -> bool {
+	types := &s.pool.types
+	left_pointer, left_ok := types_get(types, type_strip_atomic(types, left)).data.(PointerType)
+	right_pointer, right_ok := types_get(types, type_strip_atomic(types, right)).data.(PointerType)
+	if !left_ok || !right_ok {
+		return false
+	}
+	if type_same_unqualified(types, left_pointer.pointee, right_pointer.pointee) {
+		return true
+	}
+	_, left_void := types_get(types, type_strip_atomic(types, left_pointer.pointee)).data.(VoidType)
+	_, right_void := types_get(types, type_strip_atomic(types, right_pointer.pointee)).data.(VoidType)
+	return left_void || right_void
 }
 
 // sema_check_comparison checks the operands of a comparison: two numbers, two

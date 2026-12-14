@@ -286,8 +286,21 @@ x86_symbol_of :: proc(f: ^X86, declarator: NodeId) -> SymbolId {
 	return NO_SYMBOL
 }
 
-// x86_spill_parameters copies the argument registers into the slots of the
-// parameters.
+// ParameterState is where the parameters of a function are read from: the next
+// integer register, the next floating point register, and the next byte of the
+// stack arguments, which start above the return address and the saved frame
+// pointer.
+@(private = "file")
+ParameterState :: struct {
+	integers: int,
+	floats:   int,
+	stack:    int,
+	// spilled is set once an argument went on the stack. The ABI fills the
+	// registers from the first arguments, so everything after that one is on the
+	// stack too, and the caller decided the same way (x86_call_register_count).
+	spilled:  bool,
+}
+
 @(private = "file")
 x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 	node := sema_function_declarator(f.c.sema, function.declarator)
@@ -295,33 +308,97 @@ x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 		return
 	}
 	declarator := f.c.ast.nodes[node].data.(FuncDeclarator)
-	// The integer and the floating point arguments have their own registers.
-	integers := 0
-	floats := 0
+	state := ParameterState{stack = 16}
 	for param in ast_list(f.c.ast, declarator.params) {
 		param_decl := f.c.ast.nodes[param].data.(ParamDecl)
 		symbol := x86_symbol_of(f, param_decl.declarator)
-		if symbol == NO_SYMBOL {
-			continue
+		if symbol != NO_SYMBOL {
+			x86_spill_parameter(f, symbol, &state)
 		}
-		type_id := f.c.sema.symbols[symbol].type
-		if x86_is_float(&f.c.pool.types, type_id) {
-			x86_emit(f, "movsd %s, %%xmm0", X86_FLOAT_ARG_REGS[floats])
-			x86_store_float_local(f, type_id, symbol)
-			floats += 1
-			continue
-		}
-		if integers < len(X86_ARG_REGS) {
-			x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[integers])
-		} else {
-			// The rest of the arguments are on the stack, above the return
-			// address and the saved frame pointer.
-			offset := 16 + (integers - len(X86_ARG_REGS)) * 8
-			x86_emit(f, "movq %d(%%rbp), %%rax", offset)
-		}
-		x86_store_local(f, type_id, symbol)
-		integers += 1
 	}
+}
+
+// x86_spill_parameter stores one parameter in its slot, from the register or the
+// stack place the ABI gives it.
+@(private = "file")
+x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
+	type_id := f.c.sema.symbols[symbol].type
+	if size := x86_by_value_size(f, type_id); size > 0 {
+		x86_spill_aggregate(f, symbol, size, state)
+		return
+	}
+	if !state.spilled && x86_is_float(&f.c.pool.types, type_id) && state.floats < len(X86_FLOAT_ARG_REGS) {
+		x86_emit(f, "movsd %s, %%xmm0", X86_FLOAT_ARG_REGS[state.floats])
+		x86_store_float_local(f, type_id, symbol)
+		state.floats += 1
+		return
+	}
+	if !state.spilled && state.integers < len(X86_ARG_REGS) {
+		x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[state.integers])
+		state.integers += 1
+	} else {
+		state.spilled = true
+		x86_emit(f, "movq %d(%%rbp), %%rax", state.stack)
+		state.stack += 8
+	}
+	x86_store_local(f, type_id, symbol)
+}
+
+// x86_spill_aggregate stores an aggregate parameter: one eightbyte from each
+// register it came in, or its bytes copied down from the stack of the caller.
+@(private = "file")
+x86_spill_aggregate :: proc(f: ^X86, symbol: SymbolId, size: int, state: ^ParameterState) {
+	count, in_registers := x86_by_value_registers(size)
+	slot := int(f.frame[symbol])
+	if !state.spilled && in_registers && state.integers + count <= len(X86_ARG_REGS) {
+		for k in 0 ..< count {
+			x86_emit(f, "movq %s, -%d(%%rbp)", X86_ARG_REGS[state.integers], slot - k * 8)
+			state.integers += 1
+		}
+		return
+	}
+	state.spilled = true
+	// A slot holds the object from its low byte at -slot upward, so byte k of the
+	// object is at -(slot - k). The bytes are copied one at a time because the
+	// size need not be a multiple of eight and the last bytes must not be read
+	// from past the argument.
+	for k in 0 ..< size {
+		x86_emit(f, "movb %d(%%rbp), %%al", state.stack + k)
+		x86_emit(f, "movb %%al, -%d(%%rbp)", slot - k)
+	}
+	state.stack += size
+}
+
+// ---------------------------------------------------------------------------
+// Aggregates passed by value (System V ABI 3.2.3)
+// ---------------------------------------------------------------------------
+
+// X86_BY_VALUE_MAX is the largest aggregate the ABI passes in registers: two
+// eightbytes. A bigger one goes on the stack whole.
+X86_BY_VALUE_MAX :: 16
+
+// x86_by_value_size is the size of an aggregate passed by value, in whole
+// eightbytes, and 0 for anything else: a number, a pointer, an array or a
+// function, which decay to a pointer before a call sees them.
+x86_by_value_size :: proc(f: ^X86, type_id: TypeId) -> int {
+	types := &f.c.pool.types
+	value := type_strip_atomic(types, type_id)
+	if _, is_record := types_get(types, value).data.(RecordType); !is_record {
+		return 0
+	}
+	return int(align_up(type_size(types, value), 8))
+}
+
+// x86_by_value_registers says how many integer registers an aggregate of this
+// size takes, and false when it goes on the stack instead. The ABI puts the
+// eightbytes of a struct that holds only floats in the SSE registers; this
+// backend moves every eightbyte in an integer register, and both sides of a call
+// are built here, so the two sides agree on the bits either way.
+x86_by_value_registers :: proc(size: int) -> (count: int, ok: bool) {
+	if size > X86_BY_VALUE_MAX {
+		return 0, false
+	}
+	return size / 8, true
 }
 
 // ---------------------------------------------------------------------------

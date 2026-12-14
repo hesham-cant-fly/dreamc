@@ -635,47 +635,127 @@ x86_cond :: proc(f: ^X86, expression: CondExpr) {
 
 // x86_call writes a call: the arguments go right to left, so that the ones that
 // do not fit in a register end up in the right order on the stack, then the
-// first six are popped into their registers.
+// first ones are popped into their registers.
 x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	args := ast_list(f.c.ast, expression.args)
 	popped := x86_call_register_count(f, args)
 	// Whatever is left over goes on the stack, and the stack is padded so that
 	// it is 16 byte aligned at the call.
-	left_over := len(args) - popped
-	padding := left_over % 2 == 1 ? 8 : 0
+	stack_bytes := x86_call_stack_bytes(f, args[popped:])
+	padding := stack_bytes % 16 == 8 ? 8 : 0
 	if padding > 0 {
 		x86_emit(f, "subq $8, %%rsp")
 	}
-	// Right to left, so that the arguments are in the right order when they are
-	// popped into their registers.
-	index := len(args)
-	for index > 0 {
-		index -= 1
-		type_id := f.c.ast.nodes[args[index]].type
-		if x86_is_float(&f.c.pool.types, type_id) {
-			x86_expr_as_double(f, args[index])
-			x86_push_double(f)
-			continue
-		}
-		x86_expr(f, args[index])
-		x86_emit(f, "pushq %%rax")
+	// Every argument is pushed, right to left, so that they are in the right order
+	// when the first ones are popped into their registers; what is left on the
+	// stack is where the ABI wants the arguments that do not fit.
+	for index := len(args); index > 0; index -= 1 {
+		x86_push_argument(f, args[index - 1])
 	}
 	x86_load_arguments(f, args, popped, node)
 	x86_emit(f, "call %s", x86_callee_name(f, expression.callee))
-	if left_over + padding/8 > 0 {
-		x86_emit(f, "addq $%d, %%rsp", left_over * 8 + padding)
+	if stack_bytes + padding > 0 {
+		x86_emit(f, "addq $%d, %%rsp", stack_bytes + padding)
 	}
+}
+
+// x86_push_argument puts one argument on the stack for a call.
+@(private = "file")
+x86_push_argument :: proc(f: ^X86, arg: NodeId) {
+	type_id := f.c.ast.nodes[arg].type
+	if size := x86_by_value_size(f, type_id); size > 0 {
+		x86_push_by_value(f, arg, size)
+		return
+	}
+	if x86_is_float(&f.c.pool.types, type_id) {
+		x86_expr_as_double(f, arg)
+		x86_push_double(f)
+		return
+	}
+	x86_expr(f, arg)
+	x86_emit(f, "pushq %%rax")
+}
+
+// x86_push_by_value puts an aggregate on the stack for a call: one eightbyte in
+// a register each, or its bytes copied onto the stack when the ABI wants it in
+// memory. The high eightbyte is pushed first, since the registers are filled by
+// popping.
+@(private = "file")
+x86_push_by_value :: proc(f: ^X86, node: NodeId, size: int) {
+	x86_addr(f, node)
+	count, in_registers := x86_by_value_registers(size)
+	if !in_registers {
+		x86_copy_onto_stack(f, size)
+		return
+	}
+	for i := count - 1; i >= 0; i -= 1 {
+		x86_emit(f, "pushq %d(%%rax)", i * 8)
+	}
+}
+
+// x86_copy_onto_stack copies size bytes from the address in %rax to fresh space
+// on the stack, rounded up to whole eightbytes. The copy is exact: a struct of
+// twelve bytes does not read four bytes past its end.
+@(private = "file")
+x86_copy_onto_stack :: proc(f: ^X86, size: int) {
+	x86_emit(f, "subq $%d, %%rsp", int(align_up(u64(size), 8)))
+	x86_emit(f, "movq %%rax, %%r10")
+	offset := 0
+	for size - offset >= 8 {
+		x86_emit(f, "movq %d(%%r10), %%r11", offset)
+		x86_emit(f, "movq %%r11, %d(%%rsp)", offset)
+		offset += 8
+	}
+	for size - offset >= 4 {
+		x86_emit(f, "movl %d(%%r10), %%r11d", offset)
+		x86_emit(f, "movl %%r11d, %d(%%rsp)", offset)
+		offset += 4
+	}
+	for size - offset >= 2 {
+		x86_emit(f, "movw %d(%%r10), %%r11w", offset)
+		x86_emit(f, "movw %%r11w, %d(%%rsp)", offset)
+		offset += 2
+	}
+	if size - offset == 1 {
+		x86_emit(f, "movb %d(%%r10), %%r11b", offset)
+		x86_emit(f, "movb %%r11b, %d(%%rsp)", offset)
+	}
+}
+
+// x86_call_stack_bytes is how many bytes the arguments that do not fit in
+// registers take on the stack.
+@(private = "file")
+x86_call_stack_bytes :: proc(f: ^X86, args: []NodeId) -> int {
+	total := 0
+	for arg in args {
+		if size := x86_by_value_size(f, f.c.ast.nodes[arg].type); size > 0 {
+			total += size
+			continue
+		}
+		total += 8
+	}
+	return total
 }
 
 // x86_call_register_count is how many arguments fit in registers, counting from
 // the first: an integer and a floating point argument have their own sequence,
 // so a call can run out of one and still have room in the other, and everything
-// from there on goes on the stack.
+// from there on goes on the stack. An aggregate takes as many integer registers
+// as it has eightbytes, and none at all when it is too big for them.
 x86_call_register_count :: proc(f: ^X86, args: []NodeId) -> int {
 	integers := 0
 	floats := 0
 	for arg, i in args {
-		if x86_is_float(&f.c.pool.types, f.c.ast.nodes[arg].type) {
+		type_id := f.c.ast.nodes[arg].type
+		if size := x86_by_value_size(f, type_id); size > 0 {
+			count, in_registers := x86_by_value_registers(size)
+			if !in_registers || integers + count > len(X86_ARG_REGS) {
+				return i
+			}
+			integers += count
+			continue
+		}
+		if x86_is_float(&f.c.pool.types, type_id) {
 			if floats >= len(X86_FLOAT_ARG_REGS) {
 				return i
 			}
@@ -696,7 +776,16 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId) {
 	integers := 0
 	floats := 0
 	for arg in args[:count] {
-		if x86_is_float(&f.c.pool.types, f.c.ast.nodes[arg].type) {
+		type_id := f.c.ast.nodes[arg].type
+		if size := x86_by_value_size(f, type_id); size > 0 {
+			eightbytes, _ := x86_by_value_registers(size)
+			for _ in 0 ..< eightbytes {
+				x86_emit(f, "popq %s", X86_ARG_REGS[integers])
+				integers += 1
+			}
+			continue
+		}
+		if x86_is_float(&f.c.pool.types, type_id) {
 			x86_emit(f, "movsd (%%rsp), %s", X86_FLOAT_ARG_REGS[floats])
 			x86_emit(f, "addq $8, %%rsp")
 			floats += 1
@@ -707,6 +796,8 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId) {
 	}
 	_ = node
 }
+
+
 
 // x86_callee_name is the symbol a call goes to. Only direct calls to a named
 // function are supported for now.

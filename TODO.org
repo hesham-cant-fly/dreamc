@@ -1,5 +1,19 @@
 #+TITLE: dreamc TODO
 
+* Where the work stands (restart note)
+** DONE Predefined macros, structs by value, function pointers, compound literals
+** NEXT Bit-fields. CONFORMANCE.org has them under 6.7 as DONE for the layout, but
+   codegen still reports an error. The layout in types_layout.odin knows the width
+   of each bit-field (RecordField.bit_width) but not where it sits in its storage
+   unit, so the first step is to record the bit offset of every field there, then
+   read with a shift and a sign or zero extension from the width, and write with a
+   read-modify-write of the same unit.
+** NEXT After that, in the order main gave: nested aggregate initializers and a
+   designator that moves to another member, VLAs, long double and _Complex,
+   float/integer casts, address constants, hex float values, K&R definitions,
+   then #line, _Pragma, #pragma, -isystem. After C99 is all DONE, C11 behind
+   --std=c99 and --std=c11 with a second section in CONFORMANCE.org.
+
 * Lexer
 ** TODO Preprocessor support
 *** TODO -isystem (not added: only -I was wanted for now)

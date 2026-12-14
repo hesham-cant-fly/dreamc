@@ -10,9 +10,8 @@
    and the freestanding library note.
 ** DONE A thread-local object of any size takes its initial value, braced lists
    included.
-** TODO A char array initialized from a string literal ("char name[4] = \"abc\";")
-   is refused: the checker will not take a string for an array of char. That is
-   C99 6.7.8p14 and it is missing from CONFORMANCE.org as well.
+** DONE A char array initialized from a string literal (6.7.8p14), with the size
+   taken from the string when the array has none, in a local and in a global.
 ** DONE A fence and the memory orders: __atomic_thread_fence is an mfence,
    __atomic_signal_fence is a compiler barrier with nothing to emit, and the six
    memory_order names are predefined under C11, since there is no <stdatomic.h>

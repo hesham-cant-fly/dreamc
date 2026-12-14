@@ -36,6 +36,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    the way this backend holds long double, so the distance between the halves is
    the size of one real of the value's kind
 ** DONE Structures, unions, enumerations, pointers, arrays, function types
+** DONE An array of char initialized from a string literal, with or without a size
+   written for it (6.7.8p14): the characters fill the array, the null that ends
+   them goes in when there is room, and a string longer than the array is reported
 ** DONE Flexible array members: a member of unknown size is laid out as taking no
    room, so it is reached at the end of the object the struct starts, and the
    checker reports one that is not the last member or has nothing before it

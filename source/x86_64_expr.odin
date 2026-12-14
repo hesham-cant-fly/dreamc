@@ -1019,6 +1019,10 @@ x86_callee_name :: proc(f: ^X86, callee: NodeId) -> string {
 // x86_initializer stores the initializer of a local object in its slot. A
 // braced initializer fills the object member by member.
 x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId) {
+	if literal, is_literal := f.c.ast.nodes[init].data.(StringLiteral); is_literal {
+		x86_init_string(f, literal, type_id, symbol)
+		return
+	}
 	init_list, is_list := f.c.ast.nodes[init].data.(InitList)
 	if !is_list {
 		if size := x86_by_value_size(f, type_id); size > 0 {
@@ -1046,6 +1050,23 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 	x86_emit(f, "pushq %%rax")
 	x86_init_list(f, init_list, type_id, 0)
 	x86_emit(f, "popq %%rax")
+}
+
+// x86_init_string fills an array of char with a string literal: the characters,
+// the null that ends them when the array has room, and zeros after that.
+x86_init_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId, symbol: SymbolId) {
+	size := int(type_size(&f.c.pool.types, type_id))
+	label := codegen_string_label(f.c, literal.value)
+	copied := min(size, len(literal.value) + 1)
+	x86_emit(f, "leaq %s(%%rip), %%r10", label)
+	x86_emit(f, "leaq -%d(%%rbp), %%r11", f.frame[symbol])
+	x86_copy_bytes(f, copied)
+	if rest := size - copied; rest > 0 {
+		x86_emit(f, "leaq %d(%%r11), %%rdi", copied)
+		x86_emit(f, "xorl %%eax, %%eax")
+		x86_emit(f, "movq $%d, %%rcx", rest)
+		x86_emit(f, "rep stosb")
+	}
 }
 
 x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
@@ -1191,6 +1212,10 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 			x86_global_list(f, list, type_id)
 			continue
 		}
+		if literal, is_literal := f.c.ast.nodes[init_declarator.init].data.(StringLiteral); is_literal {
+			x86_global_string(f, literal, type_id)
+			continue
+		}
 		x86_global_value(f, init_declarator.init, type_id)
 	}
 }
@@ -1263,6 +1288,18 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 		return codegen_string_label(f.c, data.value), true
 	}
 	return "", false
+}
+
+// x86_global_string writes an array of char that a string literal initializes: the
+// characters, the null that ends them, and zeros to the end of the array.
+x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
+	for index in 0 ..< int(type_size(&f.c.pool.types, type_id)) {
+		value := u8(0)
+		if index < len(literal.value) {
+			value = literal.value[index]
+		}
+		fmt.sbprintf(f.b, "\t.byte %d\n", value)
+	}
 }
 
 // x86_global_value writes the bytes of a constant initializer.

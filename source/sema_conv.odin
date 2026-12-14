@@ -348,6 +348,11 @@ sema_complete_array :: proc(s: ^Sema, type_id: TypeId, init: NodeId) -> TypeId {
 	}
 	init_list, is_list := s.ast.nodes[init].data.(InitList)
 	if !is_list {
+		// "char s[] = "abc"" takes the characters and the null that ends them
+		// (6.7.8p14).
+		if literal, is_literal := s.ast.nodes[init].data.(StringLiteral); is_literal {
+			return types_add_array(&s.pool.types, array.element, u64(len(literal.value)) + 1)
+		}
 		return type_id
 	}
 	count := u64(0)
@@ -389,6 +394,12 @@ sema_init_value :: proc(s: ^Sema, type_id: TypeId, init: NodeId) {
 	}
 	init_list, is_list := s.ast.nodes[init].data.(InitList)
 	if !is_list {
+		if literal, is_literal := s.ast.nodes[init].data.(StringLiteral); is_literal {
+			if array, is_array := types_get(&s.pool.types, type_strip_atomic(&s.pool.types, type_id)).data.(ArrayType); is_array {
+				sema_init_string(s, array, literal, init)
+				return
+			}
+		}
 		value := sema_value(s, init)
 		sema_check_assign(s, init, type_id, value, "initializer")
 		return
@@ -408,6 +419,19 @@ sema_init_value :: proc(s: ^Sema, type_id: TypeId, init: NodeId) {
 		for item in items {
 			sema_init_value(s, type_id, s.ast.nodes[item].data.(InitItem).value)
 		}
+	}
+}
+
+// sema_init_string checks an array of char initialized from a string literal
+// (6.7.8p14): the characters fill it, and the null that ends them is written when
+// the array has room for it.
+sema_init_string :: proc(s: ^Sema, array: ArrayType, literal: StringLiteral, init: NodeId) {
+	if type_size(&s.pool.types, array.element) != 1 || !type_is_integer(&s.pool.types, array.element) {
+		sema_error(s, init, "a string literal initializes an array of char, not an array of %s", type_string(s, array.element))
+		return
+	}
+	if array.kind == .Fixed && u64(len(literal.value)) > array.count {
+		sema_error(s, init, "the array holds %d characters and this string has %d", array.count, len(literal.value))
 	}
 }
 

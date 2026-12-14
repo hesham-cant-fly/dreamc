@@ -68,6 +68,8 @@ X86 :: struct {
 	// The objects with static storage duration that are declared inside a block,
 	// written out with the other objects of the file.
 	static_locals: [dynamic]SymbolId,
+	// The initial value of each of them, as the declaration gave it.
+	static_local_inits: map[SymbolId]NodeId,
 	tls:       map[string]int,
 	// Where the register save area of a variadic function is, as a positive offset
 	// below %rbp, and how many of its named parameters arrived in an integer and
@@ -107,6 +109,7 @@ x86_64_emit :: proc(c: ^Codegen) {
 	defer delete(f.emitted)
 	defer delete(f.jumps)
 	defer delete(f.static_locals)
+	defer delete(f.static_local_inits)
 	defer delete(f.breaks)
 	defer delete(f.continues)
 	defer delete(f.case_labels)
@@ -288,6 +291,11 @@ x86_emit_static_locals :: proc(f: ^X86) {
 			x86_global_list(f, list, type_id)
 			continue
 		}
+		// A string literal fills an array of char with its characters (6.7.8p14).
+		if literal, is_string := f.c.ast.nodes[init].data.(StringLiteral); is_string && x86_is_char_array(f, type_id) {
+			x86_global_string(f, literal, type_id)
+			continue
+		}
 		x86_global_value(f, init, type_id)
 	}
 	// What comes next is code again: this is written between the functions and the
@@ -307,12 +315,8 @@ x86_symbol_label :: proc(f: ^X86, symbol: SymbolId) -> string {
 // x86_static_local_init is the initializer of a static object declared in a block,
 // found by the symbol's declaration.
 x86_static_local_init :: proc(f: ^X86, symbol: SymbolId) -> NodeId {
-	declarator := f.c.sema.symbols[symbol].decl
-	if declarator == NULL_NODE {
-		return NULL_NODE
-	}
-	if init_declarator, ok := f.c.ast.nodes[declarator].data.(InitDeclarator); ok {
-		return init_declarator.init
+	if init, known := f.static_local_inits[symbol]; known {
+		return init
 	}
 	return NULL_NODE
 }
@@ -598,6 +602,10 @@ x86_allocate_declaration :: proc(f: ^X86, declaration: Declaration) {
 			// file scope and named by an extern declaration here is already there.
 			if f.c.sema.symbols[symbol].block_static {
 				append(&f.static_locals, symbol)
+				// The initial value is written out with the object, and the
+				// declaration is the only place it is: the symbol keeps the
+				// declarator, not the declaration it stands in.
+				f.static_local_inits[symbol] = init_declarator.init
 			}
 			continue
 		}

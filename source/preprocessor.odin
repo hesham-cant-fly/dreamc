@@ -1074,6 +1074,9 @@ do_include :: proc(pp: ^Preprocessor, include: Include) {
 load_included_file :: proc(pp: ^Preprocessor, include: Include) -> (id: SourceId, ok: bool) {
 	path, found := find_include(pp, include)
 	if !found {
+		if builtin, known := include_builtin(pp, include); known {
+			return builtin, true
+		}
 		diag_error(pp.diags, include.span, "'%s' file not found", include.name)
 		return NO_SOURCE, false
 	}
@@ -1082,6 +1085,24 @@ load_included_file :: proc(pp: ^Preprocessor, include: Include) -> (id: SourceId
 		return known, true
 	}
 	return include_source(pp, include, path, absolute)
+}
+
+// include_builtin reads a header the compiler carries, for an #include that no
+// file on the search path has. Its name stands in for its path, so a header
+// included twice is read once.
+@(private = "file")
+include_builtin :: proc(pp: ^Preprocessor, include: Include) -> (id: SourceId, ok: bool) {
+	text, known := builtin_header(include.name)
+	if !known {
+		return NO_SOURCE, false
+	}
+	key := strings.concatenate({"<", include.name, ">"}, context.temp_allocator)
+	if loaded, seen := pp.loaded[key]; seen {
+		return loaded, true
+	}
+	id = source_add(pp.diags.manager, key, text)
+	pp.loaded[strings.clone(key)] = id
+	return id, true
 }
 
 // include_absolute_path returns the absolute path of a file, or the path itself

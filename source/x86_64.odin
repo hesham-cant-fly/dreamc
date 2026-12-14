@@ -40,8 +40,10 @@ X86 :: struct {
 	// Where each local and parameter lives, as a positive offset below %rbp.
 	frame:      map[SymbolId]u64,
 	frame_size: u64,
-	// The label the body of the function jumps to for its return.
+	// The label the body of the function jumps to for its return, and the type the
+	// value of a return statement is converted to.
 	return_label: string,
+	result_type:  TypeId,
 	// What break and continue jump to, innermost last.
 	breaks:    [dynamic]string,
 	continues: [dynamic]string,
@@ -392,6 +394,7 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	if !has_name {
 		return
 	}
+	f.result_type = x86_function_return_type(f, function)
 	label := pool_string(f.c.pool, name)
 	// A global variable may have switched the section.
 	strings.write_string(f.b, "\t.text\n")
@@ -499,6 +502,23 @@ x86_allocate_frame :: proc(f: ^X86, function: FunctionDef) {
 	f.spare_start = x86_allocate_bytes(f, X86_SPARE_BYTES)
 	// Keep the stack 16 byte aligned, which the ABI wants at a call.
 	f.frame_size = align_up(f.frame_size, 16)
+}
+
+// x86_function_return_type is the type a return statement of this function
+// converts its value to, or TYPE_NONE when there is no function.
+@(private = "file")
+x86_function_return_type :: proc(f: ^X86, function: FunctionDef) -> TypeId {
+	symbol := x86_symbol_of(f, function.declarator)
+	if symbol == NO_SYMBOL {
+		return TYPE_NONE
+	}
+	types := &f.c.pool.types
+	function_type := type_strip_atomic(types, f.c.sema.symbols[symbol].type)
+	data, is_function := types_get(types, function_type).data.(FunctionType)
+	if !is_function {
+		return TYPE_NONE
+	}
+	return data.result
 }
 
 // x86_function_result is the size of the aggregate the function hands back, or 0
@@ -1391,7 +1411,21 @@ x86_pop_loop :: proc(f: ^X86) {
 @(private = "file")
 x86_return :: proc(f: ^X86, statement: ReturnStmt) {
 	if statement.value != NULL_NODE && !x86_return_aggregate(f, statement.value) {
-		x86_expr(f, statement.value)
+		// The value is converted to the type of the function as if by assignment
+		// (6.8.6.4p3), so an int handed back from a double function arrives as a
+		// double rather than as a count in %rax.
+		value_type := f.c.ast.nodes[statement.value].type
+		if f.result_type != TYPE_NONE && value_type != f.result_type {
+			if x86_is_bool(&f.c.pool.types, f.result_type) {
+				// A _Bool is 1 for any value that is not zero, whatever the kind
+				// of value it came from (6.3.1.2).
+				x86_condition(f, statement.value)
+			} else {
+				x86_cast(f, statement.value, statement.value, value_type, f.result_type)
+			}
+		} else {
+			x86_expr(f, statement.value)
+		}
 	}
 	x86_emit(f, "jmp %s", f.return_label)
 }

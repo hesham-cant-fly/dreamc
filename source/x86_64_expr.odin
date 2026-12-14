@@ -372,6 +372,11 @@ x86_alignof_expr :: proc(f: ^X86, expression: AlignofExpr) {
 x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 	symbol := f.c.ast.nodes[node].symbol
 	type_id := f.c.ast.nodes[node].type
+	// An enumerator is its value, not an object with a place in memory.
+	if symbol != NO_SYMBOL && f.c.sema.symbols[symbol].kind == .Enumerator {
+		x86_emit(f, "movq $%d, %%rax", f.c.sema.symbols[symbol].value)
+		return
+	}
 	// A function name is its address.
 	if symbol != NO_SYMBOL && f.c.sema.symbols[symbol].kind == .Function {
 		x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)

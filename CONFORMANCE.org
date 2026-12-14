@@ -377,6 +377,25 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE A call before the definition is allowed, and a definition whose type
    disagrees with an earlier declaration is reported
 
+* Audit of 6.10 preprocessing, against the text
+** DONE Object-like and function-like macros, "..." and __VA_ARGS__, # and ##, a
+   macro that names itself, an invocation with the wrong number of arguments, an
+   empty argument, stringify of a run of spaces, and a function-like macro named
+   without its parentheses staying unexpanded (6.10.3), probed against gcc
+** DONE A redefinition with a different body is reported, which the standard asks
+   for and gcc only warns about, and so is a #include or #undef with tokens after
+   the header name or the identifier (6.10.2p4, 6.10.3p2, 6.10.3.5p1)
+** DONE #if and #ifdef with defined(), a character constant, an unsigned suffix and
+   an undefined name; a division by zero in #if; a cast in #if; a missing #endif, a
+   second #else and an #elif after #else; an unknown directive; #error; the null
+   directive; #line and __LINE__; __FILE__, __DATE__ and __STDC_VERSION__
+   (6.10.1, 6.10.4), all against gcc
+** TODO __func__ is not implemented: it is implicitly declared inside every
+   function definition (6.4.2.2), and this compiler reports it as undeclared. Found
+   by the 6.10 pass, which reached for it as a predefined identifier
+** TODO A line splice inside a number or a punctuator is still not joined before
+   the token is read, which is the deviation the 6.4 pass recorded
+
 * Audit of 6.8 statements, against the text
 ** DONE A for with no header at all, "for (;;)": the frame walk read the absent
    init as a node and the x86 backend crashed on it, which a run of the statement

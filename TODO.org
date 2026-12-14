@@ -121,6 +121,9 @@
    the checker and both backends use it, which also collapsed five copies of the
    same designator code into one loop each. test/integration/programs/
    nested_designators.c checks it for locals and globals.
+** TODO __func__ is not declared inside a function definition, where C implicitly
+   declares it as a static const array of char holding the function's name
+   (6.4.2.2). Found by the 6.10 preprocessing pass.
 ** NEXT What CONFORMANCE.org still marks open after that: nothing else in the
    initialization rules. ("3[arr]" works now, and so do the two headers C11 4p6
    adds to the freestanding set.)

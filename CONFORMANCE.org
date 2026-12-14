@@ -262,3 +262,31 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE The integer promotions, the usual arithmetic conversions, the wrap of a
    negative value to unsigned and back, and the conversions through void * and a
    null pointer constant all behave as the standard says
+
+* Audit of 6.10 preprocessing, against the text of the standard
+** DONE Macro expansion: an object-like and a function-like macro, a macro used
+   from another one, arguments expanded before they are put in the body except
+   where # or ## uses them, rescanning that ends (f(f(1)), A expands to B and B to
+   A, A expands to A), an empty argument, an empty body, and a macro that is used
+   as data as well as expanded
+** DONE # and ##: a stringized argument is not expanded first, and neither is the
+   one ## pastes; an empty operand leaves a placemarker (C11 6.10.3.3)
+** DONE __VA_ARGS__, __VA_OPT__, and a variadic macro used with no variadic argument
+** DONE #if: defined and defined(), an unknown name is 0, arithmetic in intmax_t
+   and uintmax_t, character constants, #elif and #else chains, a skipped group that
+   holds text which is not C at all, nested groups, and #endif without #if, #if
+   without #endif, division by zero and sizeof reported as errors
+** DONE A macro redefined with the same body is allowed and with a different body
+   is an error (6.10.3p2); #undef of a name that is not defined is allowed
+** DONE #line renumbers the lines after it, and __LINE__ and __FILE__ follow it,
+   in an included file too
+** DONE #include: a quoted name looked for beside the including file, a name that
+   is a macro, nested includes, and an include guard that holds across two includes
+** DONE #pragma once, an unknown #pragma ignored, and _Pragma written in the
+   source and written by a macro
+** DONE #error and #warning, with a line splice continuing the message
+** DONE A comment is one space (int/**/main is int main), an unterminated comment
+   and an unterminated string literal are errors, and an unknown directive is an
+   error
+** DONE The predefined macros __STDC__, __STDC_VERSION__ (199901L) and
+   __STDC_HOSTED__ (0)

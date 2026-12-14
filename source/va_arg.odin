@@ -78,9 +78,17 @@ va_arg_marks :: proc(types: ^Types, type_id: TypeId, offset: int, floats: ^[2]bo
 		return true
 	case ComplexType:
 		// A complex value is two reals of its own kind, so the ABI hands it over in
-		// the SSE registers. This compiler still carries one as the address of the
-		// object that holds it, so it keeps the integer registers until that
-		// convention is reworked, and marking it here would split the two halves.
+		// the SSE registers while it fits in two eightbytes, which a float and a
+		// double do and a long double, at four, does not (3.5.7).
+		size := int(type_size(types, type_id))
+		if size > 16 {
+			return true
+		}
+		for eightbyte in 0 ..< (size + 7) / 8 {
+			if index := offset / 8 + eightbyte; index < 2 {
+				floats[index] = true
+			}
+		}
 		return true
 	}
 	return true

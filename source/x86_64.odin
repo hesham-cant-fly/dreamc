@@ -849,7 +849,15 @@ x86_spill_aggregate :: proc(f: ^X86, symbol: SymbolId, size: int, state: ^Parame
 	// the integer ones (3.5.7).
 	floating: [2]bool
 	count := va_arg_eightbytes(&f.c.pool.types, type_id, &floating)
-	if !state.spilled && count >= 0 && state.integers + count <= len(X86_ARG_REGS) && state.floats + count <= len(X86_FLOAT_ARG_REGS) {
+	sse := 0
+	for k in 0 ..< max(count, 0) {
+		if floating[k] {
+			sse += 1
+		}
+	}
+	// An eightbyte of the SSE class takes a vector register, not an integer one, so
+	// the two classes are counted apart (3.5.7).
+	if !state.spilled && count >= 0 && state.integers + count - sse <= len(X86_ARG_REGS) && state.floats + sse <= len(X86_FLOAT_ARG_REGS) {
 		for k in 0 ..< count {
 			if floating[k] {
 				x86_emit(f, "movsd %s, -%d(%%rbp)", X86_FLOAT_ARG_REGS[state.floats], slot - k * 8)

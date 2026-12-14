@@ -385,3 +385,24 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    operator nested in another (6.4.6, 6.5.15)
 ** DONE "restrict" on anything but a pointer is reported (6.7.3p2), and so is an
    array of void and a function that returns an array
+
+* Audit of 6.2.1 to 6.2.7 and 6.7.2 to 6.7.7, against the text
+** DONE Block scopes, function prototype scopes and file scope; a label belongs to
+   one function, so two functions may use the same name (6.2.1, 6.2.3p1)
+** DONE Linkage: static objects and functions are internal to the file, an extern
+   declaration in a block names the object declared at file scope, and a block
+   scope object with no extern has no linkage (6.2.2)
+** DONE The four name spaces: labels, tags, members and ordinary identifiers may
+   share a spelling; a struct tag and a union tag may not (6.2.3)
+** DONE Storage durations: static objects start zeroed, a static object declared in
+   a block keeps its value between calls, and an automatic object has none (6.2.4)
+** DONE Type specifiers in every legal combination, and "int double", "long long
+   long", "short short" and a repeated "char" or "int" reported (6.7.2)
+** DONE const and volatile on objects and array elements, and "restrict" reported
+   on anything that is not a pointer (6.7.3)
+** DONE Declarators: pointer to function, function returning a pointer to a
+   function, array of function pointers, pointer to array, array of arrays, and an
+   abstract declarator in a cast and in sizeof (6.7.4, 6.7.5)
+** DONE Function declarators: "(void)", "()" which is not a prototype, a parameter
+   declared as an array with a size, and a variable length array parameter whose
+   size names a parameter before it, "int f(int n, int a[n])" (6.7.6, 6.7.5.2)

@@ -45,11 +45,18 @@ X86 :: struct {
 	jumps:     map[string]string,
 	// The assembly label of every case and default of the switch being emitted.
 	case_labels: map[NodeId]string,
+	// Where the result of each call that returns an aggregate lands, as a
+	// positive offset below %rbp.
+	return_slots: map[NodeId]u64,
+	// Where the hidden pointer of a call that returns a big aggregate is kept:
+	// %rdi holds it at entry, and the body is free to use %rdi afterwards.
+	return_pointer_slot: u64,
 }
 
 x86_64_emit :: proc(c: ^Codegen) {
 	f := X86{c = c, b = c.out}
 	defer delete(f.frame)
+	defer delete(f.return_slots)
 	defer delete(f.jumps)
 	defer delete(f.breaks)
 	defer delete(f.continues)
@@ -173,6 +180,9 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	if f.frame_size > 0 {
 		x86_emit(f, "subq $%d, %%rsp", f.frame_size)
 	}
+	if f.return_pointer_slot > 0 {
+		x86_emit(f, "movq %%rdi, -%d(%%rbp)", f.return_pointer_slot)
+	}
 	x86_spill_parameters(f, function)
 	x86_statement(f, function.body)
 	x86_label_line(f, f.return_label)
@@ -181,14 +191,35 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	x86_emit(f, "ret")
 }
 
-// x86_allocate_frame gives every object of the function a slot in the frame.
+// x86_allocate_frame gives every object of the function a slot in the frame, and
+// a result slot to every call that returns an aggregate.
 @(private = "file")
 x86_allocate_frame :: proc(f: ^X86, function: FunctionDef) {
-	declarator := function.declarator
-	x86_allocate_parameters(f, declarator)
+	x86_allocate_parameters(f, function.declarator)
 	x86_allocate_statements(f, function.body)
+	if result := x86_function_result(f, function); result > 0 && !x86_aggregate_in_registers(result) {
+		f.return_pointer_slot = x86_allocate_bytes(f, 8)
+	}
+	x86_scan_statement(f, function.body)
 	// Keep the stack 16 byte aligned, which the ABI wants at a call.
 	f.frame_size = align_up(f.frame_size, 16)
+}
+
+// x86_function_result is the size of the aggregate the function hands back, or 0
+// when it returns a number or nothing.
+@(private = "file")
+x86_function_result :: proc(f: ^X86, function: FunctionDef) -> int {
+	symbol := x86_symbol_of(f, function.declarator)
+	if symbol == NO_SYMBOL {
+		return 0
+	}
+	types := &f.c.pool.types
+	function_type := type_strip_atomic(types, f.c.sema.symbols[symbol].type)
+	data, is_function := types_get(types, function_type).data.(FunctionType)
+	if !is_function {
+		return 0
+	}
+	return x86_by_value_size(f, data.result)
 }
 
 // x86_allocate_parameters gives the parameters of the function slots, which
@@ -308,7 +339,10 @@ x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 		return
 	}
 	declarator := f.c.ast.nodes[node].data.(FuncDeclarator)
-	state := ParameterState{stack = 16}
+	// A function that hands back a big aggregate was given the address to write it
+	// in as its first integer argument, so its own arguments start one register
+	// later.
+	state := ParameterState{stack = 16, integers = f.return_pointer_slot > 0 ? 1 : 0}
 	for param in ast_list(f.c.ast, declarator.params) {
 		param_decl := f.c.ast.nodes[param].data.(ParamDecl)
 		symbol := x86_symbol_of(f, param_decl.declarator)
@@ -399,6 +433,165 @@ x86_by_value_registers :: proc(size: int) -> (count: int, ok: bool) {
 		return 0, false
 	}
 	return size / 8, true
+}
+
+// x86_aggregate_in_registers says whether an aggregate of this size comes back
+// from a call in registers, which the ABI does for up to two eightbytes: the
+// first in %rax, the second in %rdx. A bigger one comes back in the object the
+// caller pointed at, its address in %rdi at the call and in %rax on return.
+x86_aggregate_in_registers :: proc(size: int) -> bool {
+	return size <= X86_BY_VALUE_MAX
+}
+
+// x86_allocate_bytes gives the frame size more bytes and returns the offset of
+// the low byte of that space below %rbp, the way a slot is addressed.
+@(private = "file")
+x86_allocate_bytes :: proc(f: ^X86, size: u64) -> u64 {
+	f.frame_size += align_up(max(size, 1), X86_SLOT)
+	return f.frame_size
+}
+
+// x86_reserve_return_slot gives a call that returns an aggregate a place in the
+// frame for the result. It happens while the frame is being laid out, before the
+// prologue is written: the stack pointer is lowered once, so a slot made up
+// during the body would be below it, where the next call may write.
+@(private = "file")
+x86_reserve_return_slot :: proc(f: ^X86, node: NodeId) {
+	size := x86_by_value_size(f, f.c.ast.nodes[node].type)
+	if size == 0 {
+		return
+	}
+	f.return_slots[node] = x86_allocate_bytes(f, u64(size))
+}
+
+// x86_scan_statement walks a statement and reserves a result slot for every call
+// in it that returns an aggregate.
+@(private = "file")
+x86_scan_statement :: proc(f: ^X86, stmt: NodeId) {
+	if stmt == NULL_NODE {
+		return
+	}
+	#partial switch data in f.c.ast.nodes[stmt].data {
+	case CompoundStmt:
+		for item in ast_list(f.c.ast, data.items) {
+			x86_scan_statement(f, item)
+		}
+	case Declaration:
+		for item in ast_list(f.c.ast, data.items) {
+			x86_scan_expression(f, f.c.ast.nodes[item].data.(InitDeclarator).init)
+		}
+	case ExprStmt:
+		x86_scan_expression(f, data.expr)
+	case IfStmt:
+		x86_scan_expression(f, data.cond)
+		x86_scan_statement(f, data.then_body)
+		x86_scan_statement(f, data.else_body)
+	case SwitchStmt:
+		x86_scan_expression(f, data.cond)
+		x86_scan_statement(f, data.body)
+	case WhileStmt:
+		x86_scan_expression(f, data.cond)
+		x86_scan_statement(f, data.body)
+	case DoWhileStmt:
+		x86_scan_statement(f, data.body)
+		x86_scan_expression(f, data.cond)
+	case ForStmt:
+		x86_scan_statement(f, data.init) // a Declaration, or an expression
+		x86_scan_expression(f, data.cond)
+		x86_scan_expression(f, data.step)
+		x86_scan_statement(f, data.body)
+	case ReturnStmt:
+		x86_scan_expression(f, data.value)
+	case CaseStmt:
+		x86_scan_expression(f, data.value)
+		x86_scan_statement(f, data.body)
+	case DefaultStmt:
+		x86_scan_statement(f, data.body)
+	case LabeledStmt:
+		x86_scan_statement(f, data.body)
+	case StaticAssert:
+		x86_scan_expression(f, data.cond)
+	}
+}
+
+// x86_scan_expression walks an expression and reserves a result slot for every
+// call in it that returns an aggregate.
+@(private = "file")
+x86_scan_expression :: proc(f: ^X86, node: NodeId) {
+	if node == NULL_NODE {
+		return
+	}
+	#partial switch data in f.c.ast.nodes[node].data {
+	case ParenExpr:
+		x86_scan_expression(f, data.inner)
+	case IndexExpr:
+		x86_scan_expression(f, data.array)
+		x86_scan_expression(f, data.index)
+	case CallExpr:
+		x86_reserve_return_slot(f, node)
+		for arg in ast_list(f.c.ast, data.args) {
+			x86_scan_expression(f, arg)
+		}
+	case MemberExpr:
+		x86_scan_expression(f, data.object)
+	case UnaryExpr:
+		x86_scan_expression(f, data.operand)
+	case SizeofExpr:
+		x86_scan_expression(f, data.operand)
+	case CastExpr:
+		x86_scan_expression(f, data.operand)
+	case BinaryExpr:
+		x86_scan_expression(f, data.left)
+		x86_scan_expression(f, data.right)
+	case AssignExpr:
+		x86_scan_expression(f, data.target)
+		x86_scan_expression(f, data.value)
+	case CondExpr:
+		x86_scan_expression(f, data.cond)
+		x86_scan_expression(f, data.then_expr)
+		x86_scan_expression(f, data.else_expr)
+	case CommaExpr:
+		for item in ast_list(f.c.ast, data.exprs) {
+			x86_scan_expression(f, item)
+		}
+	case GenericExpr:
+		x86_scan_expression(f, data.controlling)
+		for assoc in ast_list(f.c.ast, data.associations) {
+			x86_scan_expression(f, f.c.ast.nodes[assoc].data.(GenericAssoc).value)
+		}
+	case CompoundLiteral:
+		x86_scan_expression(f, data.init)
+	case InitList:
+		for item in ast_list(f.c.ast, data.items) {
+			x86_scan_expression(f, item)
+		}
+	}
+}
+
+// x86_copy_bytes copies size bytes from the address in %r10 to the address in
+// %r11, in whole words where it can and a byte at a time at the end, so that
+// nothing past either object is read or written.
+x86_copy_bytes :: proc(f: ^X86, size: int) {
+	offset := 0
+	for size - offset >= 8 {
+		x86_emit(f, "movq %d(%%r10), %%rcx", offset)
+		x86_emit(f, "movq %%rcx, %d(%%r11)", offset)
+		offset += 8
+	}
+	for size - offset >= 4 {
+		x86_emit(f, "movl %d(%%r10), %%ecx", offset)
+		x86_emit(f, "movl %%ecx, %d(%%r11)", offset)
+		offset += 4
+	}
+	for size - offset >= 2 {
+		x86_emit(f, "movw %d(%%r10), %%cx", offset)
+		x86_emit(f, "movw %%cx, %d(%%r11)", offset)
+		offset += 2
+	}
+	if size - offset == 1 {
+		x86_emit(f, "movb %d(%%r10), %%cl", offset)
+		x86_emit(f, "movb %%cl, %d(%%r11)", offset)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -604,10 +797,36 @@ x86_pop_loop :: proc(f: ^X86) {
 
 @(private = "file")
 x86_return :: proc(f: ^X86, statement: ReturnStmt) {
-	if statement.value != NULL_NODE {
+	if statement.value != NULL_NODE && !x86_return_aggregate(f, statement.value) {
 		x86_expr(f, statement.value)
 	}
 	x86_emit(f, "jmp %s", f.return_label)
+}
+
+// x86_return_aggregate hands back an aggregate the way the ABI wants it: in %rax
+// and %rdx when it is two eightbytes or less, and in the object the caller
+// pointed at otherwise, with that address in %rax. It says whether it did, so
+// that the value is not loaded as a number as well.
+@(private = "file")
+x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
+	size := x86_by_value_size(f, f.c.ast.nodes[value].type)
+	if size == 0 {
+		return false
+	}
+	x86_addr(f, value)
+	if x86_aggregate_in_registers(size) {
+		x86_emit(f, "movq (%%rax), %%rcx")
+		if size > 8 {
+			x86_emit(f, "movq 8(%%rax), %%rdx")
+		}
+		x86_emit(f, "movq %%rcx, %%rax")
+		return true
+	}
+	x86_emit(f, "movq %%rax, %%r10")
+	x86_emit(f, "movq -%d(%%rbp), %%r11", f.return_pointer_slot)
+	x86_copy_bytes(f, size)
+	x86_emit(f, "movq %%r11, %%rax")
+	return true
 }
 
 // x86_switch compares the condition with every case label and jumps to the

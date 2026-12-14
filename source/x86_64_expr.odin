@@ -115,6 +115,11 @@ x86_addr :: proc(f: ^X86, node: NodeId) {
 	case ParenExpr:
 		x86_addr(f, data.inner)
 		return
+	case CallExpr:
+		// A call that hands back an aggregate leaves the address of the result in
+		// %rax, so the result can be read or copied like any other object.
+		x86_call(f, node, data)
+		return
 	case CompoundLiteral:
 		codegen_error(f.c, node, "compound literals are not supported by this backend yet")
 		return
@@ -635,14 +640,23 @@ x86_cond :: proc(f: ^X86, expression: CondExpr) {
 
 // x86_call writes a call: the arguments go right to left, so that the ones that
 // do not fit in a register end up in the right order on the stack, then the
-// first ones are popped into their registers.
+// first ones are popped into their registers. A call that returns an aggregate
+// leaves the address of its result in %rax, from a slot the frame set aside.
 x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	args := ast_list(f.c.ast, expression.args)
-	popped := x86_call_register_count(f, args)
+	result := x86_by_value_size(f, f.c.ast.nodes[node].type)
+	// A big aggregate comes back in an object the caller names, so the address of
+	// the slot is the first integer argument and the others move up one register.
+	hidden := result > 0 && !x86_aggregate_in_registers(result)
+	first_integer := hidden ? 1 : 0
+	popped := x86_call_register_count(f, args, first_integer)
 	// Whatever is left over goes on the stack, and the stack is padded so that
 	// it is 16 byte aligned at the call.
 	stack_bytes := x86_call_stack_bytes(f, args[popped:])
-	padding := stack_bytes % 16 == 8 ? 8 : 0
+	// The hidden pointer is pushed too, but it is popped into %rdi before the
+	// call, so only what is still on the stack is given back afterwards.
+	pushed := stack_bytes + first_integer * 8
+	padding := pushed % 16 == 8 ? 8 : 0
 	if padding > 0 {
 		x86_emit(f, "subq $8, %%rsp")
 	}
@@ -652,11 +666,36 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	for index := len(args); index > 0; index -= 1 {
 		x86_push_argument(f, args[index - 1])
 	}
-	x86_load_arguments(f, args, popped, node)
+	if hidden {
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.return_slots[node])
+		x86_emit(f, "pushq %%rax")
+	}
+	x86_load_arguments(f, args, popped, node, first_integer)
 	x86_emit(f, "call %s", x86_callee_name(f, expression.callee))
 	if stack_bytes + padding > 0 {
 		x86_emit(f, "addq $%d, %%rsp", stack_bytes + padding)
 	}
+	x86_call_result(f, node, result)
+}
+
+// x86_call_result leaves the address of an aggregate that a call handed back in
+// %rax. A result that came in %rax and %rdx is first put in its slot, so that
+// the rest of the expression can treat it like any other object.
+@(private = "file")
+x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
+	if size == 0 {
+		return
+	}
+	slot := f.return_slots[node]
+	if !x86_aggregate_in_registers(size) {
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
+		return
+	}
+	x86_emit(f, "movq %%rax, -%d(%%rbp)", slot)
+	if size > 8 {
+		x86_emit(f, "movq %%rdx, -%d(%%rbp)", slot - 8)
+	}
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 }
 
 // x86_push_argument puts one argument on the stack for a call.
@@ -742,8 +781,8 @@ x86_call_stack_bytes :: proc(f: ^X86, args: []NodeId) -> int {
 // so a call can run out of one and still have room in the other, and everything
 // from there on goes on the stack. An aggregate takes as many integer registers
 // as it has eightbytes, and none at all when it is too big for them.
-x86_call_register_count :: proc(f: ^X86, args: []NodeId) -> int {
-	integers := 0
+x86_call_register_count :: proc(f: ^X86, args: []NodeId, first_integer: int) -> int {
+	integers := first_integer
 	floats := 0
 	for arg, i in args {
 		type_id := f.c.ast.nodes[arg].type
@@ -771,10 +810,14 @@ x86_call_register_count :: proc(f: ^X86, args: []NodeId) -> int {
 }
 
 // x86_load_arguments pops the arguments that fit in registers, in order, into
-// the registers of their class.
-x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId) {
-	integers := 0
+// the registers of their class. first_integer is 1 when the hidden pointer of a
+// big aggregate result took %rdi.
+x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, first_integer: int) {
+	integers := first_integer
 	floats := 0
+	if first_integer == 1 {
+		x86_emit(f, "popq %%rdi")
+	}
 	for arg in args[:count] {
 		type_id := f.c.ast.nodes[arg].type
 		if size := x86_by_value_size(f, type_id); size > 0 {
@@ -826,6 +869,17 @@ x86_callee_name :: proc(f: ^X86, callee: NodeId) -> string {
 x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId) {
 	init_list, is_list := f.c.ast.nodes[init].data.(InitList)
 	if !is_list {
+		if size := x86_by_value_size(f, type_id); size > 0 {
+			// A struct initializer is another object of the same shape, so its bytes
+			// are copied rather than a value loaded: a call leaves the address of
+			// its result in %rax, which is the same thing as the address of a
+			// variable here.
+			x86_addr(f, init)
+			x86_emit(f, "movq %%rax, %%r10")
+			x86_emit(f, "leaq -%d(%%rbp), %%r11", f.frame[symbol])
+			x86_copy_bytes(f, size)
+			return
+		}
 		if x86_is_float(&f.c.pool.types, type_id) {
 			x86_expr_as_double(f, init)
 			x86_store_float_local(f, type_id, symbol)

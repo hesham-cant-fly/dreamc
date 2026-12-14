@@ -94,8 +94,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE long double holds and computes like a double (its own 16 byte layout is
    kept, only the low 8 bytes are used), so it is not the x87 extended type
 ** TODO hex float literals are parsed and typed but not turned into a value
-** PART structs passed by value: an aggregate of two eightbytes or less goes in
-   integer registers, a bigger one on the stack; returned by value is still TODO
+** DONE structs passed and returned by value: an aggregate of two eightbytes or
+   less goes in integer registers (and comes back in %rax and %rdx), a bigger one
+   goes on the stack (and comes back in an object the caller names, its address
+   in %rdi). The ABI would put a float-only struct in the SSE registers; this
+   backend moves every eightbyte in an integer register instead, which both
+   sides of a call built here agree on
 ** TODO Bit-field access (reported as an error)
 ** TODO Variable length arrays, compound literals, function pointers
 ** TODO #pragma, and the standard library, which the target does not have

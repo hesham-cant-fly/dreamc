@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // The LLVM backend: the C types of a checked tree as LLVM types, and the state
 // one module is built in.
 //
@@ -17,45 +19,45 @@ package main
 
 Llvm :: struct {
 	c:       ^Codegen,
-	ctx:     LLVMContextRef,
-	module:  LLVMModuleRef,
-	builder: LLVMBuilderRef,
-	machine: LLVMTargetMachineRef,
-	data:    LLVMTargetDataRef,
+	ctx:     llvm.LLVMContextRef,
+	module:  llvm.LLVMModuleRef,
+	builder: llvm.LLVMBuilderRef,
+	machine: llvm.LLVMTargetMachineRef,
+	data:    llvm.LLVMTargetDataRef,
 	// The LLVM type of each C type, made once.
-	types: map[TypeId]LLVMTypeRef,
+	types: map[TypeId]llvm.LLVMTypeRef,
 	// Where each local object lives: the alloca of its slot.
-	values: map[SymbolId]LLVMValueRef,
+	values: map[SymbolId]llvm.LLVMValueRef,
 	// The named objects of the file: global variables and functions.
-	globals: map[string]LLVMValueRef,
+	globals: map[string]llvm.LLVMValueRef,
 	// The string literals of the file, by their text, as a global array of
 	// characters.
-	strings: map[string]LLVMValueRef,
+	strings: map[string]llvm.LLVMValueRef,
 	// The floating point constants of the file, by their bits.
-	floats: map[u64]LLVMValueRef,
+	floats: map[u64]llvm.LLVMValueRef,
 	// The type the function being built hands back.
 	result_type: TypeId,
 	// The function being built, and the block its return goes to.
-	function: LLVMValueRef,
-	return_block: LLVMBasicBlockRef,
+	function: llvm.LLVMValueRef,
+	return_block: llvm.LLVMBasicBlockRef,
 	// What break and continue branch to, innermost last.
-	breaks:    [dynamic]LLVMBasicBlockRef,
-	continues: [dynamic]LLVMBasicBlockRef,
+	breaks:    [dynamic]llvm.LLVMBasicBlockRef,
+	continues: [dynamic]llvm.LLVMBasicBlockRef,
 	// The block of each label of the function being built, by name, and the
 	// block each case and default of the switch being built starts.
-	labels:      map[string]LLVMBasicBlockRef,
-	case_blocks: map[NodeId]LLVMBasicBlockRef,
+	labels:      map[string]llvm.LLVMBasicBlockRef,
+	case_blocks: map[NodeId]llvm.LLVMBasicBlockRef,
 	// The block a case falls through to, which is the next label of its switch.
-	case_next: map[NodeId]LLVMBasicBlockRef,
+	case_next: map[NodeId]llvm.LLVMBasicBlockRef,
 	// The byte size of each variable length array, which sizeof of one needs at
 	// run time: the symbol, and the value of its size.
-	vla_sizes: map[SymbolId]LLVMValueRef,
+	vla_sizes: map[SymbolId]llvm.LLVMValueRef,
 }
 
 // llvm_type is the LLVM type of a C type.
-llvm_type :: proc(l: ^Llvm, type_id: TypeId) -> LLVMTypeRef {
+llvm_type :: proc(l: ^Llvm, type_id: TypeId) -> llvm.LLVMTypeRef {
 	if type_id == TYPE_NONE {
-		return LLVMVoidTypeInContext(l.ctx)
+		return llvm.LLVMVoidTypeInContext(l.ctx)
 	}
 	if made, ok := l.types[type_id]; ok {
 		return made
@@ -69,38 +71,38 @@ llvm_type :: proc(l: ^Llvm, type_id: TypeId) -> LLVMTypeRef {
 // for. It is recorded before a record's members are built, so a struct that
 // points at itself does not recurse: a pointer is the same type whatever it
 // points at.
-llvm_type_make :: proc(l: ^Llvm, type_id: TypeId) -> LLVMTypeRef {
+llvm_type_make :: proc(l: ^Llvm, type_id: TypeId) -> llvm.LLVMTypeRef {
 	types := &l.c.pool.types
 	#partial switch data in types_get(types, types_unqualified(types, type_id)).data {
 	case VoidType:
-		return LLVMVoidTypeInContext(l.ctx)
+		return llvm.LLVMVoidTypeInContext(l.ctx)
 	case BoolType:
-		return LLVMInt8TypeInContext(l.ctx)
+		return llvm.LLVMInt8TypeInContext(l.ctx)
 	case IntType:
 		return llvm_int_type(l, int_type_layout(data).size)
 	case FloatType:
 		switch data.kind {
 		case .Float:
-			return LLVMFloatTypeInContext(l.ctx)
+			return llvm.LLVMFloatTypeInContext(l.ctx)
 		case .Double:
-			return LLVMDoubleTypeInContext(l.ctx)
+			return llvm.LLVMDoubleTypeInContext(l.ctx)
 		case .LongDouble:
-			return LLVMX86FP80TypeInContext(l.ctx)
+			return llvm.LLVMX86FP80TypeInContext(l.ctx)
 		}
 	case ComplexType:
 		inner := llvm_type(l, types_intern(types, FloatType{kind = data.kind}))
-		members := [2]LLVMTypeRef{inner, inner}
-		return LLVMStructTypeInContext(l.ctx, raw_data(members[:]), 2, 0)
+		members := [2]llvm.LLVMTypeRef{inner, inner}
+		return llvm.LLVMStructTypeInContext(l.ctx, raw_data(members[:]), 2, 0)
 	case PointerType:
-		return LLVMPointerTypeInContext(l.ctx, 0)
+		return llvm.LLVMPointerTypeInContext(l.ctx, 0)
 	case ArrayType:
 		if data.kind == .Variable || llvm_is_vla_type(types, data.element) {
 			// A variable length array, or an array of one, is an object the program
 			// allocates: what names it is a pointer to its first byte.
-			return LLVMPointerTypeInContext(l.ctx, 0)
+			return llvm.LLVMPointerTypeInContext(l.ctx, 0)
 		}
 		count := data.kind == .Fixed ? data.count : 0
-		return LLVMArrayType2(llvm_type(l, data.element), count)
+		return llvm.LLVMArrayType2(llvm_type(l, data.element), count)
 	case RecordType:
 		return llvm_record_type(l, data)
 	case EnumeratedType:
@@ -110,31 +112,31 @@ llvm_type_make :: proc(l: ^Llvm, type_id: TypeId) -> LLVMTypeRef {
 	case AtomicOf:
 		return llvm_type(l, data.inner)
 	}
-	return LLVMVoidTypeInContext(l.ctx)
+	return llvm.LLVMVoidTypeInContext(l.ctx)
 }
 
 // llvm_int_type is the LLVM integer of a given size in bytes.
-llvm_int_type :: proc(l: ^Llvm, size: u64) -> LLVMTypeRef {
+llvm_int_type :: proc(l: ^Llvm, size: u64) -> llvm.LLVMTypeRef {
 	switch size {
 	case 1:
-		return LLVMInt8TypeInContext(l.ctx)
+		return llvm.LLVMInt8TypeInContext(l.ctx)
 	case 2:
-		return LLVMInt16TypeInContext(l.ctx)
+		return llvm.LLVMInt16TypeInContext(l.ctx)
 	case 4:
-		return LLVMInt32TypeInContext(l.ctx)
+		return llvm.LLVMInt32TypeInContext(l.ctx)
 	case:
-		return LLVMInt64TypeInContext(l.ctx)
+		return llvm.LLVMInt64TypeInContext(l.ctx)
 	}
 }
 
 // llvm_function_type is the LLVM type of a C function type.
-llvm_function_type :: proc(l: ^Llvm, data: FunctionType) -> LLVMTypeRef {
+llvm_function_type :: proc(l: ^Llvm, data: FunctionType) -> llvm.LLVMTypeRef {
 	types := &l.c.pool.types
 	params := types_params(types, data)
-	made := make([]LLVMTypeRef, len(params), context.temp_allocator)
+	made := make([]llvm.LLVMTypeRef, len(params), context.temp_allocator)
 	for param, i in params {
 		made[i] = llvm_type(l, param)
 	}
-	result := data.result == TYPE_VOID ? LLVMVoidTypeInContext(l.ctx) : llvm_type(l, data.result)
-	return LLVMFunctionType(result, raw_data(made), u32(len(made)), data.is_variadic ? 1 : 0)
+	result := data.result == TYPE_VOID ? llvm.LLVMVoidTypeInContext(l.ctx) : llvm_type(l, data.result)
+	return llvm.LLVMFunctionType(result, raw_data(made), u32(len(made)), data.is_variadic ? 1 : 0)
 }

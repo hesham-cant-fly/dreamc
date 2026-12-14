@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // The initial value of an object with static storage duration: the bytes it
 // starts with, and the places in them where an address goes.
 //
@@ -13,12 +15,12 @@ package main
 // into it at a given offset.
 Image :: struct {
 	bytes:  []u8,
-	fixups: map[u64]LLVMValueRef,
+	fixups: map[u64]llvm.LLVMValueRef,
 }
 
 // llvm_image_make is an image of an object of the given size, all zero.
 llvm_image_make :: proc(size: u64) -> Image {
-	return Image{bytes = make([]u8, size), fixups = make(map[u64]LLVMValueRef)}
+	return Image{bytes = make([]u8, size), fixups = make(map[u64]llvm.LLVMValueRef)}
 }
 
 // llvm_image_destroy frees an image.
@@ -29,10 +31,10 @@ llvm_image_destroy :: proc(image: ^Image) {
 
 // llvm_constant_initializer is the LLVM constant an object starts with. An
 // object without an initializer starts as zero.
-llvm_constant_initializer :: proc(l: ^Llvm, type_id: TypeId, init: NodeId) -> LLVMValueRef {
+llvm_constant_initializer :: proc(l: ^Llvm, type_id: TypeId, init: NodeId) -> llvm.LLVMValueRef {
 	made := llvm_type(l, type_id)
 	if init == NULL_NODE {
-		return LLVMConstNull(made)
+		return llvm.LLVMConstNull(made)
 	}
 	image := llvm_image_make(type_size(&l.c.pool.types, type_id))
 	defer llvm_image_destroy(&image)

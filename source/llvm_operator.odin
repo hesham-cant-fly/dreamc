@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // Unary and binary operators, assignment and the conditional expression, in
 // LLVM's terms: an operator is an instruction of the same width as its operands,
 // and C's rule that both sides of a binary operator are first converted to their
@@ -11,7 +13,7 @@ package main
 // the number of elements between them (6.5.6).
 
 // llvm_unary builds the value of a unary expression.
-llvm_unary :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> LLVMValueRef {
+llvm_unary :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	#partial switch expression.op {
 	case .AddressOf:
@@ -31,18 +33,18 @@ llvm_unary :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> LLVMValueRe
 		// The operand is promoted first, so -c on an unsigned char negates an int.
 		value := llvm_convert(l, llvm_value(l, expression.operand), l.c.ast.nodes[expression.operand].type, l.c.ast.nodes[node].type)
 		if llvm_is_float(types, l.c.ast.nodes[node].type) {
-			return LLVMBuildFNeg(l.builder, value, "")
+			return llvm.LLVMBuildFNeg(l.builder, value, "")
 		}
-		return LLVMBuildNeg(l.builder, value, "")
+		return llvm.LLVMBuildNeg(l.builder, value, "")
 	case .BitNot:
 		// The operand is promoted first, so ~c on an unsigned char is ~(int)c.
 		promoted := llvm_convert(l, llvm_value(l, expression.operand), l.c.ast.nodes[expression.operand].type, l.c.ast.nodes[node].type)
-		return LLVMBuildNot(l.builder, promoted, "")
+		return llvm.LLVMBuildNot(l.builder, promoted, "")
 	case .LogicalNot:
 		truth := llvm_condition(l, expression.operand)
-		one := LLVMConstInt(LLVMTypeOf(truth), 1, 0)
-		flipped := LLVMBuildXor(l.builder, truth, one, "")
-		return LLVMBuildZExt(l.builder, flipped, llvm_type(l, l.c.ast.nodes[node].type), "")
+		one := llvm.LLVMConstInt(llvm.LLVMTypeOf(truth), 1, 0)
+		flipped := llvm.LLVMBuildXor(l.builder, truth, one, "")
+		return llvm.LLVMBuildZExt(l.builder, flipped, llvm_type(l, l.c.ast.nodes[node].type), "")
 	case .PreIncrement, .PreDecrement, .PostIncrement, .PostDecrement:
 		return llvm_increment(l, node, expression)
 	}
@@ -53,7 +55,7 @@ llvm_unary :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> LLVMValueRe
 // llvm_increment adds one to an object, or takes one away, and leaves the value
 // it had or the value it has now, as the operator says. A pointer steps by whole
 // elements.
-llvm_increment :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> LLVMValueRef {
+llvm_increment :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	operand_type := l.c.ast.nodes[expression.operand].type
 	before := expression.op == .PreIncrement || expression.op == .PostIncrement
@@ -64,33 +66,33 @@ llvm_increment :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> LLVMVal
 	address := llvm_address(l, expression.operand)
 	old := llvm_load_object(l, expression.operand, address)
 	if llvm_is_float(types, operand_type) {
-		amount := LLVMConstReal(llvm_type(l, operand_type), f64(step))
-		made := before ? LLVMBuildFAdd(l.builder, old, amount, "") : LLVMBuildFSub(l.builder, old, amount, "")
+		amount := llvm.LLVMConstReal(llvm_type(l, operand_type), f64(step))
+		made := before ? llvm.LLVMBuildFAdd(l.builder, old, amount, "") : llvm.LLVMBuildFSub(l.builder, old, amount, "")
 		llvm_store_object(l, expression.operand, address, made, operand_type)
 		return llvm_increment_result(expression.op, old, made, operand_type)
 	}
-	amount: LLVMValueRef
+	amount: llvm.LLVMValueRef
 	if type_is_pointer(types, operand_type) || type_is_array(types, operand_type) {
 		// A pointer steps by whole elements, so its address is stepped as a number.
 		size := i64(type_size(types, llvm_element_type(types, operand_type)))
 		integer_type := llvm_type(l, TYPE_LLONG)
-		base := LLVMBuildPtrToInt(l.builder, old, integer_type, "")
-		amount = LLVMConstInt(integer_type, u64(step * size), 1)
-		sum := before ? LLVMBuildAdd(l.builder, base, amount, "") : LLVMBuildSub(l.builder, base, amount, "")
-		made := LLVMBuildIntToPtr(l.builder, sum, llvm_type(l, operand_type), "")
+		base := llvm.LLVMBuildPtrToInt(l.builder, old, integer_type, "")
+		amount = llvm.LLVMConstInt(integer_type, u64(step * size), 1)
+		sum := before ? llvm.LLVMBuildAdd(l.builder, base, amount, "") : llvm.LLVMBuildSub(l.builder, base, amount, "")
+		made := llvm.LLVMBuildIntToPtr(l.builder, sum, llvm_type(l, operand_type), "")
 		llvm_store_object(l, expression.operand, address, made, operand_type)
 		return llvm_increment_result(expression.op, old, made, operand_type)
 	} else {
-		amount = LLVMConstInt(llvm_type(l, operand_type), u64(step), 1)
+		amount = llvm.LLVMConstInt(llvm_type(l, operand_type), u64(step), 1)
 	}
-	made := before ? LLVMBuildAdd(l.builder, old, amount, "") : LLVMBuildSub(l.builder, old, amount, "")
+	made := before ? llvm.LLVMBuildAdd(l.builder, old, amount, "") : llvm.LLVMBuildSub(l.builder, old, amount, "")
 	llvm_store_object(l, expression.operand, address, made, operand_type)
 	return llvm_increment_result(expression.op, old, made, operand_type)
 }
 
 // llvm_increment_result is what an increment expression is worth: the value
 // before it for a postfix one, the value after it for a prefix one.
-llvm_increment_result :: proc(op: UnaryOp, old, made: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
+llvm_increment_result :: proc(op: UnaryOp, old, made: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
 	#partial switch op {
 	case .PostIncrement, .PostDecrement:
 		return old
@@ -110,7 +112,7 @@ llvm_element_type :: proc(types: ^Types, type_id: TypeId) -> TypeId {
 }
 
 // llvm_binary builds the value of a binary expression.
-llvm_binary :: proc(l: ^Llvm, node: NodeId, expression: BinaryExpr) -> LLVMValueRef {
+llvm_binary :: proc(l: ^Llvm, node: NodeId, expression: BinaryExpr) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	#partial switch expression.op {
 	case .LogicalAnd:

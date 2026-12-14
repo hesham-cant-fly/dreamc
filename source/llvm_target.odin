@@ -14,6 +14,7 @@ import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "llvm"
 
 // DREAMC_LLVM is true when the compiler was built against LLVM. build.odin sets
 // it from whether it found llvm-config.
@@ -48,20 +49,20 @@ llvm_target_emit_assembly :: proc(c: ^Codegen, out: ^strings.Builder) -> bool {
 
 // llvm_build_module builds the module of the file and asks LLVM to write it out
 // as an object file or as assembly.
-llvm_build_module :: proc(c: ^Codegen, path: string, file_type: LLVMCodeGenFileType) -> bool {
+llvm_build_module :: proc(c: ^Codegen, path: string, file_type: llvm.LLVMCodeGenFileType) -> bool {
 	l := Llvm{
 		c       = c,
-		ctx     = LLVMContextCreate(),
+		ctx     = llvm.LLVMContextCreate(),
 		builder = nil,
-		types   = make(map[TypeId]LLVMTypeRef),
-		values  = make(map[SymbolId]LLVMValueRef),
-		globals = make(map[string]LLVMValueRef),
-		strings = make(map[string]LLVMValueRef),
-		floats  = make(map[u64]LLVMValueRef),
-		labels  = make(map[string]LLVMBasicBlockRef),
-		case_blocks = make(map[NodeId]LLVMBasicBlockRef),
-		case_next = make(map[NodeId]LLVMBasicBlockRef),
-		vla_sizes = make(map[SymbolId]LLVMValueRef),
+		types   = make(map[TypeId]llvm.LLVMTypeRef),
+		values  = make(map[SymbolId]llvm.LLVMValueRef),
+		globals = make(map[string]llvm.LLVMValueRef),
+		strings = make(map[string]llvm.LLVMValueRef),
+		floats  = make(map[u64]llvm.LLVMValueRef),
+		labels  = make(map[string]llvm.LLVMBasicBlockRef),
+		case_blocks = make(map[NodeId]llvm.LLVMBasicBlockRef),
+		case_next = make(map[NodeId]llvm.LLVMBasicBlockRef),
+		vla_sizes = make(map[SymbolId]llvm.LLVMValueRef),
 	}
 	defer llvm_destroy(&l)
 	if !llvm_setup(&l, path) {
@@ -69,30 +70,30 @@ llvm_build_module :: proc(c: ^Codegen, path: string, file_type: LLVMCodeGenFileT
 	}
 	llvm_file(&l)
 	if os.get_env("DREAMC_LLVM_IR", context.temp_allocator) != "" {
-		fmt.eprintln(string(LLVMPrintModuleToString(l.module)))
+		fmt.eprintln(string(llvm.LLVMPrintModuleToString(l.module)))
 	}
 	return llvm_write_module(&l, path, file_type)
 }
 
 // llvm_setup makes the module and the target machine that writes it out.
 llvm_setup :: proc(l: ^Llvm, path: string) -> bool {
-	LLVMInitializeX86TargetInfo()
-	LLVMInitializeX86Target()
-	LLVMInitializeX86TargetMC()
-	LLVMInitializeX86AsmParser()
-	LLVMInitializeX86AsmPrinter()
-	l.builder = LLVMCreateBuilderInContext(l.ctx)
-	l.module = LLVMModuleCreateWithNameInContext("dreamc", l.ctx)
-	LLVMSetTarget(l.module, LLVM_TRIPLE)
+	llvm.LLVMInitializeX86TargetInfo()
+	llvm.LLVMInitializeX86Target()
+	llvm.LLVMInitializeX86TargetMC()
+	llvm.LLVMInitializeX86AsmParser()
+	llvm.LLVMInitializeX86AsmPrinter()
+	l.builder = llvm.LLVMCreateBuilderInContext(l.ctx)
+	l.module = llvm.LLVMModuleCreateWithNameInContext("dreamc", l.ctx)
+	llvm.LLVMSetTarget(l.module, LLVM_TRIPLE)
 
-	target: LLVMTargetRef
+	target: llvm.LLVMTargetRef
 	message: cstring
-	if LLVMGetTargetFromTriple(LLVM_TRIPLE, &target, &message) != 0 {
+	if llvm.LLVMGetTargetFromTriple(LLVM_TRIPLE, &target, &message) != 0 {
 		fmt.eprintfln("Error: LLVM does not know the target %s: %s", LLVM_TRIPLE, message)
-		LLVMDisposeMessage(message)
+		llvm.LLVMDisposeMessage(message)
 		return false
 	}
-	l.machine = LLVMCreateTargetMachine(
+	l.machine = llvm.LLVMCreateTargetMachine(
 		target,
 		LLVM_TRIPLE,
 		"generic",
@@ -105,8 +106,8 @@ llvm_setup :: proc(l: ^Llvm, path: string) -> bool {
 		fmt.eprintln("Error: LLVM could not make a target machine")
 		return false
 	}
-	l.data = LLVMCreateTargetDataLayout(l.machine)
-	LLVMSetModuleDataLayout(l.module, l.data)
+	l.data = llvm.LLVMCreateTargetDataLayout(l.machine)
+	llvm.LLVMSetModuleDataLayout(l.module, l.data)
 	return true
 }
 
@@ -114,19 +115,19 @@ llvm_setup :: proc(l: ^Llvm, path: string) -> bool {
 // the types and the values that were built in it.
 llvm_destroy :: proc(l: ^Llvm) {
 	if l.data != nil {
-		LLVMDisposeTargetData(l.data)
+		llvm.LLVMDisposeTargetData(l.data)
 	}
 	if l.machine != nil {
-		LLVMDisposeTargetMachine(l.machine)
+		llvm.LLVMDisposeTargetMachine(l.machine)
 	}
 	if l.builder != nil {
-		LLVMDisposeBuilder(l.builder)
+		llvm.LLVMDisposeBuilder(l.builder)
 	}
 	if l.module != nil {
-		LLVMDisposeModule(l.module)
+		llvm.LLVMDisposeModule(l.module)
 	}
 	if l.ctx != nil {
-		LLVMContextDispose(l.ctx)
+		llvm.LLVMContextDispose(l.ctx)
 	}
 	delete(l.types)
 	delete(l.values)
@@ -160,17 +161,17 @@ llvm_file :: proc(l: ^Llvm) {
 // llvm_write_module asks LLVM to check the module and write it out. A module that
 // does not verify is a bug in this backend, so it is reported instead of being
 // written.
-llvm_write_module :: proc(l: ^Llvm, path: string, file_type: LLVMCodeGenFileType) -> bool {
+llvm_write_module :: proc(l: ^Llvm, path: string, file_type: llvm.LLVMCodeGenFileType) -> bool {
 	message: cstring
-	if LLVMVerifyModule(l.module, 1, &message) != 0 {
+	if llvm.LLVMVerifyModule(l.module, 1, &message) != 0 {
 		fmt.eprintfln("Error: the module does not verify: %s", message)
-		LLVMDisposeMessage(message)
+		llvm.LLVMDisposeMessage(message)
 		return false
 	}
 	error: cstring
-	if LLVMTargetMachineEmitToFile(l.machine, l.module, strings.clone_to_cstring(path, context.temp_allocator), file_type, &error) != 0 {
+	if llvm.LLVMTargetMachineEmitToFile(l.machine, l.module, strings.clone_to_cstring(path, context.temp_allocator), file_type, &error) != 0 {
 		fmt.eprintfln("Error: LLVM could not write '%s': %s", path, error)
-		LLVMDisposeMessage(error)
+		llvm.LLVMDisposeMessage(error)
 		return false
 	}
 	return true
@@ -183,13 +184,13 @@ llvm_write_module :: proc(l: ^Llvm, path: string, file_type: LLVMCodeGenFileType
 llvm_emit_start :: proc(l: ^Llvm) {
 	text := "movq (%rsp), %rdi\n\tleaq 8(%rsp), %rsi\n\tcall main\n\tmovq %rax, %rdi\n\tmovq $$60, %rax\n\tsyscall"
 	constraints := "~{memory},~{rax},~{rcx},~{rdx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{dirflag},~{fpsr},~{flags}"
-	start_type := LLVMFunctionType(LLVMVoidTypeInContext(l.ctx), nil, 0, 0)
-	body := LLVMGetInlineAsm(start_type, clone_cstring(text), len(text), clone_cstring(constraints), len(constraints), 1, 0, .ATT)
-	start := LLVMAddFunction(l.module, "_start", start_type)
-	block := LLVMAppendBasicBlockInContext(l.ctx, start, "entry")
-	LLVMPositionBuilderAtEnd(l.builder, block)
-	LLVMBuildCall2(l.builder, start_type, body, nil, 0, "")
-	LLVMBuildUnreachable(l.builder)
+	start_type := llvm.LLVMFunctionType(llvm.LLVMVoidTypeInContext(l.ctx), nil, 0, 0)
+	body := llvm.LLVMGetInlineAsm(start_type, clone_cstring(text), len(text), clone_cstring(constraints), len(constraints), 1, 0, .ATT)
+	start := llvm.LLVMAddFunction(l.module, "_start", start_type)
+	block := llvm.LLVMAppendBasicBlockInContext(l.ctx, start, "entry")
+	llvm.LLVMPositionBuilderAtEnd(l.builder, block)
+	llvm.LLVMBuildCall2(l.builder, start_type, body, nil, 0, "")
+	llvm.LLVMBuildUnreachable(l.builder)
 }
 
 // llvm_global_declaration writes the objects of one declaration at file scope.

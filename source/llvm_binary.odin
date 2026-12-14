@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // The rest of the binary operators: the integer and floating point instructions,
 // pointer arithmetic, && and ||, and the helpers that read and write an object
 // through its address.
@@ -13,7 +15,7 @@ llvm_pointer_arithmetic :: proc(
 	node: NodeId,
 	expression: BinaryExpr,
 	left_type, right_type: TypeId,
-) -> (value: LLVMValueRef, handled: bool) {
+) -> (value: llvm.LLVMValueRef, handled: bool) {
 	types := &l.c.pool.types
 	if expression.op != .Add && expression.op != .Sub {
 		return nil, false
@@ -27,12 +29,12 @@ llvm_pointer_arithmetic :: proc(
 	pointer_type := llvm_type(l, l.c.ast.nodes[node].type)
 	if left_pointer && right_pointer {
 		// Two pointers subtracted: the distance between them, in elements.
-		left := LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.left), integer_type, "")
-		right := LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.right), integer_type, "")
-		distance := LLVMBuildSub(l.builder, left, right, "")
+		left := llvm.LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.left), integer_type, "")
+		right := llvm.LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.right), integer_type, "")
+		distance := llvm.LLVMBuildSub(l.builder, left, right, "")
 		element := llvm_element_type(types, left_type)
 		if llvm_is_vla_type(types, element) {
-			return LLVMBuildSDiv(l.builder, distance, llvm_type_size(l, element), ""), true
+			return llvm.LLVMBuildSDiv(l.builder, distance, llvm_type_size(l, element), ""), true
 		}
 		size := i64(type_size(types, element))
 		return llvm_divide_by(l, distance, size), true
@@ -51,72 +53,72 @@ llvm_pointer_arithmetic :: proc(
 	}
 	count := llvm_convert(l, llvm_value(l, integer_node), l.c.ast.nodes[integer_node].type, TYPE_LLONG)
 	element := llvm_element_type(types, pointer_type_id)
-	step: LLVMValueRef
+	step: llvm.LLVMValueRef
 	if llvm_is_vla_type(types, element) {
-		step = LLVMBuildMul(l.builder, count, llvm_type_size(l, element), "")
+		step = llvm.LLVMBuildMul(l.builder, count, llvm_type_size(l, element), "")
 	} else {
 		step = llvm_multiply_by(l, count, i64(type_size(types, element)))
 	}
-	base := LLVMBuildPtrToInt(l.builder, pointer, integer_type, "")
-	sum := expression.op == .Add ? LLVMBuildAdd(l.builder, base, step, "") : LLVMBuildSub(l.builder, base, step, "")
-	return LLVMBuildIntToPtr(l.builder, sum, pointer_type, ""), true
+	base := llvm.LLVMBuildPtrToInt(l.builder, pointer, integer_type, "")
+	sum := expression.op == .Add ? llvm.LLVMBuildAdd(l.builder, base, step, "") : llvm.LLVMBuildSub(l.builder, base, step, "")
+	return llvm.LLVMBuildIntToPtr(l.builder, sum, pointer_type, ""), true
 }
 
 // llvm_multiply_by multiplies an integer value by a constant, and leaves it
 // alone when the constant is one.
-llvm_multiply_by :: proc(l: ^Llvm, value: LLVMValueRef, amount: i64) -> LLVMValueRef {
+llvm_multiply_by :: proc(l: ^Llvm, value: llvm.LLVMValueRef, amount: i64) -> llvm.LLVMValueRef {
 	if amount == 1 {
 		return value
 	}
-	return LLVMBuildMul(l.builder, value, LLVMConstInt(LLVMTypeOf(value), u64(amount), 1), "")
+	return llvm.LLVMBuildMul(l.builder, value, llvm.LLVMConstInt(llvm.LLVMTypeOf(value), u64(amount), 1), "")
 }
 
 // llvm_divide_by divides a signed integer value by a constant, and leaves it
 // alone when the constant is one.
-llvm_divide_by :: proc(l: ^Llvm, value: LLVMValueRef, amount: i64) -> LLVMValueRef {
+llvm_divide_by :: proc(l: ^Llvm, value: llvm.LLVMValueRef, amount: i64) -> llvm.LLVMValueRef {
 	if amount == 1 {
 		return value
 	}
-	return LLVMBuildSDiv(l.builder, value, LLVMConstInt(LLVMTypeOf(value), u64(amount), 1), "")
+	return llvm.LLVMBuildSDiv(l.builder, value, llvm.LLVMConstInt(llvm.LLVMTypeOf(value), u64(amount), 1), "")
 }
 
 // llvm_decay turns an array into the pointer to its first element, which is what
 // an array stands for in an expression (6.3.2.1).
-llvm_decay :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
-	zero := LLVMConstInt(llvm_type(l, TYPE_LLONG), 0, 0)
-	return LLVMBuildGEP2(l.builder, llvm_type(l, type_id), address, &zero, 1, "")
+llvm_decay :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
+	zero := llvm.LLVMConstInt(llvm_type(l, TYPE_LLONG), 0, 0)
+	return llvm.LLVMBuildGEP2(l.builder, llvm_type(l, type_id), address, &zero, 1, "")
 }
 
 // llvm_integer_binary builds an integer operation. A comparison gives an int,
 // which is what C says the value of a comparison is (6.5.8).
-llvm_integer_binary :: proc(l: ^Llvm, op: BinaryOp, left, right: LLVMValueRef, operand_type: TypeId) -> LLVMValueRef {
+llvm_integer_binary :: proc(l: ^Llvm, op: BinaryOp, left, right: llvm.LLVMValueRef, operand_type: TypeId) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	signed := llvm_signed(types, operand_type)
 	#partial switch op {
 	case .Add:
-		return LLVMBuildAdd(l.builder, left, right, "")
+		return llvm.LLVMBuildAdd(l.builder, left, right, "")
 	case .Sub:
-		return LLVMBuildSub(l.builder, left, right, "")
+		return llvm.LLVMBuildSub(l.builder, left, right, "")
 	case .Mul:
-		return LLVMBuildMul(l.builder, left, right, "")
+		return llvm.LLVMBuildMul(l.builder, left, right, "")
 	case .Div:
-		return signed ? LLVMBuildSDiv(l.builder, left, right, "") : LLVMBuildUDiv(l.builder, left, right, "")
+		return signed ? llvm.LLVMBuildSDiv(l.builder, left, right, "") : llvm.LLVMBuildUDiv(l.builder, left, right, "")
 	case .Mod:
-		return signed ? LLVMBuildSRem(l.builder, left, right, "") : LLVMBuildURem(l.builder, left, right, "")
+		return signed ? llvm.LLVMBuildSRem(l.builder, left, right, "") : llvm.LLVMBuildURem(l.builder, left, right, "")
 	case .BitAnd:
-		return LLVMBuildAnd(l.builder, left, right, "")
+		return llvm.LLVMBuildAnd(l.builder, left, right, "")
 	case .BitOr:
-		return LLVMBuildOr(l.builder, left, right, "")
+		return llvm.LLVMBuildOr(l.builder, left, right, "")
 	case .BitXor:
-		return LLVMBuildXor(l.builder, left, right, "")
+		return llvm.LLVMBuildXor(l.builder, left, right, "")
 	case .ShiftLeft:
-		return LLVMBuildShl(l.builder, left, llvm_shift_amount(l, right, left), "")
+		return llvm.LLVMBuildShl(l.builder, left, llvm_shift_amount(l, right, left), "")
 	case .ShiftRight:
 		amount := llvm_shift_amount(l, right, left)
-		return signed ? LLVMBuildAShr(l.builder, left, amount, "") : LLVMBuildLShr(l.builder, left, amount, "")
+		return signed ? llvm.LLVMBuildAShr(l.builder, left, amount, "") : llvm.LLVMBuildLShr(l.builder, left, amount, "")
 	case .Equal, .NotEqual, .Less, .Greater, .LessEqual, .GreaterEqual:
-		made := LLVMBuildICmp(l.builder, llvm_int_predicate(op, signed), left, right, "")
-		return LLVMBuildZExt(l.builder, made, llvm_type(l, TYPE_INT), "")
+		made := llvm.LLVMBuildICmp(l.builder, llvm_int_predicate(op, signed), left, right, "")
+		return llvm.LLVMBuildZExt(l.builder, made, llvm_type(l, TYPE_INT), "")
 	}
 	codegen_error(l.c, NULL_NODE, "this operator is not supported by the LLVM backend yet")
 	return nil
@@ -124,19 +126,19 @@ llvm_integer_binary :: proc(l: ^Llvm, op: BinaryOp, left, right: LLVMValueRef, o
 
 // llvm_shift_amount is the right side of a shift as the left side's type, which
 // is the width LLVM shifts in.
-llvm_shift_amount :: proc(l: ^Llvm, right: LLVMValueRef, left: LLVMValueRef) -> LLVMValueRef {
-	target := LLVMTypeOf(left)
-	if LLVMTypeOf(right) == target {
+llvm_shift_amount :: proc(l: ^Llvm, right: llvm.LLVMValueRef, left: llvm.LLVMValueRef) -> llvm.LLVMValueRef {
+	target := llvm.LLVMTypeOf(left)
+	if llvm.LLVMTypeOf(right) == target {
 		return right
 	}
-	if LLVMGetIntTypeWidth(target) > LLVMGetIntTypeWidth(LLVMTypeOf(right)) {
-		return LLVMBuildZExt(l.builder, right, target, "")
+	if llvm.LLVMGetIntTypeWidth(target) > llvm.LLVMGetIntTypeWidth(llvm.LLVMTypeOf(right)) {
+		return llvm.LLVMBuildZExt(l.builder, right, target, "")
 	}
-	return LLVMBuildTrunc(l.builder, right, target, "")
+	return llvm.LLVMBuildTrunc(l.builder, right, target, "")
 }
 
 // llvm_int_predicate is the comparison an integer operator asks for.
-llvm_int_predicate :: proc(op: BinaryOp, signed: bool) -> LLVMIntPredicate {
+llvm_int_predicate :: proc(op: BinaryOp, signed: bool) -> llvm.LLVMIntPredicate {
 	#partial switch op {
 	case .Equal:
 		return .EQ
@@ -156,19 +158,19 @@ llvm_int_predicate :: proc(op: BinaryOp, signed: bool) -> LLVMIntPredicate {
 
 // llvm_float_binary builds a floating point operation. A comparison gives an
 // int, and a NaN makes every ordered comparison false (6.5.8).
-llvm_float_binary :: proc(l: ^Llvm, op: BinaryOp, left, right: LLVMValueRef, operand_type: TypeId) -> LLVMValueRef {
+llvm_float_binary :: proc(l: ^Llvm, op: BinaryOp, left, right: llvm.LLVMValueRef, operand_type: TypeId) -> llvm.LLVMValueRef {
 	#partial switch op {
 	case .Add:
-		return LLVMBuildFAdd(l.builder, left, right, "")
+		return llvm.LLVMBuildFAdd(l.builder, left, right, "")
 	case .Sub:
-		return LLVMBuildFSub(l.builder, left, right, "")
+		return llvm.LLVMBuildFSub(l.builder, left, right, "")
 	case .Mul:
-		return LLVMBuildFMul(l.builder, left, right, "")
+		return llvm.LLVMBuildFMul(l.builder, left, right, "")
 	case .Div:
-		return LLVMBuildFDiv(l.builder, left, right, "")
+		return llvm.LLVMBuildFDiv(l.builder, left, right, "")
 	case .Equal, .NotEqual, .Less, .Greater, .LessEqual, .GreaterEqual:
-		made := LLVMBuildFCmp(l.builder, llvm_float_predicate(op), left, right, "")
-		return LLVMBuildZExt(l.builder, made, llvm_type(l, TYPE_INT), "")
+		made := llvm.LLVMBuildFCmp(l.builder, llvm_float_predicate(op), left, right, "")
+		return llvm.LLVMBuildZExt(l.builder, made, llvm_type(l, TYPE_INT), "")
 	}
 	codegen_error(l.c, NULL_NODE, "this operator is not supported for floating point")
 	return nil
@@ -177,7 +179,7 @@ llvm_float_binary :: proc(l: ^Llvm, op: BinaryOp, left, right: LLVMValueRef, ope
 // llvm_float_predicate is the comparison a floating point operator asks for.
 // The ordered ones are false when either side is a NaN, which is what C says a
 // comparison with a NaN is worth.
-llvm_float_predicate :: proc(op: BinaryOp) -> LLVMRealPredicate {
+llvm_float_predicate :: proc(op: BinaryOp) -> llvm.LLVMRealPredicate {
 	#partial switch op {
 	case .Equal:
 		return .OEQ
@@ -196,35 +198,35 @@ llvm_float_predicate :: proc(op: BinaryOp) -> LLVMRealPredicate {
 }
 
 // llvm_logical builds && and ||, which stop as soon as the answer is known.
-llvm_logical :: proc(l: ^Llvm, expression: BinaryExpr, is_or: bool) -> LLVMValueRef {
-	slot := LLVMBuildAlloca(l.builder, llvm_type(l, TYPE_BOOL), "logical")
+llvm_logical :: proc(l: ^Llvm, expression: BinaryExpr, is_or: bool) -> llvm.LLVMValueRef {
+	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, TYPE_BOOL), "logical")
 	right_block := llvm_new_block(l, is_or ? "or.right" : "and.right")
 	true_block := llvm_new_block(l, is_or ? "or.true" : "and.true")
 	false_block := llvm_new_block(l, is_or ? "or.false" : "and.false")
 	after := llvm_new_block(l, is_or ? "or.end" : "and.end")
 	left := llvm_condition(l, expression.left)
 	if is_or {
-		LLVMBuildCondBr(l.builder, left, true_block, right_block)
+		llvm.LLVMBuildCondBr(l.builder, left, true_block, right_block)
 	} else {
-		LLVMBuildCondBr(l.builder, left, right_block, false_block)
+		llvm.LLVMBuildCondBr(l.builder, left, right_block, false_block)
 	}
-	LLVMPositionBuilderAtEnd(l.builder, right_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, right_block)
 	right := llvm_condition(l, expression.right)
-	LLVMBuildCondBr(l.builder, right, true_block, false_block)
-	LLVMPositionBuilderAtEnd(l.builder, true_block)
-	LLVMBuildStore(l.builder, LLVMConstInt(llvm_type(l, TYPE_BOOL), 1, 0), slot)
-	LLVMBuildBr(l.builder, after)
-	LLVMPositionBuilderAtEnd(l.builder, false_block)
-	LLVMBuildStore(l.builder, LLVMConstInt(llvm_type(l, TYPE_BOOL), 0, 0), slot)
-	LLVMBuildBr(l.builder, after)
-	LLVMPositionBuilderAtEnd(l.builder, after)
-	made := LLVMBuildLoad2(l.builder, llvm_type(l, TYPE_BOOL), slot, "")
-	return LLVMBuildZExt(l.builder, made, llvm_type(l, TYPE_INT), "")
+	llvm.LLVMBuildCondBr(l.builder, right, true_block, false_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, true_block)
+	llvm.LLVMBuildStore(l.builder, llvm.LLVMConstInt(llvm_type(l, TYPE_BOOL), 1, 0), slot)
+	llvm.LLVMBuildBr(l.builder, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, false_block)
+	llvm.LLVMBuildStore(l.builder, llvm.LLVMConstInt(llvm_type(l, TYPE_BOOL), 0, 0), slot)
+	llvm.LLVMBuildBr(l.builder, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, after)
+	made := llvm.LLVMBuildLoad2(l.builder, llvm_type(l, TYPE_BOOL), slot, "")
+	return llvm.LLVMBuildZExt(l.builder, made, llvm_type(l, TYPE_INT), "")
 }
 
 // llvm_load_object reads the object an expression names, at the address already
 // worked out for it. A bit-field is read out of its storage unit.
-llvm_load_object :: proc(l: ^Llvm, node: NodeId, address: LLVMValueRef) -> LLVMValueRef {
+llvm_load_object :: proc(l: ^Llvm, node: NodeId, address: llvm.LLVMValueRef) -> llvm.LLVMValueRef {
 	if llvm_is_bit_field(l, node) {
 		return llvm_load_bit_field_at(l, node, address)
 	}
@@ -233,7 +235,7 @@ llvm_load_object :: proc(l: ^Llvm, node: NodeId, address: LLVMValueRef) -> LLVMV
 
 // llvm_store_object writes an object, through its storage unit when it is a
 // bit-field.
-llvm_store_object :: proc(l: ^Llvm, node: NodeId, address: LLVMValueRef, value: LLVMValueRef, type_id: TypeId) {
+llvm_store_object :: proc(l: ^Llvm, node: NodeId, address: llvm.LLVMValueRef, value: llvm.LLVMValueRef, type_id: TypeId) {
 	if llvm_is_bit_field(l, node) {
 		llvm_store_bit_field_at(l, node, address, value)
 		return

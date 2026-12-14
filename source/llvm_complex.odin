@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // Complex numbers, which LLVM has no instructions for: a complex value is a
 // struct of its two parts, and every operation is the arithmetic on the parts
 // that C's arithmetic on complex numbers means (6.5.5, G).
@@ -16,24 +18,24 @@ llvm_complex_element :: proc(l: ^Llvm, type_id: TypeId) -> TypeId {
 }
 
 // llvm_complex_parts splits a complex value into its two parts.
-llvm_complex_parts :: proc(l: ^Llvm, value: LLVMValueRef) -> (real, imaginary: LLVMValueRef) {
-	real = LLVMBuildExtractValue(l.builder, value, 0, "")
-	imaginary = LLVMBuildExtractValue(l.builder, value, 1, "")
+llvm_complex_parts :: proc(l: ^Llvm, value: llvm.LLVMValueRef) -> (real, imaginary: llvm.LLVMValueRef) {
+	real = llvm.LLVMBuildExtractValue(l.builder, value, 0, "")
+	imaginary = llvm.LLVMBuildExtractValue(l.builder, value, 1, "")
 	return
 }
 
 // llvm_complex_make joins two parts into a complex value of the given type.
-llvm_complex_make :: proc(l: ^Llvm, real, imaginary: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
-	made := LLVMConstNull(llvm_type(l, type_id))
-	made = LLVMBuildInsertValue(l.builder, made, real, 0, "")
-	return LLVMBuildInsertValue(l.builder, made, imaginary, 1, "")
+llvm_complex_make :: proc(l: ^Llvm, real, imaginary: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
+	made := llvm.LLVMConstNull(llvm_type(l, type_id))
+	made = llvm.LLVMBuildInsertValue(l.builder, made, real, 0, "")
+	return llvm.LLVMBuildInsertValue(l.builder, made, imaginary, 1, "")
 }
 
 // llvm_complex_convert converts a value to or from a complex type: a real
 // becomes a complex number with a zero imaginary part, a complex number becomes
 // the real part, and two complex numbers of different widths have their parts
 // converted.
-llvm_complex_convert :: proc(l: ^Llvm, value: LLVMValueRef, from, to: TypeId) -> LLVMValueRef {
+llvm_complex_convert :: proc(l: ^Llvm, value: llvm.LLVMValueRef, from, to: TypeId) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	from_complex := llvm_is_complex(types, from)
 	to_complex := llvm_is_complex(types, to)
@@ -50,21 +52,21 @@ llvm_complex_convert :: proc(l: ^Llvm, value: LLVMValueRef, from, to: TypeId) ->
 	if to_complex {
 		target := llvm_complex_element(l, to)
 		real := llvm_convert(l, value, from, target)
-		return llvm_complex_make(l, real, LLVMConstReal(llvm_type(l, target), 0), to)
+		return llvm_complex_make(l, real, llvm.LLVMConstReal(llvm_type(l, target), 0), to)
 	}
 	real, _ := llvm_complex_parts(l, value)
 	return llvm_convert(l, real, llvm_complex_element(l, from), to)
 }
 
 // llvm_complex_negate is the negative of a complex value.
-llvm_complex_negate :: proc(l: ^Llvm, value: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
+llvm_complex_negate :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
 	real, imaginary := llvm_complex_parts(l, value)
-	return llvm_complex_make(l, LLVMBuildFNeg(l.builder, real, ""), LLVMBuildFNeg(l.builder, imaginary, ""), type_id)
+	return llvm_complex_make(l, llvm.LLVMBuildFNeg(l.builder, real, ""), llvm.LLVMBuildFNeg(l.builder, imaginary, ""), type_id)
 }
 
 // llvm_complex_binary builds an operation on two complex values. Both sides are
 // converted to the complex type of the result first.
-llvm_complex_binary :: proc(l: ^Llvm, node: NodeId, expression: BinaryExpr) -> LLVMValueRef {
+llvm_complex_binary :: proc(l: ^Llvm, node: NodeId, expression: BinaryExpr) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	left_type := l.c.ast.nodes[expression.left].type
 	right_type := l.c.ast.nodes[expression.right].type
@@ -81,32 +83,32 @@ llvm_complex_binary :: proc(l: ^Llvm, node: NodeId, expression: BinaryExpr) -> L
 }
 
 // llvm_complex_apply builds an operation on two complex values of the same type.
-llvm_complex_apply :: proc(l: ^Llvm, node: NodeId, op: BinaryOp, left, right: LLVMValueRef, operand_type: TypeId) -> LLVMValueRef {
+llvm_complex_apply :: proc(l: ^Llvm, node: NodeId, op: BinaryOp, left, right: llvm.LLVMValueRef, operand_type: TypeId) -> llvm.LLVMValueRef {
 	ar, ai := llvm_complex_parts(l, left)
 	br, bi := llvm_complex_parts(l, right)
 	#partial switch op {
 	case .Add:
-		return llvm_complex_make(l, LLVMBuildFAdd(l.builder, ar, br, ""), LLVMBuildFAdd(l.builder, ai, bi, ""), operand_type)
+		return llvm_complex_make(l, llvm.LLVMBuildFAdd(l.builder, ar, br, ""), llvm.LLVMBuildFAdd(l.builder, ai, bi, ""), operand_type)
 	case .Sub:
-		return llvm_complex_make(l, LLVMBuildFSub(l.builder, ar, br, ""), LLVMBuildFSub(l.builder, ai, bi, ""), operand_type)
+		return llvm_complex_make(l, llvm.LLVMBuildFSub(l.builder, ar, br, ""), llvm.LLVMBuildFSub(l.builder, ai, bi, ""), operand_type)
 	case .Mul:
-		real := LLVMBuildFSub(l.builder, LLVMBuildFMul(l.builder, ar, br, ""), LLVMBuildFMul(l.builder, ai, bi, ""), "")
-		imaginary := LLVMBuildFAdd(l.builder, LLVMBuildFMul(l.builder, ar, bi, ""), LLVMBuildFMul(l.builder, ai, br, ""), "")
+		real := llvm.LLVMBuildFSub(l.builder, llvm.LLVMBuildFMul(l.builder, ar, br, ""), llvm.LLVMBuildFMul(l.builder, ai, bi, ""), "")
+		imaginary := llvm.LLVMBuildFAdd(l.builder, llvm.LLVMBuildFMul(l.builder, ar, bi, ""), llvm.LLVMBuildFMul(l.builder, ai, br, ""), "")
 		return llvm_complex_make(l, real, imaginary, operand_type)
 	case .Div:
-		denominator := LLVMBuildFAdd(l.builder, LLVMBuildFMul(l.builder, br, br, ""), LLVMBuildFMul(l.builder, bi, bi, ""), "")
-		real := LLVMBuildFDiv(l.builder, LLVMBuildFAdd(l.builder, LLVMBuildFMul(l.builder, ar, br, ""), LLVMBuildFMul(l.builder, ai, bi, ""), ""), denominator, "")
-		imaginary := LLVMBuildFDiv(l.builder, LLVMBuildFSub(l.builder, LLVMBuildFMul(l.builder, ai, br, ""), LLVMBuildFMul(l.builder, ar, bi, ""), ""), denominator, "")
+		denominator := llvm.LLVMBuildFAdd(l.builder, llvm.LLVMBuildFMul(l.builder, br, br, ""), llvm.LLVMBuildFMul(l.builder, bi, bi, ""), "")
+		real := llvm.LLVMBuildFDiv(l.builder, llvm.LLVMBuildFAdd(l.builder, llvm.LLVMBuildFMul(l.builder, ar, br, ""), llvm.LLVMBuildFMul(l.builder, ai, bi, ""), ""), denominator, "")
+		imaginary := llvm.LLVMBuildFDiv(l.builder, llvm.LLVMBuildFSub(l.builder, llvm.LLVMBuildFMul(l.builder, ai, br, ""), llvm.LLVMBuildFMul(l.builder, ar, bi, ""), ""), denominator, "")
 		return llvm_complex_make(l, real, imaginary, operand_type)
 	case .Equal, .NotEqual:
-		real_equal := LLVMBuildFCmp(l.builder, .OEQ, ar, br, "")
-		imaginary_equal := LLVMBuildFCmp(l.builder, .OEQ, ai, bi, "")
+		real_equal := llvm.LLVMBuildFCmp(l.builder, .OEQ, ar, br, "")
+		imaginary_equal := llvm.LLVMBuildFCmp(l.builder, .OEQ, ai, bi, "")
 		if op == .Equal {
-			both := LLVMBuildAnd(l.builder, real_equal, imaginary_equal, "")
-			return LLVMBuildZExt(l.builder, both, llvm_type(l, TYPE_INT), "")
+			both := llvm.LLVMBuildAnd(l.builder, real_equal, imaginary_equal, "")
+			return llvm.LLVMBuildZExt(l.builder, both, llvm_type(l, TYPE_INT), "")
 		}
-		different := LLVMBuildOr(l.builder, LLVMBuildNot(l.builder, real_equal, ""), LLVMBuildNot(l.builder, imaginary_equal, ""), "")
-		return LLVMBuildZExt(l.builder, different, llvm_type(l, TYPE_INT), "")
+		different := llvm.LLVMBuildOr(l.builder, llvm.LLVMBuildNot(l.builder, real_equal, ""), llvm.LLVMBuildNot(l.builder, imaginary_equal, ""), "")
+		return llvm.LLVMBuildZExt(l.builder, different, llvm_type(l, TYPE_INT), "")
 	}
 	codegen_error(l.c, node, "this operator is not supported for complex numbers")
 	return nil

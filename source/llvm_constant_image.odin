@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // An image, turned into the LLVM constant of the object it describes. The walk
 // follows the same member list the LLVM type was built from, so a padding member
 // is a zero of its own type and a bit-field's storage unit is the integer its
@@ -7,7 +9,7 @@ package main
 
 // llvm_constant_from_image is the LLVM constant of an object of type_id whose
 // bytes are in the image, starting at offset.
-llvm_constant_from_image :: proc(l: ^Llvm, type_id: TypeId, offset: u64, image: ^Image) -> LLVMValueRef {
+llvm_constant_from_image :: proc(l: ^Llvm, type_id: TypeId, offset: u64, image: ^Image) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	made := llvm_type(l, type_id)
 	#partial switch data in types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data {
@@ -28,28 +30,28 @@ llvm_constant_from_image :: proc(l: ^Llvm, type_id: TypeId, offset: u64, image: 
 		if fixup, ok := image.fixups[offset]; ok {
 			return fixup
 		}
-		return LLVMConstPointerNull(made)
+		return llvm.LLVMConstPointerNull(made)
 	}
-	return LLVMConstInt(made, llvm_image_read(image, offset, type_size(types, type_id)), 0)
+	return llvm.LLVMConstInt(made, llvm_image_read(image, offset, type_size(types, type_id)), 0)
 }
 
 // llvm_record_constant builds the constant of a struct or a union, member by
 // member, in the order the LLVM type was built in.
-llvm_record_constant :: proc(l: ^Llvm, record_type: RecordType, offset: u64, image: ^Image) -> LLVMValueRef {
+llvm_record_constant :: proc(l: ^Llvm, record_type: RecordType, offset: u64, image: ^Image) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	record := types_record(types, record_type)
 	layout := record_layout(types, record_type)
 	if !record.is_complete || layout.size == 0 {
-		return LLVMStructTypeInContext(l.ctx, nil, 0, 0) == nil ? nil : LLVMConstNull(llvm_type(l, types_intern(types, record_type)))
+		return llvm.LLVMStructTypeInContext(l.ctx, nil, 0, 0) == nil ? nil : llvm.LLVMConstNull(llvm_type(l, types_intern(types, record_type)))
 	}
-	values := make([dynamic]LLVMValueRef, context.temp_allocator)
+	values := make([dynamic]llvm.LLVMValueRef, context.temp_allocator)
 	if record.kind == .Union {
 		anchor := llvm_alignment_member(l, layout.align)
-		append(&values, LLVMConstInt(anchor, llvm_image_read(image, offset, layout.align), 0))
+		append(&values, llvm.LLVMConstInt(anchor, llvm_image_read(image, offset, layout.align), 0))
 		if layout.size > layout.align {
-			append(&values, LLVMConstNull(LLVMArrayType2(llvm_int_type(l, 1), layout.size - layout.align)))
+			append(&values, llvm.LLVMConstNull(llvm.LLVMArrayType2(llvm_int_type(l, 1), layout.size - layout.align)))
 		}
-		return LLVMConstStructInContext(l.ctx, raw_data(values), u32(len(values)), 0)
+		return llvm.LLVMConstStructInContext(l.ctx, raw_data(values), u32(len(values)), 0)
 	}
 	cursor: u64 = 0
 	for field, index in types_fields(types, record_type) {
@@ -60,7 +62,7 @@ llvm_record_constant :: proc(l: ^Llvm, record_type: RecordType, offset: u64, ima
 			}
 			llvm_constant_padding(l, cursor, unit.byte_offset, &values)
 			unit_size := type_size(types, field.type)
-			append(&values, LLVMConstInt(llvm_int_type(l, unit_size), llvm_image_read(image, offset + unit.byte_offset, unit_size), 0))
+			append(&values, llvm.LLVMConstInt(llvm_int_type(l, unit_size), llvm_image_read(image, offset + unit.byte_offset, unit_size), 0))
 			cursor = unit.byte_offset + unit_size
 			continue
 		}
@@ -70,48 +72,48 @@ llvm_record_constant :: proc(l: ^Llvm, record_type: RecordType, offset: u64, ima
 		cursor = at + type_size(types, field.type)
 	}
 	llvm_constant_padding(l, cursor, layout.size, &values)
-	return LLVMConstStructInContext(l.ctx, raw_data(values), u32(len(values)), 0)
+	return llvm.LLVMConstStructInContext(l.ctx, raw_data(values), u32(len(values)), 0)
 }
 
 // llvm_constant_padding adds the zero of the padding member between two members.
-llvm_constant_padding :: proc(l: ^Llvm, cursor, offset: u64, values: ^[dynamic]LLVMValueRef) {
+llvm_constant_padding :: proc(l: ^Llvm, cursor, offset: u64, values: ^[dynamic]llvm.LLVMValueRef) {
 	if offset <= cursor {
 		return
 	}
-	append(values, LLVMConstNull(LLVMArrayType2(llvm_int_type(l, 1), offset - cursor)))
+	append(values, llvm.LLVMConstNull(llvm.LLVMArrayType2(llvm_int_type(l, 1), offset - cursor)))
 }
 
 // llvm_array_constant builds the constant of an array, element by element.
-llvm_array_constant :: proc(l: ^Llvm, data: ArrayType, offset: u64, image: ^Image) -> LLVMValueRef {
+llvm_array_constant :: proc(l: ^Llvm, data: ArrayType, offset: u64, image: ^Image) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	count := data.kind == .Fixed ? data.count : 0
 	element_size := type_size(types, data.element)
-	values := make([]LLVMValueRef, count, context.temp_allocator)
+	values := make([]llvm.LLVMValueRef, count, context.temp_allocator)
 	for index in u64(0) ..< count {
 		values[index] = llvm_constant_from_image(l, data.element, offset + index * element_size, image)
 	}
-	return LLVMConstArray2(llvm_type(l, data.element), raw_data(values), count)
+	return llvm.LLVMConstArray2(llvm_type(l, data.element), raw_data(values), count)
 }
 
 // llvm_complex_constant builds the constant of a complex number: its two parts.
-llvm_complex_constant :: proc(l: ^Llvm, data: ComplexType, offset: u64, image: ^Image) -> LLVMValueRef {
+llvm_complex_constant :: proc(l: ^Llvm, data: ComplexType, offset: u64, image: ^Image) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	inner := types_intern(types, FloatType{kind = data.kind})
 	size := type_size(types, inner)
-	values := [2]LLVMValueRef {
+	values := [2]llvm.LLVMValueRef {
 		llvm_float_from_image(l, inner, offset, image),
 		llvm_float_from_image(l, inner, offset + size, image),
 	}
-	return LLVMConstStructInContext(l.ctx, raw_data(values[:]), 2, 0)
+	return llvm.LLVMConstStructInContext(l.ctx, raw_data(values[:]), 2, 0)
 }
 
 // llvm_float_from_image is the floating point constant the image holds at
 // offset, read as the bytes the machine reads it back from.
-llvm_float_from_image :: proc(l: ^Llvm, type_id: TypeId, offset: u64, image: ^Image) -> LLVMValueRef {
+llvm_float_from_image :: proc(l: ^Llvm, type_id: TypeId, offset: u64, image: ^Image) -> llvm.LLVMValueRef {
 	size := type_size(&l.c.pool.types, type_id)
 	bits := llvm_image_read(image, offset, size)
 	if size == 4 {
-		return LLVMConstReal(llvm_type(l, type_id), f64(transmute(f32)u32(bits)))
+		return llvm.LLVMConstReal(llvm_type(l, type_id), f64(transmute(f32)u32(bits)))
 	}
-	return LLVMConstReal(llvm_type(l, type_id), transmute(f64)bits)
+	return llvm.LLVMConstReal(llvm_type(l, type_id), transmute(f64)bits)
 }

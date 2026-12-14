@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // Objects with static storage duration, and the constants they start with: the
 // bytes of the image as an integer or a floating point constant, and the
 // addresses in it as LLVM's own address constants, which is what makes the
@@ -25,20 +27,20 @@ llvm_global :: proc(l: ^Llvm, symbol: SymbolId, storage: StorageClass, init: Nod
 		// A declaration may repeat another one, and the one that gives the object
 		// its value is the one that writes it (6.9.2).
 		if init != NULL_NODE {
-			LLVMSetInitializer(existing, llvm_constant_initializer(l, type_id, init))
+			llvm.LLVMSetInitializer(existing, llvm_constant_initializer(l, type_id, init))
 		}
 		return
 	}
 	c_name := clone_cstring(name)
-	global := LLVMAddGlobal(l.module, llvm_type(l, type_id), c_name)
-	LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
+	global := llvm.LLVMAddGlobal(l.module, llvm_type(l, type_id), c_name)
+	llvm.LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
 	if storage == .Static {
-		LLVMSetLinkage(global, .Internal)
+		llvm.LLVMSetLinkage(global, .Internal)
 	}
 	// A thread-local object is a plain object here: the program has one thread, so
 	// nothing else could see a second copy of it, and the object needs no thread
 	// pointer to be found through.
-	LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
+	llvm.LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 	l.globals[name] = global
 }
 
@@ -110,7 +112,7 @@ llvm_image_read :: proc(image: ^Image, offset, size: u64) -> u64 {
 
 // llvm_address_constant is the address a static initializer names: an object, a
 // function, a string literal, or a member or element of one.
-llvm_address_constant :: proc(l: ^Llvm, node: NodeId) -> (LLVMValueRef, bool) {
+llvm_address_constant :: proc(l: ^Llvm, node: NodeId) -> (llvm.LLVMValueRef, bool) {
 	#partial switch data in l.c.ast.nodes[node].data {
 	case ParenExpr:
 		return llvm_address_constant(l, data.inner)
@@ -120,7 +122,7 @@ llvm_address_constant :: proc(l: ^Llvm, node: NodeId) -> (LLVMValueRef, bool) {
 		return llvm_string_address(l, data), true
 	case IntLiteral:
 		if data.value == 0 {
-			return LLVMConstPointerNull(LLVMPointerTypeInContext(l.ctx, 0)), true
+			return llvm.LLVMConstPointerNull(llvm.LLVMPointerTypeInContext(l.ctx, 0)), true
 		}
 	case IdentExpr:
 		return llvm_named_constant(l, node, data)
@@ -138,7 +140,7 @@ llvm_address_constant :: proc(l: ^Llvm, node: NodeId) -> (LLVMValueRef, bool) {
 
 // llvm_named_constant is the address of a name: a function, a global variable, or
 // a string literal.
-llvm_named_constant :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> (LLVMValueRef, bool) {
+llvm_named_constant :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> (llvm.LLVMValueRef, bool) {
 	symbol := l.c.ast.nodes[node].symbol
 	if symbol != NO_SYMBOL && l.c.sema.symbols[symbol].kind == .Function {
 		return llvm_function_value(l, symbol), true
@@ -154,7 +156,7 @@ llvm_named_constant :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> (L
 
 // llvm_object_constant is the address of an object named by an expression, plus
 // the bytes to step into it. Only objects that live at a fixed address have one.
-llvm_object_constant :: proc(l: ^Llvm, node: NodeId, offset: i64) -> (LLVMValueRef, bool) {
+llvm_object_constant :: proc(l: ^Llvm, node: NodeId, offset: i64) -> (llvm.LLVMValueRef, bool) {
 	#partial switch data in l.c.ast.nodes[node].data {
 	case IdentExpr:
 		base, ok := llvm_named_constant(l, node, data)
@@ -191,18 +193,18 @@ llvm_object_constant :: proc(l: ^Llvm, node: NodeId, offset: i64) -> (LLVMValueR
 }
 
 // llvm_step_constant steps an address constant by a number of bytes.
-llvm_step_constant :: proc(l: ^Llvm, base: LLVMValueRef, offset: i64) -> LLVMValueRef {
+llvm_step_constant :: proc(l: ^Llvm, base: llvm.LLVMValueRef, offset: i64) -> llvm.LLVMValueRef {
 	if offset == 0 {
 		return base
 	}
-	index := LLVMConstInt(llvm_type(l, TYPE_LLONG), u64(offset), 1)
-	indices := [1]LLVMValueRef{index}
-	return LLVMConstGEP2(llvm_int_type(l, 1), base, raw_data(indices[:]), 1)
+	index := llvm.LLVMConstInt(llvm_type(l, TYPE_LLONG), u64(offset), 1)
+	indices := [1]llvm.LLVMValueRef{index}
+	return llvm.LLVMConstGEP2(llvm_int_type(l, 1), base, raw_data(indices[:]), 1)
 }
 
 // llvm_member_constant is the address of a member of an object with static
 // storage duration.
-llvm_member_constant :: proc(l: ^Llvm, node: NodeId, expression: MemberExpr) -> (LLVMValueRef, bool) {
+llvm_member_constant :: proc(l: ^Llvm, node: NodeId, expression: MemberExpr) -> (llvm.LLVMValueRef, bool) {
 	_, at, ok := llvm_member_field(l, node, expression)
 	if !ok {
 		return nil, false
@@ -212,7 +214,7 @@ llvm_member_constant :: proc(l: ^Llvm, node: NodeId, expression: MemberExpr) -> 
 
 // llvm_index_constant is the address of an element of an array with static
 // storage duration.
-llvm_index_constant :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> (LLVMValueRef, bool) {
+llvm_index_constant :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> (llvm.LLVMValueRef, bool) {
 	array, is_array := types_get(&l.c.pool.types, types_unqualified(&l.c.pool.types, l.c.ast.nodes[expression.array].type)).data.(ArrayType)
 	if !is_array {
 		return nil, false

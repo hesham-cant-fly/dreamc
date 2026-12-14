@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // Array indexing and member access, and bit-fields, which are the one kind of
 // object that is not read or written as a whole: a bit-field lives in the bits
 // of a storage unit, so reading one shifts and masks the unit and writing one
@@ -8,7 +10,7 @@ package main
 // llvm_index_address is the address of the element an index selects. An array is
 // stepped through as an array; a pointer is stepped through as a pointer to its
 // element, which is the same thing once the array has decayed.
-llvm_index_address :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> LLVMValueRef {
+llvm_index_address :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	array_type := l.c.ast.nodes[expression.array].type
 	element := llvm_element_type(types, array_type)
@@ -16,19 +18,19 @@ llvm_index_address :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> LLV
 	index_64 := llvm_convert(l, index, l.c.ast.nodes[expression.index].type, TYPE_LLONG)
 	if type_is_array(types, array_type) && !llvm_is_vla_type(types, array_type) {
 		base := llvm_address(l, expression.array)
-		zero := LLVMConstInt(llvm_type(l, TYPE_LLONG), 0, 0)
-		indices := [2]LLVMValueRef{zero, index_64}
-		return LLVMBuildGEP2(l.builder, llvm_type(l, array_type), base, raw_data(indices[:]), 2, "")
+		zero := llvm.LLVMConstInt(llvm_type(l, TYPE_LLONG), 0, 0)
+		indices := [2]llvm.LLVMValueRef{zero, index_64}
+		return llvm.LLVMBuildGEP2(l.builder, llvm_type(l, array_type), base, raw_data(indices[:]), 2, "")
 	}
 	base := llvm_value(l, expression.array)
 	if llvm_is_vla_type(types, element) {
 		// The size of an element is a value, so the step is one too.
-		offset := LLVMBuildMul(l.builder, index_64, llvm_type_size(l, element), "")
-		indices := [1]LLVMValueRef{offset}
-		return LLVMBuildGEP2(l.builder, llvm_int_type(l, 1), base, raw_data(indices[:]), 1, "")
+		offset := llvm.LLVMBuildMul(l.builder, index_64, llvm_type_size(l, element), "")
+		indices := [1]llvm.LLVMValueRef{offset}
+		return llvm.LLVMBuildGEP2(l.builder, llvm_int_type(l, 1), base, raw_data(indices[:]), 1, "")
 	}
-	indices := [1]LLVMValueRef{index_64}
-	return LLVMBuildGEP2(l.builder, llvm_type(l, element), base, raw_data(indices[:]), 1, "")
+	indices := [1]llvm.LLVMValueRef{index_64}
+	return llvm.LLVMBuildGEP2(l.builder, llvm_type(l, element), base, raw_data(indices[:]), 1, "")
 }
 
 // llvm_is_vla_type reports whether a type is an array whose length is only known
@@ -45,30 +47,30 @@ llvm_is_vla_type :: proc(types: ^Types, type_id: TypeId) -> bool {
 // llvm_type_size is the byte size of a type as a value: a number when the type is
 // one the compiler knows the size of, and the product of the bounds the
 // declaration gave when it is a variable length array (6.5.3.4).
-llvm_type_size :: proc(l: ^Llvm, type_id: TypeId) -> LLVMValueRef {
+llvm_type_size :: proc(l: ^Llvm, type_id: TypeId) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	value := types_unqualified(types, type_strip_atomic(types, type_id))
 	integer_type := llvm_type(l, TYPE_LLONG)
 	if !llvm_is_vla_type(types, value) {
-		return LLVMConstInt(integer_type, type_size(types, value), 0)
+		return llvm.LLVMConstInt(integer_type, type_size(types, value), 0)
 	}
 	array := types_get(types, value).data.(ArrayType)
 	element := llvm_type_size(l, array.element)
 	if array.kind != .Variable {
-		return LLVMBuildMul(l.builder, element, LLVMConstInt(integer_type, array.count, 0), "")
+		return llvm.LLVMBuildMul(l.builder, element, llvm.LLVMConstInt(integer_type, array.count, 0), "")
 	}
 	count := llvm_convert(l, llvm_value(l, array.bound), l.c.ast.nodes[array.bound].type, TYPE_LLONG)
-	return LLVMBuildMul(l.builder, count, element, "")
+	return llvm.LLVMBuildMul(l.builder, count, element, "")
 }
 
 // llvm_member_address is the address of a member: the address of the object plus
 // the offset the layout gives the member, in bytes. The offset comes from the
 // compiler's own layout, so a member is found the same way for every kind of
 // object.
-llvm_member_address :: proc(l: ^Llvm, node: NodeId, expression: MemberExpr) -> LLVMValueRef {
+llvm_member_address :: proc(l: ^Llvm, node: NodeId, expression: MemberExpr) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	object_type := l.c.ast.nodes[expression.object].type
-	base: LLVMValueRef
+	base: llvm.LLVMValueRef
 	if expression.is_arrow {
 		base = llvm_value(l, expression.object)
 		object_type = llvm_element_type(types, object_type)
@@ -86,15 +88,15 @@ llvm_member_address :: proc(l: ^Llvm, node: NodeId, expression: MemberExpr) -> L
 
 // llvm_byte_offset steps a pointer by a number of bytes, which is what a member
 // access and a bit-field both need.
-llvm_byte_offset :: proc(l: ^Llvm, base: LLVMValueRef, offset: i64) -> LLVMValueRef {
+llvm_byte_offset :: proc(l: ^Llvm, base: llvm.LLVMValueRef, offset: i64) -> llvm.LLVMValueRef {
 	byte := llvm_int_type(l, 1)
-	pointer := LLVMBuildBitCast(l.builder, base, LLVMPointerTypeInContext(l.ctx, 0), "")
+	pointer := llvm.LLVMBuildBitCast(l.builder, base, llvm.LLVMPointerTypeInContext(l.ctx, 0), "")
 	if offset == 0 {
 		return pointer
 	}
-	index := LLVMConstInt(llvm_type(l, TYPE_LLONG), u64(offset), 1)
-	indices := [1]LLVMValueRef{index}
-	return LLVMBuildGEP2(l.builder, byte, pointer, raw_data(indices[:]), 1, "")
+	index := llvm.LLVMConstInt(llvm_type(l, TYPE_LLONG), u64(offset), 1)
+	indices := [1]llvm.LLVMValueRef{index}
+	return llvm.LLVMBuildGEP2(l.builder, byte, pointer, raw_data(indices[:]), 1, "")
 }
 
 // llvm_member_offset finds where a member sits in a record: the offset of the
@@ -195,7 +197,7 @@ llvm_member_index :: proc(l: ^Llvm, type_id: TypeId, name: string) -> int {
 }
 
 // llvm_load_bit_field reads the value of a bit-field.
-llvm_load_bit_field :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
+llvm_load_bit_field :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	member := l.c.ast.nodes[node].data.(MemberExpr)
 	return llvm_load_bit_field_at(l, node, llvm_member_address(l, node, member))
 }
@@ -203,29 +205,29 @@ llvm_load_bit_field :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 // llvm_load_bit_field_at reads a bit-field out of the storage unit at address:
 // shift the field down to the bottom of the unit, keep its bits, and sign extend
 // it when the field is signed.
-llvm_load_bit_field_at :: proc(l: ^Llvm, node: NodeId, address: LLVMValueRef) -> LLVMValueRef {
+llvm_load_bit_field_at :: proc(l: ^Llvm, node: NodeId, address: llvm.LLVMValueRef) -> llvm.LLVMValueRef {
 	place, ok := llvm_bit_field_place(l, node)
 	if !ok || address == nil {
 		return nil
 	}
 	unit_type := llvm_int_type(l, place.unit_size)
 	unit_bits := place.unit_size * 8
-	unit := LLVMBuildLoad2(l.builder, unit_type, address, "")
-	shifted := LLVMBuildLShr(l.builder, unit, LLVMConstInt(unit_type, place.bit_offset, 0), "")
+	unit := llvm.LLVMBuildLoad2(l.builder, unit_type, address, "")
+	shifted := llvm.LLVMBuildLShr(l.builder, unit, llvm.LLVMConstInt(unit_type, place.bit_offset, 0), "")
 	if place.width < unit_bits {
 		shift := unit_bits - place.width
-		wide := LLVMBuildShl(l.builder, shifted, LLVMConstInt(unit_type, shift, 0), "")
+		wide := llvm.LLVMBuildShl(l.builder, shifted, llvm.LLVMConstInt(unit_type, shift, 0), "")
 		if place.signed {
-			shifted = LLVMBuildAShr(l.builder, wide, LLVMConstInt(unit_type, shift, 0), "")
+			shifted = llvm.LLVMBuildAShr(l.builder, wide, llvm.LLVMConstInt(unit_type, shift, 0), "")
 		} else {
-			shifted = LLVMBuildLShr(l.builder, wide, LLVMConstInt(unit_type, shift, 0), "")
+			shifted = llvm.LLVMBuildLShr(l.builder, wide, llvm.LLVMConstInt(unit_type, shift, 0), "")
 		}
 	}
 	return llvm_convert(l, shifted, field_type_of(l, node), l.c.ast.nodes[node].type)
 }
 
 // llvm_store_bit_field writes the value of a bit-field.
-llvm_store_bit_field :: proc(l: ^Llvm, node: NodeId, value: LLVMValueRef) {
+llvm_store_bit_field :: proc(l: ^Llvm, node: NodeId, value: llvm.LLVMValueRef) {
 	member := l.c.ast.nodes[node].data.(MemberExpr)
 	llvm_store_bit_field_at(l, node, llvm_member_address(l, node, member), value)
 }
@@ -233,39 +235,39 @@ llvm_store_bit_field :: proc(l: ^Llvm, node: NodeId, value: LLVMValueRef) {
 // llvm_store_bit_field_at puts the low bits of value into the bits of the
 // storage unit at address that the field owns, and leaves the rest of the unit
 // alone.
-llvm_store_bit_field_at :: proc(l: ^Llvm, node: NodeId, address: LLVMValueRef, value: LLVMValueRef) {
+llvm_store_bit_field_at :: proc(l: ^Llvm, node: NodeId, address: llvm.LLVMValueRef, value: llvm.LLVMValueRef) {
 	place, ok := llvm_bit_field_place(l, node)
 	if !ok || address == nil {
 		return
 	}
 	unit_type := llvm_int_type(l, place.unit_size)
 	unit_bits := place.unit_size * 8
-	old := LLVMBuildLoad2(l.builder, unit_type, address, "")
+	old := llvm.LLVMBuildLoad2(l.builder, unit_type, address, "")
 	mask_bits := place.width >= unit_bits ? max(u64) : (u64(1) << place.width) - 1
 	mask := mask_bits << place.bit_offset
-	kept := LLVMBuildAnd(l.builder, old, LLVMConstInt(unit_type, ~mask, 0), "")
+	kept := llvm.LLVMBuildAnd(l.builder, old, llvm.LLVMConstInt(unit_type, ~mask, 0), "")
 	// The value is narrowed to the field's own type first, so that a value too wide
 	// for the field keeps the bits C says it keeps, and then put in place in the
 	// storage unit.
 	narrowed := llvm_convert(l, value, l.c.ast.nodes[node].type, field_type_of(l, node))
 	wide := llvm_convert(l, narrowed, field_type_of(l, node), TYPE_ULLONG)
-	bits := llvm_convert(l, LLVMBuildAnd(l.builder, wide, LLVMConstInt(llvm_type(l, TYPE_ULLONG), mask_bits, 0), ""), TYPE_ULLONG, field_type_of(l, node))
-	moved := llvm_convert(l, LLVMBuildShl(l.builder, llvm_convert(l, bits, field_type_of(l, node), TYPE_ULLONG), LLVMConstInt(llvm_type(l, TYPE_ULLONG), place.bit_offset, 0), ""), TYPE_ULLONG, field_type_of(l, node))
-	unit := llvm_convert_bits(l, moved, LLVMTypeOf(moved), unit_type)
-	LLVMBuildStore(l.builder, LLVMBuildOr(l.builder, kept, unit, ""), address)
+	bits := llvm_convert(l, llvm.LLVMBuildAnd(l.builder, wide, llvm.LLVMConstInt(llvm_type(l, TYPE_ULLONG), mask_bits, 0), ""), TYPE_ULLONG, field_type_of(l, node))
+	moved := llvm_convert(l, llvm.LLVMBuildShl(l.builder, llvm_convert(l, bits, field_type_of(l, node), TYPE_ULLONG), llvm.LLVMConstInt(llvm_type(l, TYPE_ULLONG), place.bit_offset, 0), ""), TYPE_ULLONG, field_type_of(l, node))
+	unit := llvm_convert_bits(l, moved, llvm.LLVMTypeOf(moved), unit_type)
+	llvm.LLVMBuildStore(l.builder, llvm.LLVMBuildOr(l.builder, kept, unit, ""), address)
 }
 
 // llvm_convert_bits moves an integer from one LLVM integer type to another, which
 // is what a bit-field's value needs when the storage unit is wider or narrower
 // than the field's own type.
-llvm_convert_bits :: proc(l: ^Llvm, value: LLVMValueRef, from, to: LLVMTypeRef) -> LLVMValueRef {
+llvm_convert_bits :: proc(l: ^Llvm, value: llvm.LLVMValueRef, from, to: llvm.LLVMTypeRef) -> llvm.LLVMValueRef {
 	if from == to {
 		return value
 	}
-	if LLVMGetIntTypeWidth(from) > LLVMGetIntTypeWidth(to) {
-		return LLVMBuildTrunc(l.builder, value, to, "")
+	if llvm.LLVMGetIntTypeWidth(from) > llvm.LLVMGetIntTypeWidth(to) {
+		return llvm.LLVMBuildTrunc(l.builder, value, to, "")
 	}
-	return LLVMBuildZExt(l.builder, value, to, "")
+	return llvm.LLVMBuildZExt(l.builder, value, to, "")
 }
 
 // field_type_of is the declared type of the field a member expression names.

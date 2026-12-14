@@ -3,6 +3,7 @@ package main
 import "core:fmt"
 
 import "core:strings"
+import "llvm"
 
 // Functions and statements of the LLVM backend. Every local object gets an
 // alloca in the entry block of its function, so a name is a pointer to a slot
@@ -25,13 +26,13 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	function_type := llvm_definition_type(l, function)
 	// A call earlier in the file may already have declared the function, and the
 	// definition is that same function, not a second one with the same name.
-	made := LLVMGetNamedFunction(l.module, clone_cstring(llvm_name(l, symbol)))
+	made := llvm.LLVMGetNamedFunction(l.module, clone_cstring(llvm_name(l, symbol)))
 	if made == nil {
-		made = LLVMAddFunction(l.module, clone_cstring(llvm_name(l, symbol)), function_type)
+		made = llvm.LLVMAddFunction(l.module, clone_cstring(llvm_name(l, symbol)), function_type)
 	}
 	l.globals[llvm_name(l, symbol)] = made
 	if function.specs.storage == .Static {
-		LLVMSetLinkage(made, .Internal)
+		llvm.LLVMSetLinkage(made, .Internal)
 	}
 	l.function = made
 	clear(&l.values)
@@ -43,9 +44,9 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	clear(&l.continues)
 	// The first block of a function is the one the caller jumps into, so the block
 	// the body is built in comes first and the block a return jumps to after it.
-	entry := LLVMAppendBasicBlockInContext(l.ctx, made, "entry")
-	l.return_block = LLVMAppendBasicBlockInContext(l.ctx, made, "return")
-	LLVMPositionBuilderAtEnd(l.builder, entry)
+	entry := llvm.LLVMAppendBasicBlockInContext(l.ctx, made, "entry")
+	l.return_block = llvm.LLVMAppendBasicBlockInContext(l.ctx, made, "return")
+	llvm.LLVMPositionBuilderAtEnd(l.builder, entry)
 	declarators: [dynamic]NodeId
 	defer delete(declarators)
 	llvm_parameter_declarators(l, function.declarator, &declarators)
@@ -59,7 +60,7 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	llvm_parameters(l, named[:], llvm_definition_is_old_style(l, function))
 	llvm_statement(l, function.body)
 	llvm_terminate(l, l.return_block)
-	LLVMPositionBuilderAtEnd(l.builder, l.return_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, l.return_block)
 	llvm_function_result(l)
 }
 
@@ -93,14 +94,14 @@ llvm_definition_is_old_style :: proc(l: ^Llvm, function: FunctionDef) -> bool {
 	return is_declarator && len(ast_list(l.c.ast, old.old_names)) > 0
 }
 
-llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> LLVMTypeRef {
+llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> llvm.LLVMTypeRef {
 	types := &l.c.pool.types
 	symbol := llvm_symbol_of(l, function.declarator)
 	declarators: [dynamic]NodeId
 	defer delete(declarators)
 	llvm_parameter_declarators(l, function.declarator, &declarators)
 	old_style := llvm_definition_is_old_style(l, function)
-	param_types := make([dynamic]LLVMTypeRef, context.temp_allocator)
+	param_types := make([dynamic]llvm.LLVMTypeRef, context.temp_allocator)
 	for declarator in declarators {
 		param_symbol := llvm_parameter_symbol(l, declarator)
 		if param_symbol == NO_SYMBOL {
@@ -121,8 +122,8 @@ llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> LLVMTypeRef {
 	}
 	result := function_result_type(types, l.c.sema.symbols[symbol].type)
 	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
-	return LLVMFunctionType(
-		result == TYPE_VOID ? LLVMVoidTypeInContext(l.ctx) : llvm_type(l, result),
+	return llvm.LLVMFunctionType(
+		result == TYPE_VOID ? llvm.LLVMVoidTypeInContext(l.ctx) : llvm_type(l, result),
 		raw_data(param_types),
 		u32(len(param_types)),
 		variadic ? 1 : 0,
@@ -144,8 +145,8 @@ llvm_declare_functions :: proc(l: ^Llvm) {
 			continue
 		}
 		name := llvm_name(l, symbol)
-		if LLVMGetNamedFunction(l.module, clone_cstring(name)) == nil {
-			LLVMAddFunction(l.module, clone_cstring(name), llvm_definition_type(l, data))
+		if llvm.LLVMGetNamedFunction(l.module, clone_cstring(name)) == nil {
+			llvm.LLVMAddFunction(l.module, clone_cstring(name), llvm_definition_type(l, data))
 		}
 	}
 }
@@ -160,17 +161,17 @@ llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
 			continue
 		}
 		type_id := l.c.sema.symbols[symbol].type
-		slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
+		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
 		// An old style parameter arrives as the type its argument was promoted to,
 		// and is converted to the type the parameter was declared with (6.5.2.2).
-		value := LLVMGetParam(l.function, u32(index))
+		value := llvm.LLVMGetParam(l.function, u32(index))
 		if old_style {
 			arrived := llvm_promoted_type(l, type_id)
 			if arrived != type_id {
 				value = llvm_convert(l, value, arrived, type_id)
 			}
 		}
-		LLVMBuildStore(l.builder, value, slot)
+		llvm.LLVMBuildStore(l.builder, value, slot)
 		l.values[symbol] = slot
 	}
 }
@@ -223,21 +224,21 @@ llvm_parameter_symbol :: proc(l: ^Llvm, declared: NodeId) -> SymbolId {
 // still needs the block to end with something.
 llvm_function_result :: proc(l: ^Llvm) {
 	if l.result_type == TYPE_VOID {
-		LLVMBuildRetVoid(l.builder)
+		llvm.LLVMBuildRetVoid(l.builder)
 		return
 	}
-	LLVMBuildRet(l.builder, LLVMConstNull(llvm_type(l, l.result_type)))
+	llvm.LLVMBuildRet(l.builder, llvm.LLVMConstNull(llvm_type(l, l.result_type)))
 }
 
 
 // llvm_terminate branches to next when the block being built does not already
 // end, which is what a statement that runs into the end of a block needs.
-llvm_terminate :: proc(l: ^Llvm, next: LLVMBasicBlockRef) {
-	block := LLVMGetInsertBlock(l.builder)
-	if block != nil && LLVMGetBasicBlockTerminator(block) != nil {
+llvm_terminate :: proc(l: ^Llvm, next: llvm.LLVMBasicBlockRef) {
+	block := llvm.LLVMGetInsertBlock(l.builder)
+	if block != nil && llvm.LLVMGetBasicBlockTerminator(block) != nil {
 		return
 	}
-	LLVMBuildBr(l.builder, next)
+	llvm.LLVMBuildBr(l.builder, next)
 }
 
 // llvm_statement_block puts the builder where the next statement goes. A
@@ -245,9 +246,9 @@ llvm_terminate :: proc(l: ^Llvm, next: LLVMBasicBlockRef) {
 // starts a block of its own: nothing jumps to it, and the next label or the end
 // of the enclosing statement ends it.
 llvm_statement_block :: proc(l: ^Llvm) {
-	block := LLVMGetInsertBlock(l.builder)
-	if block != nil && LLVMGetBasicBlockTerminator(block) != nil {
-		LLVMPositionBuilderAtEnd(l.builder, llvm_new_block(l, "unreachable"))
+	block := llvm.LLVMGetInsertBlock(l.builder)
+	if block != nil && llvm.LLVMGetBasicBlockTerminator(block) != nil {
+		llvm.LLVMPositionBuilderAtEnd(l.builder, llvm_new_block(l, "unreachable"))
 	}
 }
 
@@ -287,7 +288,7 @@ llvm_statement :: proc(l: ^Llvm, stmt: NodeId) {
 	case LabeledStmt:
 		block := llvm_label(l, data.label)
 		llvm_terminate(l, block)
-		LLVMPositionBuilderAtEnd(l.builder, block)
+		llvm.LLVMPositionBuilderAtEnd(l.builder, block)
 		llvm_statement(l, data.body)
 	case ReturnStmt:
 		llvm_return(l, data)
@@ -309,30 +310,30 @@ llvm_case :: proc(l: ^Llvm, stmt: NodeId, body: Stmt) {
 		llvm_statement(l, body)
 		return
 	}
-	LLVMPositionBuilderAtEnd(l.builder, block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, block)
 	llvm_statement(l, body)
 	if next, has_next := l.case_next[stmt]; has_next {
-		if LLVMGetBasicBlockTerminator(block) == nil {
-			LLVMPositionBuilderAtEnd(l.builder, block)
-			LLVMBuildBr(l.builder, next)
+		if llvm.LLVMGetBasicBlockTerminator(block) == nil {
+			llvm.LLVMPositionBuilderAtEnd(l.builder, block)
+			llvm.LLVMBuildBr(l.builder, next)
 		}
 	}
 }
 
 // llvm_label is the block of a label, made the first time it is needed. A goto
 // that jumps forward needs it before the label is reached.
-llvm_label :: proc(l: ^Llvm, name: string) -> LLVMBasicBlockRef {
+llvm_label :: proc(l: ^Llvm, name: string) -> llvm.LLVMBasicBlockRef {
 	if block, ok := l.labels[name]; ok {
 		return block
 	}
-	block := LLVMAppendBasicBlockInContext(l.ctx, l.function, "label")
+	block := llvm.LLVMAppendBasicBlockInContext(l.ctx, l.function, "label")
 	l.labels[name] = block
 	return block
 }
 
 // llvm_new_block makes a block in the function being built.
-llvm_new_block :: proc(l: ^Llvm, name: string) -> LLVMBasicBlockRef {
-	return LLVMAppendBasicBlockInContext(l.ctx, l.function, strings.clone_to_cstring(name, context.temp_allocator))
+llvm_new_block :: proc(l: ^Llvm, name: string) -> llvm.LLVMBasicBlockRef {
+	return llvm.LLVMAppendBasicBlockInContext(l.ctx, l.function, strings.clone_to_cstring(name, context.temp_allocator))
 }
 
 // llvm_if builds the condition, the two bodies and the block after them.
@@ -346,16 +347,16 @@ llvm_if :: proc(l: ^Llvm, statement: IfStmt) {
 		else_block = llvm_new_block(l, "if.else")
 	}
 	condition := llvm_condition(l, statement.cond)
-	LLVMBuildCondBr(l.builder, condition, then_block, else_block)
-	LLVMPositionBuilderAtEnd(l.builder, then_block)
+	llvm.LLVMBuildCondBr(l.builder, condition, then_block, else_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, then_block)
 	llvm_statement(l, statement.then_body)
 	llvm_terminate(l, after)
 	if statement.else_body != NULL_NODE {
-		LLVMPositionBuilderAtEnd(l.builder, else_block)
+		llvm.LLVMPositionBuilderAtEnd(l.builder, else_block)
 		llvm_statement(l, statement.else_body)
 		llvm_terminate(l, after)
 	}
-	LLVMPositionBuilderAtEnd(l.builder, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, after)
 }
 
 // llvm_while builds a loop: the condition first, then the body, which jumps
@@ -364,12 +365,12 @@ llvm_while :: proc(l: ^Llvm, statement: WhileStmt) {
 	condition_block := llvm_new_block(l, "while.cond")
 	body_block := llvm_new_block(l, "while.body")
 	after := llvm_new_block(l, "while.end")
-	LLVMBuildBr(l.builder, condition_block)
-	LLVMPositionBuilderAtEnd(l.builder, condition_block)
-	LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
-	LLVMPositionBuilderAtEnd(l.builder, body_block)
+	llvm.LLVMBuildBr(l.builder, condition_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, condition_block)
+	llvm.LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, body_block)
 	llvm_loop(l, after, condition_block, statement.body)
-	LLVMPositionBuilderAtEnd(l.builder, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, after)
 }
 
 // llvm_do_while builds a loop whose condition is at the end.
@@ -377,12 +378,12 @@ llvm_do_while :: proc(l: ^Llvm, statement: DoWhileStmt) {
 	body_block := llvm_new_block(l, "do.body")
 	condition_block := llvm_new_block(l, "do.cond")
 	after := llvm_new_block(l, "do.end")
-	LLVMBuildBr(l.builder, body_block)
-	LLVMPositionBuilderAtEnd(l.builder, body_block)
+	llvm.LLVMBuildBr(l.builder, body_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, body_block)
 	llvm_loop(l, after, condition_block, statement.body)
-	LLVMPositionBuilderAtEnd(l.builder, condition_block)
-	LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
-	LLVMPositionBuilderAtEnd(l.builder, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, condition_block)
+	llvm.LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, after)
 }
 
 // llvm_for builds a for statement: its init runs once, then the condition, the
@@ -402,25 +403,25 @@ llvm_for :: proc(l: ^Llvm, statement: ForStmt) {
 	body_block := llvm_new_block(l, "for.body")
 	step_block := llvm_new_block(l, "for.step")
 	after := llvm_new_block(l, "for.end")
-	LLVMBuildBr(l.builder, condition_block)
-	LLVMPositionBuilderAtEnd(l.builder, condition_block)
+	llvm.LLVMBuildBr(l.builder, condition_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, condition_block)
 	if statement.cond != NULL_NODE {
-		LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
+		llvm.LLVMBuildCondBr(l.builder, llvm_condition(l, statement.cond), body_block, after)
 	} else {
-		LLVMBuildBr(l.builder, body_block)
+		llvm.LLVMBuildBr(l.builder, body_block)
 	}
-	LLVMPositionBuilderAtEnd(l.builder, body_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, body_block)
 	llvm_loop(l, after, step_block, statement.body)
-	LLVMPositionBuilderAtEnd(l.builder, step_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, step_block)
 	if statement.step != NULL_NODE {
 		llvm_value(l, statement.step)
 	}
-	LLVMBuildBr(l.builder, condition_block)
-	LLVMPositionBuilderAtEnd(l.builder, after)
+	llvm.LLVMBuildBr(l.builder, condition_block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, after)
 }
 
 // llvm_loop builds a loop body with what break and continue jump to.
-llvm_loop :: proc(l: ^Llvm, after, next: LLVMBasicBlockRef, body: Stmt) {
+llvm_loop :: proc(l: ^Llvm, after, next: llvm.LLVMBasicBlockRef, body: Stmt) {
 	append(&l.breaks, after)
 	append(&l.continues, next)
 	llvm_statement(l, body)
@@ -432,9 +433,9 @@ llvm_loop :: proc(l: ^Llvm, after, next: LLVMBasicBlockRef, body: Stmt) {
 // llvm_return hands back the value of the return statement, or nothing.
 llvm_return :: proc(l: ^Llvm, statement: ReturnStmt) {
 	if statement.value == NULL_NODE || l.result_type == TYPE_VOID {
-		LLVMBuildRetVoid(l.builder)
+		llvm.LLVMBuildRetVoid(l.builder)
 		return
 	}
 	value := llvm_value(l, statement.value)
-	LLVMBuildRet(l.builder, llvm_convert(l, value, l.c.ast.nodes[statement.value].type, l.result_type))
+	llvm.LLVMBuildRet(l.builder, llvm_convert(l, value, l.c.ast.nodes[statement.value].type, l.result_type))
 }

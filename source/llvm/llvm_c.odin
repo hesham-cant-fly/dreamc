@@ -1,4 +1,4 @@
-package main
+package llvm
 
 // The LLVM C API, the part the LLVM backend uses. LLVM is linked into the
 // compiler as a library, so the backend builds a module through these calls

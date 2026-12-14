@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // Initializers and local declarations. An object is initialized where it lives:
 // the initializer is walked with the address of the object, and every value is
 // stored at the place the type's layout gives it. A list that leaves braces out
@@ -31,8 +33,8 @@ llvm_local_declaration :: proc(l: ^Llvm, declaration: Declaration) {
 			// is already a global of the module (6.2.2p4).
 			continue
 		}
-		slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
-		LLVMSetAlignment(slot, u32(max(llvm_alignment(l, symbol, type_id), 1)))
+		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
+		llvm.LLVMSetAlignment(slot, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 		l.values[symbol] = slot
 		if init_declarator.init == NULL_NODE {
 			continue
@@ -44,12 +46,12 @@ llvm_local_declaration :: proc(l: ^Llvm, declaration: Declaration) {
 // llvm_block_static makes the global an object with static storage duration
 // declared in a block is emitted as: internal to the module, under a name of its
 // own, with the value its initializer gives it.
-llvm_block_static :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, init: NodeId) -> LLVMValueRef {
+llvm_block_static :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, init: NodeId) -> llvm.LLVMValueRef {
 	name := pool_string(l.c.pool, l.c.sema.symbols[symbol].link_name)
-	global := LLVMAddGlobal(l.module, llvm_type(l, type_id), clone_cstring(name))
-	LLVMSetLinkage(global, .Internal)
-	LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
-	LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
+	global := llvm.LLVMAddGlobal(l.module, llvm_type(l, type_id), clone_cstring(name))
+	llvm.LLVMSetLinkage(global, .Internal)
+	llvm.LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
+	llvm.LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 	l.globals[name] = global
 	return global
 }
@@ -62,19 +64,19 @@ llvm_declare_vla :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, bound: Nod
 	// of arrays is every bound multiplied together.
 	_ = bound
 	size := llvm_type_size(l, type_id)
-	slot := LLVMBuildArrayAlloca(l.builder, llvm_int_type(l, 1), size, "")
+	slot := llvm.LLVMBuildArrayAlloca(l.builder, llvm_int_type(l, 1), size, "")
 	l.values[symbol] = slot
 	l.vla_sizes[symbol] = size
 }
 
 // llvm_compound_literal makes a compound literal an object of its own, in a slot
 // of the function, filled from its initializer.
-llvm_compound_literal :: proc(l: ^Llvm, node: NodeId, literal: CompoundLiteral) -> LLVMValueRef {
+llvm_compound_literal :: proc(l: ^Llvm, node: NodeId, literal: CompoundLiteral) -> llvm.LLVMValueRef {
 	type_id := l.c.ast.nodes[node].type
 	if type_id == TYPE_NONE {
 		type_id = sema_type_name_type(l.c.sema, literal.type)
 	}
-	slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "literal")
+	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "literal")
 	llvm_initialize(l, slot, type_id, literal.init)
 	return slot
 }
@@ -107,7 +109,7 @@ llvm_vla_bound :: proc(l: ^Llvm, declarator: NodeId) -> NodeId {
 }
 
 // llvm_initialize stores the initial value of an object at its address.
-llvm_initialize :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: NodeId) {
+llvm_initialize :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, init: NodeId) {
 	if literal, is_literal := l.c.ast.nodes[init].data.(StringLiteral); is_literal && llvm_is_char_array(l, type_id) {
 		llvm_init_string(l, address, type_id, literal)
 		return
@@ -127,7 +129,7 @@ llvm_initialize :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: 
 
 // llvm_init_list fills an object from a list, following the designators when it
 // has any and filling the members in order when it does not.
-llvm_init_list :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: InitList) {
+llvm_init_list :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, init: InitList) {
 	if !llvm_init_has_designators(l, init) {
 		cursor := 0
 		llvm_init_aggregate(l, address, type_id, init, &cursor)
@@ -276,7 +278,7 @@ llvm_init_has_designators :: proc(l: ^Llvm, init: InitList) -> bool {
 // needs and leaving the cursor after the last one it used, so that a list without
 // braces for a nested aggregate takes the items it needs and the next member
 // takes the ones after them.
-llvm_init_aggregate :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: InitList, cursor: ^int) {
+llvm_init_aggregate :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, init: InitList, cursor: ^int) {
 	types := &l.c.pool.types
 	items := ast_list(l.c.ast, init.items)
 	#partial switch data in types_get(types, types_unqualified(types, type_id)).data {
@@ -311,7 +313,7 @@ llvm_init_aggregate :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, in
 }
 
 // llvm_init_element fills one member or element from the next item of the list.
-llvm_init_element :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: InitList, cursor: ^int) {
+llvm_init_element :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, init: InitList, cursor: ^int) {
 	items := ast_list(l.c.ast, init.items)
 	value := l.c.ast.nodes[items[cursor^]].data.(InitItem).value
 	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
@@ -345,7 +347,7 @@ llvm_is_aggregate_type :: proc(l: ^Llvm, type_id: TypeId) -> bool {
 }
 
 // llvm_init_item stores one value at its place in the object.
-llvm_init_item :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, value: NodeId) {
+llvm_init_item :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, value: NodeId) {
 	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
 		llvm_init_list(l, address, type_id, list)
 		return
@@ -365,7 +367,7 @@ llvm_init_item :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, value: 
 // llvm_init_string writes the characters of a string literal and the zero after
 // them into an array of char. An array that is exactly as long as the characters
 // has no room for the zero, which is what C says (6.7.8p14).
-llvm_init_string :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, literal: StringLiteral) {
+llvm_init_string :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, literal: StringLiteral) {
 	types := &l.c.pool.types
 	array := types_get(types, types_unqualified(types, type_id)).data.(ArrayType)
 	element_size := type_size(types, array.element)
@@ -376,7 +378,7 @@ llvm_init_string :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, liter
 			byte = literal.value[index]
 		}
 		at := llvm_byte_offset(l, address, i64(index * element_size))
-		llvm_store(l, at, LLVMConstInt(llvm_type(l, array.element), u64(byte), 0), array.element)
+		llvm_store(l, at, llvm.LLVMConstInt(llvm_type(l, array.element), u64(byte), 0), array.element)
 	}
 }
 

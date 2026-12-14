@@ -2,6 +2,7 @@ package main
 
 
 import "core:strings"
+import "llvm"
 
 // Function calls and the switch statement.
 
@@ -9,7 +10,7 @@ import "core:strings"
 // parameter it fills; an argument that goes to the "..." part of the parameter
 // list is converted the way C promotes it, a float to a double and anything
 // shorter than an int to an int (6.5.2.2).
-llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> LLVMValueRef {
+llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValueRef {
 	if llvm_fence_call(l, expression) {
 		return nil
 	}
@@ -34,15 +35,15 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> LLVMValueRef 
 	// list to convert the arguments to, so the call is made with the type the
 	// function itself has, which for a definition is what it declared.
 	if llvm_calls_function_directly(l, expression.callee) {
-		if value_type := LLVMGlobalGetValueType(callee); value_type != nil {
-			if LLVMGetTypeKind(value_type) == .Function {
+		if value_type := llvm.LLVMGlobalGetValueType(callee); value_type != nil {
+			if llvm.LLVMGetTypeKind(value_type) == .Function {
 				made = value_type
 			}
 		}
 	}
 	params := types_params(types, function_type)
 	args := ast_list(l.c.ast, expression.args)
-	values := make([]LLVMValueRef, len(args), context.temp_allocator)
+	values := make([]llvm.LLVMValueRef, len(args), context.temp_allocator)
 	for arg, index in args {
 		value := llvm_value(l, arg)
 		arg_type := l.c.ast.nodes[arg].type
@@ -53,7 +54,7 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> LLVMValueRef 
 		}
 		values[index] = value
 	}
-	result := LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
+	result := llvm.LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
 	if l.c.ast.nodes[node].type == TYPE_VOID {
 		return nil
 	}
@@ -62,7 +63,7 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> LLVMValueRef 
 
 // llvm_callee is the function a call goes to: the function itself when the name
 // is one, and the value of the expression otherwise.
-llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: LLVMTypeRef) -> LLVMValueRef {
+llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: llvm.LLVMTypeRef) -> llvm.LLVMValueRef {
 	if ident, is_ident := l.c.ast.nodes[callee].data.(IdentExpr); is_ident {
 		symbol := l.c.ast.nodes[callee].symbol
 		if symbol != NO_SYMBOL {
@@ -77,7 +78,7 @@ llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: LLVMTypeRef) -> LLVMValueRef
 			}
 			// A function the program calls without declaring it: it is named by the
 			// call, and the linker finds it.
-			made := LLVMAddFunction(l.module, clone_cstring(ident.name), type)
+			made := llvm.LLVMAddFunction(l.module, clone_cstring(ident.name), type)
 			l.globals[ident.name] = made
 			return made
 		}
@@ -114,7 +115,7 @@ llvm_calls_function_directly :: proc(l: ^Llvm, callee: NodeId) -> bool {
 
 // llvm_promote is the conversion an argument without a parameter type gets: the
 // default argument promotions (6.5.2.2).
-llvm_promote :: proc(l: ^Llvm, value: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
+llvm_promote :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	if llvm_is_float(types, type_id) && type_size(types, type_id) < 8 {
 		return llvm_convert(l, value, type_id, TYPE_DOUBLE)
@@ -135,7 +136,7 @@ llvm_fence_call :: proc(l: ^Llvm, expression: CallExpr) -> bool {
 		return false
 	}
 	if data.name == "__atomic_thread_fence" {
-		LLVMBuildFence(l.builder, .SequentiallyConsistent, 0, "")
+		llvm.LLVMBuildFence(l.builder, .SequentiallyConsistent, 0, "")
 		return true
 	}
 	return data.name == "__atomic_signal_fence"
@@ -149,8 +150,8 @@ llvm_switch :: proc(l: ^Llvm, statement: SwitchStmt) {
 	// its own and gives back the outer one when it is done.
 	outer_blocks := l.case_blocks
 	outer_next := l.case_next
-	l.case_blocks = make(map[NodeId]LLVMBasicBlockRef)
-	l.case_next = make(map[NodeId]LLVMBasicBlockRef)
+	l.case_blocks = make(map[NodeId]llvm.LLVMBasicBlockRef)
+	l.case_next = make(map[NodeId]llvm.LLVMBasicBlockRef)
 	defer {
 		delete(l.case_blocks)
 		delete(l.case_next)
@@ -177,8 +178,8 @@ llvm_switch :: proc(l: ^Llvm, statement: SwitchStmt) {
 		}
 	}
 	value := llvm_value(l, statement.cond)
-	instruction := LLVMBuildSwitch(l.builder, value, default_block, u32(len(cases)))
-	value_type := LLVMTypeOf(value)
+	instruction := llvm.LLVMBuildSwitch(l.builder, value, default_block, u32(len(cases)))
+	value_type := llvm.LLVMTypeOf(value)
 	for case_node in cases {
 		data := l.c.ast.nodes[case_node].data.(CaseStmt)
 		constant, ok := sema_constant(l.c.sema, data.value)
@@ -186,13 +187,13 @@ llvm_switch :: proc(l: ^Llvm, statement: SwitchStmt) {
 			codegen_error(l.c, case_node, "the value of a case has to be a constant")
 			continue
 		}
-		LLVMAddCase(instruction, LLVMConstInt(value_type, u64(constant), 1), l.case_blocks[case_node])
+		llvm.LLVMAddCase(instruction, llvm.LLVMConstInt(value_type, u64(constant), 1), l.case_blocks[case_node])
 	}
 	append(&l.breaks, after)
 	llvm_switch_body(l, statement.body)
 	resize(&l.breaks, len(l.breaks) - 1)
 	llvm_terminate(l, after)
-	LLVMPositionBuilderAtEnd(l.builder, after)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, after)
 }
 
 // llvm_switch_body builds the statements of a switch body. A label opens the
@@ -229,7 +230,7 @@ llvm_switch_label :: proc(l: ^Llvm, stmt: NodeId, body: Stmt) {
 		return
 	}
 	llvm_terminate(l, block)
-	LLVMPositionBuilderAtEnd(l.builder, block)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, block)
 	llvm_switch_body(l, body)
 }
 

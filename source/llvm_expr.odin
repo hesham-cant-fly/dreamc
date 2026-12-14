@@ -8,9 +8,10 @@ package main
 
 import "core:c"
 import "core:strings"
+import "llvm"
 
 // llvm_value builds the code of an expression and returns its value.
-llvm_value :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
+llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	if node == NULL_NODE {
 		return nil
 	}
@@ -20,9 +21,9 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 	case IntLiteral:
 		// A constant inside an initializer of a compound literal carries no type of
 		// its own, so an int is what it is.
-		return LLVMConstInt(llvm_type(l, llvm_literal_type(l, node)), u64(data.value), 1)
+		return llvm.LLVMConstInt(llvm_type(l, llvm_literal_type(l, node)), u64(data.value), 1)
 	case CharLiteral:
-		return LLVMConstInt(llvm_type(l, llvm_literal_type(l, node)), u64(data.value), 1)
+		return llvm.LLVMConstInt(llvm_type(l, llvm_literal_type(l, node)), u64(data.value), 1)
 	case FloatLiteral:
 		return llvm_float_literal(l, node, data)
 	case StringLiteral:
@@ -49,7 +50,7 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 	case CondExpr:
 		return llvm_conditional(l, data)
 	case CommaExpr:
-		value: LLVMValueRef
+		value: llvm.LLVMValueRef
 		for item in ast_list(l.c.ast, data.exprs) {
 			value = llvm_value(l, item)
 		}
@@ -69,9 +70,9 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 	case SizeofExpr:
 		return llvm_sizeof(l, data)
 	case SizeofTypeExpr:
-		return LLVMConstInt(llvm_type(l, TYPE_ULONG), type_size(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_size(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
 	case AlignofExpr:
-		return LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
 	case CompoundLiteral:
 		address := llvm_compound_literal(l, node, data)
 		if type_is_array(&l.c.pool.types, l.c.ast.nodes[node].type) {
@@ -95,7 +96,7 @@ llvm_literal_type :: proc(l: ^Llvm, node: NodeId) -> TypeId {
 
 // llvm_address builds the address of an object. The result points at the object
 // itself, so an array's address is the address of its first element.
-llvm_address :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
+llvm_address :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	#partial switch data in l.c.ast.nodes[node].data {
 	case IdentExpr:
 		return llvm_ident_address(l, node, data)
@@ -121,46 +122,46 @@ llvm_address :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 
 // llvm_spill stores the value of an expression in a slot of its own and returns
 // the address of the slot.
-llvm_spill :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
+llvm_spill :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	value := llvm_value(l, node)
 	if value == nil {
 		return nil
 	}
 	slot := llvm_temporary(l, l.c.ast.nodes[node].type)
-	LLVMBuildStore(l.builder, value, slot)
+	llvm.LLVMBuildStore(l.builder, value, slot)
 	return slot
 }
 
 // llvm_temporary makes a slot for a value that has to live in memory, like the
 // result of a call that hands back an aggregate.
-llvm_temporary :: proc(l: ^Llvm, type_id: TypeId) -> LLVMValueRef {
-	slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "temp")
+llvm_temporary :: proc(l: ^Llvm, type_id: TypeId) -> llvm.LLVMValueRef {
+	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "temp")
 	return slot
 }
 
 // llvm_load reads the object at address, which has the C type type_id.
-llvm_load :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
+llvm_load :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
 	if address == nil || type_id == TYPE_NONE {
 		return nil
 	}
 	if type_is_array(&l.c.pool.types, type_id) {
 		return address
 	}
-	return LLVMBuildLoad2(l.builder, llvm_type(l, type_id), address, "")
+	return llvm.LLVMBuildLoad2(l.builder, llvm_type(l, type_id), address, "")
 }
 
 // llvm_store writes value to the object at address.
-llvm_store :: proc(l: ^Llvm, address: LLVMValueRef, value: LLVMValueRef, type_id: TypeId) {
+llvm_store :: proc(l: ^Llvm, address: llvm.LLVMValueRef, value: llvm.LLVMValueRef, type_id: TypeId) {
 	if address == nil || value == nil {
 		return
 	}
-	LLVMBuildStore(l.builder, value, address)
+	llvm.LLVMBuildStore(l.builder, value, address)
 }
 
 // llvm_ident_address is where a name lives: the slot of a local, the object a
 // global variable is, the characters of a string literal, or the function
 // itself.
-llvm_ident_address :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> LLVMValueRef {
+llvm_ident_address :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> llvm.LLVMValueRef {
 	symbol := l.c.ast.nodes[node].symbol
 	if symbol != NO_SYMBOL {
 		if slot, ok := l.values[symbol]; ok {
@@ -180,11 +181,11 @@ llvm_ident_address :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> LLV
 
 // llvm_ident_value is the value of a name: what its slot holds, or the object
 // itself for an array or a function.
-llvm_ident_value :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> LLVMValueRef {
+llvm_ident_value :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> llvm.LLVMValueRef {
 	type_id := l.c.ast.nodes[node].type
 	if symbol := l.c.ast.nodes[node].symbol; symbol != NO_SYMBOL {
 		if l.c.sema.symbols[symbol].kind == .Enumerator {
-			return LLVMConstInt(llvm_type(l, type_id), u64(l.c.sema.symbols[symbol].value), 1)
+			return llvm.LLVMConstInt(llvm_type(l, type_id), u64(l.c.sema.symbols[symbol].value), 1)
 		}
 		if l.c.sema.symbols[symbol].kind == .Function {
 			return llvm_function_value(l, symbol)
@@ -199,11 +200,11 @@ llvm_ident_value :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> LLVMV
 
 // llvm_function_value is the address of a function, declaring it in the module
 // the first time it is named.
-llvm_function_value :: proc(l: ^Llvm, symbol: SymbolId) -> LLVMValueRef {
+llvm_function_value :: proc(l: ^Llvm, symbol: SymbolId) -> llvm.LLVMValueRef {
 	name := llvm_name(l, symbol)
-	made := LLVMGetNamedFunction(l.module, clone_cstring(name))
+	made := llvm.LLVMGetNamedFunction(l.module, clone_cstring(name))
 	if made == nil {
-		made = LLVMAddFunction(l.module, clone_cstring(name), llvm_type(l, l.c.sema.symbols[symbol].type))
+		made = llvm.LLVMAddFunction(l.module, clone_cstring(name), llvm_type(l, l.c.sema.symbols[symbol].type))
 	}
 	l.globals[name] = made
 	return made
@@ -212,7 +213,7 @@ llvm_function_value :: proc(l: ^Llvm, symbol: SymbolId) -> LLVMValueRef {
 // llvm_undeclared is a name the program uses without declaring it, like a
 // function of the C library it was linked with. Its type is what the use gives
 // it: a function of the type it is called with.
-llvm_undeclared :: proc(l: ^Llvm, node: NodeId, name: string) -> LLVMValueRef {
+llvm_undeclared :: proc(l: ^Llvm, node: NodeId, name: string) -> llvm.LLVMValueRef {
 	type_id := l.c.ast.nodes[node].type
 	if type_id == TYPE_NONE {
 		codegen_error(l.c, node, "'%s' is not declared", name)
@@ -220,11 +221,11 @@ llvm_undeclared :: proc(l: ^Llvm, node: NodeId, name: string) -> LLVMValueRef {
 	}
 	c_name := strings.clone_to_cstring(name, context.temp_allocator)
 	if function, is_function := types_get(&l.c.pool.types, type_strip_atomic(&l.c.pool.types, type_id)).data.(FunctionType); is_function {
-		made := LLVMAddFunction(l.module, c_name, llvm_type(l, types_intern(&l.c.pool.types, function)))
+		made := llvm.LLVMAddFunction(l.module, c_name, llvm_type(l, types_intern(&l.c.pool.types, function)))
 		l.globals[name] = made
 		return made
 	}
-	made := LLVMAddGlobal(l.module, llvm_type(l, type_id), c_name)
+	made := llvm.LLVMAddGlobal(l.module, llvm_type(l, type_id), c_name)
 	l.globals[name] = made
 	return made
 }
@@ -232,23 +233,23 @@ llvm_undeclared :: proc(l: ^Llvm, node: NodeId, name: string) -> LLVMValueRef {
 // llvm_string_address makes a string literal a global array of characters, once
 // per distinct text, and returns its address.
 
-llvm_string_address :: proc(l: ^Llvm, expression: StringLiteral) -> LLVMValueRef {
+llvm_string_address :: proc(l: ^Llvm, expression: StringLiteral) -> llvm.LLVMValueRef {
 	if made, ok := l.strings[expression.value]; ok {
 		return made
 	}
-	data := LLVMConstStringInContext(l.ctx, clone_cstring(expression.value), u32(len(expression.value)), 0)
-	global := LLVMAddGlobal(l.module, LLVMTypeOf(data), ".str")
-	LLVMSetInitializer(global, data)
-	LLVMSetGlobalConstant(global, 1)
-	LLVMSetLinkage(global, .Private)
-	LLVMSetAlignment(global, 1)
+	data := llvm.LLVMConstStringInContext(l.ctx, clone_cstring(expression.value), u32(len(expression.value)), 0)
+	global := llvm.LLVMAddGlobal(l.module, llvm.LLVMTypeOf(data), ".str")
+	llvm.LLVMSetInitializer(global, data)
+	llvm.LLVMSetGlobalConstant(global, 1)
+	llvm.LLVMSetLinkage(global, .Private)
+	llvm.LLVMSetAlignment(global, 1)
 	l.strings[expression.value] = global
 	return global
 }
 
 // llvm_float_literal is the value of a floating point constant. A literal
 // written with an f suffix is a float, so it is rounded to that precision.
-llvm_float_literal :: proc(l: ^Llvm, node: NodeId, literal: FloatLiteral) -> LLVMValueRef {
+llvm_float_literal :: proc(l: ^Llvm, node: NodeId, literal: FloatLiteral) -> llvm.LLVMValueRef {
 	value, ok := number_parse_float(literal.text)
 	if !ok {
 		// The error is recorded; the value carries on as zero so that the rest of
@@ -260,5 +261,5 @@ llvm_float_literal :: proc(l: ^Llvm, node: NodeId, literal: FloatLiteral) -> LLV
 	if type_size(&l.c.pool.types, type_id) == 4 {
 		value = f64(f32(value))
 	}
-	return LLVMConstReal(llvm_type(l, type_id), value)
+	return llvm.LLVMConstReal(llvm_type(l, type_id), value)
 }

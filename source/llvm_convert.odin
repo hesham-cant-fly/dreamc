@@ -1,5 +1,7 @@
 package main
 
+import "llvm"
+
 // Conversions between C types, in LLVM's terms. An integer of one width becomes
 // an integer of another by a sign extending, zero extending or truncating
 // instruction, depending on whether the source type holds signed values; a
@@ -85,7 +87,7 @@ llvm_is_atomic :: proc(types: ^Types, type_id: TypeId) -> bool {
 }
 
 // llvm_convert turns a value from one C type into another.
-llvm_convert :: proc(l: ^Llvm, value: LLVMValueRef, from: TypeId, to: TypeId) -> LLVMValueRef {
+llvm_convert :: proc(l: ^Llvm, value: llvm.LLVMValueRef, from: TypeId, to: TypeId) -> llvm.LLVMValueRef {
 	if value == nil || from == TYPE_NONE || to == TYPE_NONE {
 		return value
 	}
@@ -109,14 +111,14 @@ llvm_convert :: proc(l: ^Llvm, value: LLVMValueRef, from: TypeId, to: TypeId) ->
 		return llvm_convert_float(l, value, from, to, target)
 	case llvm_is_integer(types, from) && llvm_is_float(types, to):
 		if llvm_signed(types, from) {
-			return LLVMBuildSIToFP(l.builder, value, target, "")
+			return llvm.LLVMBuildSIToFP(l.builder, value, target, "")
 		}
-		return LLVMBuildUIToFP(l.builder, value, target, "")
+		return llvm.LLVMBuildUIToFP(l.builder, value, target, "")
 	case llvm_is_float(types, from) && llvm_is_integer(types, to):
 		if llvm_signed(types, to) {
-			return LLVMBuildFPToSI(l.builder, value, target, "")
+			return llvm.LLVMBuildFPToSI(l.builder, value, target, "")
 		}
-		return LLVMBuildFPToUI(l.builder, value, target, "")
+		return llvm.LLVMBuildFPToUI(l.builder, value, target, "")
 	case type_is_array(types, from) && type_is_pointer(types, to):
 		// An array stands for a pointer to its first element here too (6.3.2.1).
 		return llvm_decay(l, value, from)
@@ -125,16 +127,16 @@ llvm_convert :: proc(l: ^Llvm, value: LLVMValueRef, from: TypeId, to: TypeId) ->
 	case (type_is_pointer(types, from) || type_is_array(types, from)) && llvm_is_integer(types, to):
 		// An array decays first, then its address becomes the integer (6.3.2.1).
 		pointer := type_is_array(types, from) ? llvm_decay(l, value, from) : value
-		return LLVMBuildPtrToInt(l.builder, pointer, target, "")
+		return llvm.LLVMBuildPtrToInt(l.builder, pointer, target, "")
 	case llvm_is_integer(types, from) && type_is_pointer(types, to):
-		return LLVMBuildIntToPtr(l.builder, value, target, "")
+		return llvm.LLVMBuildIntToPtr(l.builder, value, target, "")
 	}
 	return value
 }
 
 // llvm_convert_integer widens, narrows or keeps an integer, extending it
 // according to the signedness of the type it comes from.
-llvm_convert_integer :: proc(l: ^Llvm, value: LLVMValueRef, from, to: TypeId, target: LLVMTypeRef) -> LLVMValueRef {
+llvm_convert_integer :: proc(l: ^Llvm, value: llvm.LLVMValueRef, from, to: TypeId, target: llvm.LLVMTypeRef) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	from_width := type_size(types, from) * 8
 	to_width := type_size(types, to) * 8
@@ -142,71 +144,71 @@ llvm_convert_integer :: proc(l: ^Llvm, value: LLVMValueRef, from, to: TypeId, ta
 		return value
 	}
 	if from_width > to_width {
-		return LLVMBuildTrunc(l.builder, value, target, "")
+		return llvm.LLVMBuildTrunc(l.builder, value, target, "")
 	}
 	if llvm_signed(types, from) {
-		return LLVMBuildSExt(l.builder, value, target, "")
+		return llvm.LLVMBuildSExt(l.builder, value, target, "")
 	}
-	return LLVMBuildZExt(l.builder, value, target, "")
+	return llvm.LLVMBuildZExt(l.builder, value, target, "")
 }
 
 // llvm_convert_float widens or narrows a floating point value.
-llvm_convert_float :: proc(l: ^Llvm, value: LLVMValueRef, from, to: TypeId, target: LLVMTypeRef) -> LLVMValueRef {
+llvm_convert_float :: proc(l: ^Llvm, value: llvm.LLVMValueRef, from, to: TypeId, target: llvm.LLVMTypeRef) -> llvm.LLVMValueRef {
 	if type_size(&l.c.pool.types, from) == type_size(&l.c.pool.types, to) {
 		return value
 	}
 	if type_size(&l.c.pool.types, from) > type_size(&l.c.pool.types, to) {
-		return LLVMBuildFPTrunc(l.builder, value, target, "")
+		return llvm.LLVMBuildFPTrunc(l.builder, value, target, "")
 	}
-	return LLVMBuildFPExt(l.builder, value, target, "")
+	return llvm.LLVMBuildFPExt(l.builder, value, target, "")
 }
 
 // llvm_build_bool turns a value into a _Bool: zero stays zero and everything
 // else becomes one (6.3.1.2).
-llvm_build_bool :: proc(l: ^Llvm, value: LLVMValueRef, from: TypeId) -> LLVMValueRef {
+llvm_build_bool :: proc(l: ^Llvm, value: llvm.LLVMValueRef, from: TypeId) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	target := llvm_type(l, TYPE_BOOL)
 	if llvm_is_float(types, from) {
-		return LLVMBuildZExt(l.builder, llvm_float_truth(l, value, from), target, "")
+		return llvm.LLVMBuildZExt(l.builder, llvm_float_truth(l, value, from), target, "")
 	}
 	if type_is_pointer(types, from) {
-		return LLVMBuildZExt(l.builder, LLVMBuildIsNotNull(l.builder, value, ""), target, "")
+		return llvm.LLVMBuildZExt(l.builder, llvm.LLVMBuildIsNotNull(l.builder, value, ""), target, "")
 	}
-	zero := LLVMConstInt(LLVMTypeOf(value), 0, 0)
-	return LLVMBuildZExt(l.builder, LLVMBuildICmp(l.builder, .NE, value, zero, ""), target, "")
+	zero := llvm.LLVMConstInt(llvm.LLVMTypeOf(value), 0, 0)
+	return llvm.LLVMBuildZExt(l.builder, llvm.LLVMBuildICmp(l.builder, .NE, value, zero, ""), target, "")
 }
 
 // llvm_truth is the value a condition tests: anything but zero is true.
-llvm_truth :: proc(l: ^Llvm, value: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
+llvm_truth :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	if llvm_is_complex(types, type_id) {
 		// A complex number is true when either of its parts is not zero (6.3.1.2).
 		real, imaginary := llvm_complex_parts(l, value)
 		element := llvm_complex_element(l, type_id)
-		return LLVMBuildOr(l.builder, llvm_float_truth(l, real, element), llvm_float_truth(l, imaginary, element), "")
+		return llvm.LLVMBuildOr(l.builder, llvm_float_truth(l, real, element), llvm_float_truth(l, imaginary, element), "")
 	}
 	if llvm_is_float(types, type_id) {
 		return llvm_float_truth(l, value, type_id)
 	}
 	if type_is_pointer(types, type_id) {
-		return LLVMBuildIsNotNull(l.builder, value, "")
+		return llvm.LLVMBuildIsNotNull(l.builder, value, "")
 	}
-	zero := LLVMConstInt(LLVMTypeOf(value), 0, 0)
-	return LLVMBuildICmp(l.builder, .NE, value, zero, "")
+	zero := llvm.LLVMConstInt(llvm.LLVMTypeOf(value), 0, 0)
+	return llvm.LLVMBuildICmp(l.builder, .NE, value, zero, "")
 }
 
 // llvm_float_truth is whether a floating point value is not zero. A NaN is true,
 // since it is not equal to zero (6.5.13).
-llvm_float_truth :: proc(l: ^Llvm, value: LLVMValueRef, type_id: TypeId) -> LLVMValueRef {
-	zero := LLVMConstReal(LLVMTypeOf(value), 0)
-	return LLVMBuildFCmp(l.builder, .UNE, value, zero, "")
+llvm_float_truth :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId) -> llvm.LLVMValueRef {
+	zero := llvm.LLVMConstReal(llvm.LLVMTypeOf(value), 0)
+	return llvm.LLVMBuildFCmp(l.builder, .UNE, value, zero, "")
 }
 
 // llvm_condition is the value a condition needs: the expression, as a boolean.
-llvm_condition :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
+llvm_condition :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	value := llvm_value(l, node)
 	if value == nil {
-		return LLVMConstInt(llvm_type(l, TYPE_BOOL), 0, 0)
+		return llvm.LLVMConstInt(llvm_type(l, TYPE_BOOL), 0, 0)
 	}
 	return llvm_truth(l, value, l.c.ast.nodes[node].type)
 }

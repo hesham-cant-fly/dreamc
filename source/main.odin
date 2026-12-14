@@ -15,6 +15,8 @@ main :: proc() {
 	switch options.mode {
 	case .Help:
 		fmt.print(USAGE)
+	case .Ast:
+		os.exit(command_ast(options.files[0], options.include_dirs))
 	case .Tokens:
 		os.exit(command_tokens(options.files[0], options.preprocess, options.include_dirs))
 	case .Preprocess:
@@ -102,6 +104,38 @@ command_preprocess :: proc(path: string, include_dirs: []string) -> int {
 	defer strings.builder_destroy(&out)
 
 	dump_preprocessed(&out, &pp)
+	fmt.print(strings.to_string(out))
+	return diag_has_errors(&front.diags) ? 1 : 0
+}
+
+// command_ast prints the abstract syntax tree of the file, what --ast shows. It
+// returns the exit code.
+command_ast :: proc(path: string, include_dirs: []string) -> int {
+	front: Front
+	if !front_init(&front, path) {
+		return 1
+	}
+	defer front_destroy(&front)
+
+	pp: Preprocessor
+	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp.include_dirs = include_dirs
+	defer pp_destroy(&pp)
+
+	ast: Ast
+	ast_init(&ast)
+	defer ast_destroy(&ast)
+
+	parser: Parser
+	parser_init(&parser, &pp, &ast)
+	defer parser_destroy(&parser)
+	parsed := parser_parse(&parser)
+
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	if parsed {
+		dump_ast(&out, &ast, &front.pool, &front.manager)
+	}
 	fmt.print(strings.to_string(out))
 	return diag_has_errors(&front.diags) ? 1 : 0
 }

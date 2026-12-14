@@ -4,6 +4,7 @@ package main
 //
 //   dreamc [file]...        compile the files (not implemented yet)
 //   dreamc -E [file]        print the file after preprocessing
+//   dreamc --ast [file]     print the abstract syntax tree of the file
 //   dreamc --tokens [file]  print every token of the file
 //   dreamc --tokens -E [file]  print every token after preprocessing
 //   dreamc -I dir ...       also search dir for #include files (-Idir works too)
@@ -12,6 +13,7 @@ package main
 USAGE :: `usage:
   dreamc [file]...        compile the files (not implemented yet)
   dreamc -E [file]        print the file after preprocessing
+  dreamc --ast [file]     display the abstract syntax tree of the file
   dreamc --tokens [file]  display all the tokens of the file
   dreamc --tokens -E [file]  display the tokens after preprocessing
   dreamc -I dir           search dir for #include files, as many times as needed
@@ -21,6 +23,7 @@ USAGE :: `usage:
 
 Mode :: enum {
 	Compile,
+	Ast,
 	Tokens,
 	Preprocess,
 	Help,
@@ -50,6 +53,11 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 			append(&dirs, arg[2:])
 		} else if len(arg) > 1 && arg[0] == '-' {
 			switch arg {
+			case "--ast":
+				if options.mode != .Compile {
+					return {}, "--ast can only be given once"
+				}
+				options.mode = .Ast
 			case "--tokens":
 				if options.mode != .Compile {
 					return {}, "--tokens can only be given once"
@@ -80,6 +88,10 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	case .Compile:
 		if len(options.files) == 0 {
 			return {}, "no input files"
+		}
+	case .Ast:
+		if len(options.files) != 1 {
+			return {}, "--ast takes exactly one file"
 		}
 	case .Tokens:
 		if len(options.files) != 1 {

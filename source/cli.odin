@@ -105,60 +105,80 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 // file name, and what was wrong with it when something was.
 cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs, system_dirs: ^[dynamic]string) -> (is_file: bool, error: string) {
 	arg := args[index^]
+	if handled, problem := cli_directory_argument(arg, args, index, dirs, system_dirs); handled {
+		return false, problem
+	}
+	if handled, problem := cli_setting_argument(options, arg, args, index); handled {
+		return false, problem
+	}
+	if len(arg) > 1 && arg[0] == '-' {
+		return false, cli_option(options, arg)
+	}
+	return true, ""
+}
+
+// cli_directory_argument takes the options that name a directory to search for
+// headers: -I and -isystem, each with its value beside it or attached to it.
+@(private = "file")
+cli_directory_argument :: proc(arg: string, args: []string, index: ^int, dirs, system_dirs: ^[dynamic]string) -> (handled: bool, error: string) {
 	if arg == "-I" {
 		directory, value_error := cli_value(args, index, "-I needs a directory")
 		if value_error != "" {
-			return false, value_error
+			return true, value_error
 		}
 		append(dirs, directory)
-		return false, ""
+		return true, ""
 	}
 	if len(arg) > 2 && arg[:2] == "-I" {
 		append(dirs, arg[2:])
-		return false, ""
+		return true, ""
 	}
 	// -isystem names a directory of headers the implementation provides: it is
 	// searched after the -I ones.
 	if arg == "-isystem" {
 		directory, value_error := cli_value(args, index, "-isystem needs a directory")
 		if value_error != "" {
-			return false, value_error
+			return true, value_error
 		}
 		append(system_dirs, directory)
-		return false, ""
+		return true, ""
 	}
 	if len(arg) > len("-isystem") && arg[:len("-isystem")] == "-isystem" {
 		append(system_dirs, arg[len("-isystem"):])
-		return false, ""
+		return true, ""
 	}
+	return false, ""
+}
+
+// cli_setting_argument takes the options that set one thing about a run: where the
+// output goes, which target it is for and which standard it is written in.
+@(private = "file")
+cli_setting_argument :: proc(options: ^Options, arg: string, args: []string, index: ^int) -> (handled: bool, error: string) {
 	if arg == "-o" {
 		output, value_error := cli_value(args, index, "-o needs a file name")
 		if value_error != "" {
-			return false, value_error
+			return true, value_error
 		}
 		options.output = output
-		return false, ""
+		return true, ""
 	}
 	if arg == "--target" {
 		target, value_error := cli_value(args, index, "--target needs a target name")
 		if value_error != "" {
-			return false, value_error
+			return true, value_error
 		}
 		options.target = target
-		return false, ""
+		return true, ""
 	}
 	if len(arg) > len("--std=") && arg[:len("--std=")] == "--std=" {
 		standard, standard_error := cli_standard(arg[len("--std="):])
 		if standard_error != "" {
-			return false, standard_error
+			return true, standard_error
 		}
 		options.standard = standard
-		return false, ""
+		return true, ""
 	}
-	if len(arg) > 1 && arg[0] == '-' {
-		return false, cli_option(options, arg)
-	}
-	return true, ""
+	return false, ""
 }
 
 // cli_standard reads the name of a standard.

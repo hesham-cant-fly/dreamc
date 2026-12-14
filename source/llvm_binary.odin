@@ -25,21 +25,36 @@ llvm_pointer_arithmetic :: proc(
 	if !left_pointer && !right_pointer {
 		return nil, false
 	}
+	if left_pointer && right_pointer {
+		return llvm_pointer_difference(l, expression, left_type), true
+	}
+	return llvm_pointer_step(l, node, expression, left_pointer), true
+}
+
+// llvm_pointer_difference is the distance between two pointers, counted in elements
+// of the type they point at (6.5.6p9).
+@(private = "file")
+llvm_pointer_difference :: proc(l: ^Llvm, expression: BinaryExpr, left_type: TypeId) -> llvm.LLVMValueRef {
+	types := &l.c.pool.types
+	integer_type := llvm_type(l, TYPE_LLONG)
+	left := llvm.LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.left), integer_type, "")
+	right := llvm.LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.right), integer_type, "")
+	distance := llvm.LLVMBuildSub(l.builder, left, right, "")
+	element := llvm_element_type(types, left_type)
+	if llvm_is_vla_type(types, element) {
+		return llvm.LLVMBuildSDiv(l.builder, distance, llvm_type_size(l, element), "")
+	}
+	return llvm_divide_by(l, distance, i64(type_size(types, element)))
+}
+
+// llvm_pointer_step adds an integer to a pointer or subtracts it, which steps by
+// whole elements of the type the pointer points at; "i + p" steps the same way
+// "p + i" does (6.5.6p8).
+@(private = "file")
+llvm_pointer_step :: proc(l: ^Llvm, node: NodeId, expression: BinaryExpr, left_pointer: bool) -> llvm.LLVMValueRef {
+	types := &l.c.pool.types
 	integer_type := llvm_type(l, TYPE_LLONG)
 	pointer_type := llvm_type(l, l.c.ast.nodes[node].type)
-	if left_pointer && right_pointer {
-		// Two pointers subtracted: the distance between them, in elements.
-		left := llvm.LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.left), integer_type, "")
-		right := llvm.LLVMBuildPtrToInt(l.builder, llvm_value(l, expression.right), integer_type, "")
-		distance := llvm.LLVMBuildSub(l.builder, left, right, "")
-		element := llvm_element_type(types, left_type)
-		if llvm_is_vla_type(types, element) {
-			return llvm.LLVMBuildSDiv(l.builder, distance, llvm_type_size(l, element), ""), true
-		}
-		size := i64(type_size(types, element))
-		return llvm_divide_by(l, distance, size), true
-	}
-	// "i + p" steps by whole elements just as "p + i" does.
 	pointer_node := expression.left
 	integer_node := expression.right
 	if !left_pointer {
@@ -61,7 +76,7 @@ llvm_pointer_arithmetic :: proc(
 	}
 	base := llvm.LLVMBuildPtrToInt(l.builder, pointer, integer_type, "")
 	sum := expression.op == .Add ? llvm.LLVMBuildAdd(l.builder, base, step, "") : llvm.LLVMBuildSub(l.builder, base, step, "")
-	return llvm.LLVMBuildIntToPtr(l.builder, sum, pointer_type, ""), true
+	return llvm.LLVMBuildIntToPtr(l.builder, sum, pointer_type, "")
 }
 
 // llvm_multiply_by multiplies an integer value by a constant, and leaves it

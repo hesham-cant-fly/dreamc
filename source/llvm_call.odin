@@ -30,6 +30,16 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> LLVMValueRef 
 	}
 	made := llvm_type(l, types_intern(types, function_type))
 	callee := llvm_callee(l, expression.callee, made)
+	// A function the program only declared without a prototype has no parameter
+	// list to convert the arguments to, so the call is made with the type the
+	// function itself has, which for a definition is what it declared.
+	if LLVMGetTypeKind(LLVMTypeOf(callee)) == .Pointer {
+		if value_type := LLVMGlobalGetValueType(callee); value_type != nil {
+			if LLVMGetTypeKind(value_type) == .Function {
+				made = value_type
+			}
+		}
+	}
 	params := types_params(types, function_type)
 	args := ast_list(l.c.ast, expression.args)
 	values := make([]LLVMValueRef, len(args), context.temp_allocator)
@@ -125,10 +135,13 @@ llvm_switch :: proc(l: ^Llvm, statement: SwitchStmt) {
 	labels: [dynamic]NodeId
 	defer delete(labels)
 	llvm_collect_cases(l, statement.body, &cases, &labels)
-	for label, index in labels {
+	// Every label gets its block first, so that the one after it is known when the
+	// fallthrough of each is worked out.
+	for label in labels {
 		l.case_blocks[label] = llvm_new_block(l, "switch.label")
-		next := index + 1 < len(labels) ? l.case_blocks[labels[index + 1]] : after
-		l.case_next[label] = next
+	}
+	for label, index in labels {
+		l.case_next[label] = index + 1 < len(labels) ? l.case_blocks[labels[index + 1]] : after
 	}
 	default_block := after
 	for label in labels {

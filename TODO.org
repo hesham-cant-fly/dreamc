@@ -12,12 +12,10 @@
 ** DONE Types, globals with their starting values, functions, statements,
    expressions, initializers, bit-fields, calls, switch with fallthrough, complex
    numbers, atomics.
-** NEXT Of the integration programs, 33 of 40 pass under --target llvm. Still
-   wrong: a case that falls through to the next case crashes the compiler
-   (switch.c), old style definitions still crash (kr_definitions.c), a _Bool
-   conversion, a brace elision case, compound literals, a variable length array,
-   and one complex number case. Those come first, then --target llvm becomes the
-   default and x86_64-linux the other choice.
+** NEXT Of the integration programs, 36 of 40 pass under --target llvm. Still
+   wrong: brace elision, compound literals, a variable length array and one
+   complex number case return the wrong value. Those come first, then --target
+   llvm becomes the default and x86_64-linux the other choice.
 ** NEXT A thread-local object is a plain object in this backend, since the
    program has one thread; the other backend gives it a real thread pointer.
 

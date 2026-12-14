@@ -271,6 +271,7 @@ foreign {
 
 	LLVMAddFunction :: proc(module: LLVMModuleRef, name: cstring, type: LLVMTypeRef) -> LLVMValueRef ---
 	LLVMGetNamedFunction :: proc(module: LLVMModuleRef, name: cstring) -> LLVMValueRef ---
+	LLVMGlobalGetValueType :: proc(global: LLVMValueRef) -> LLVMTypeRef ---
 	LLVMGetParam :: proc(function: LLVMValueRef, index: c.uint) -> LLVMValueRef ---
 	LLVMCountParams :: proc(function: LLVMValueRef) -> c.uint ---
 	LLVMIsDeclaration :: proc(global: LLVMValueRef) -> LLVMBool ---

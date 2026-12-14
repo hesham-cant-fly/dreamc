@@ -62,6 +62,10 @@ llvm_image_value :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, 
 		codegen_error(l.c, node, "this is not a constant the program can start with")
 		return
 	}
+	// A _Bool starts as 0 or 1, whatever value it was written with (6.3.1.2).
+	if llvm_bool(types, type_id) {
+		value = value == 0 ? 0 : 1
+	}
 	llvm_image_integer(image, type_size(types, type_id), offset, u64(value))
 }
 

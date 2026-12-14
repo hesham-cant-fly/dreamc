@@ -28,13 +28,19 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	// The parameters of the definition are the ones it declares, which for an old
 	// style definition is not what its type says: the type has no prototype there,
 	// so the parameter list is built from the declarators themselves.
-	param_types := make([]LLVMTypeRef, len(declarators), context.temp_allocator)
-	for declarator, index in declarators {
-		param_type := TYPE_INT
-		if param_symbol := llvm_parameter_symbol(l, declarator); param_symbol != NO_SYMBOL {
-			param_type = l.c.sema.symbols[param_symbol].type
+	// A parameter with no name of its own is not one of the function's arguments:
+	// the "void" of "int f(void)" declares no parameter at all (6.7.6.3).
+	named: [dynamic]NodeId
+	defer delete(named)
+	for declarator in declarators {
+		if llvm_parameter_symbol(l, declarator) != NO_SYMBOL {
+			append(&named, declarator)
 		}
-		param_types[index] = llvm_type(l, param_type)
+	}
+	param_types := make([]LLVMTypeRef, len(named), context.temp_allocator)
+	for declarator, index in named {
+		param_symbol := llvm_parameter_symbol(l, declarator)
+		param_types[index] = llvm_type(l, l.c.sema.symbols[param_symbol].type)
 	}
 	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
 	function_type := LLVMFunctionType(
@@ -66,7 +72,7 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	entry := LLVMAppendBasicBlockInContext(l.ctx, made, "entry")
 	l.return_block = LLVMAppendBasicBlockInContext(l.ctx, made, "return")
 	LLVMPositionBuilderAtEnd(l.builder, entry)
-	llvm_parameters(l, declarators[:])
+	llvm_parameters(l, named[:])
 	llvm_statement(l, function.body)
 	llvm_terminate(l, l.return_block)
 	LLVMPositionBuilderAtEnd(l.builder, l.return_block)
@@ -217,9 +223,11 @@ llvm_case :: proc(l: ^Llvm, stmt: NodeId, body: Stmt) {
 	}
 	LLVMPositionBuilderAtEnd(l.builder, block)
 	llvm_statement(l, body)
-	if next, has_next := l.case_next[stmt]; has_next && LLVMGetBasicBlockTerminator(block) == nil {
-		LLVMPositionBuilderAtEnd(l.builder, block)
-		LLVMBuildBr(l.builder, next)
+	if next, has_next := l.case_next[stmt]; has_next {
+		if LLVMGetBasicBlockTerminator(block) == nil {
+			LLVMPositionBuilderAtEnd(l.builder, block)
+			LLVMBuildBr(l.builder, next)
+		}
 	}
 }
 

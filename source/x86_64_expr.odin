@@ -300,9 +300,11 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 		x86_va_end(f, data)
 	case CompoundLiteral:
 		// The literal is an object, so its value is what its address holds. An
-		// aggregate stays an address, which is how every aggregate value travels.
+		// aggregate stays an address, which is how every aggregate value travels,
+		// and so does an array, which stands for a pointer to its first element
+		// (6.3.2.1).
 		x86_addr(f, node)
-		if x86_by_value_size(f, f.c.ast.nodes[node].type) == 0 {
+		if x86_by_value_size(f, f.c.ast.nodes[node].type) == 0 && !type_is_array(&f.c.pool.types, f.c.ast.nodes[node].type) {
 			x86_load_typed(f, f.c.ast.nodes[node].type)
 		}
 	case:

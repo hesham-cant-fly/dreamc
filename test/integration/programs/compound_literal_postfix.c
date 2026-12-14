@@ -6,5 +6,7 @@ struct point { int x, y; };
 int main(void) {
 	int n = (int[]){8, 9}[0];
 	struct point p = (struct point){.x = 1, .y = 2};
-	return n + p.x + p.y;
+	int *q = (int[]){3, 4, 5};
+	int *r = (int[]){6, 7, 8} + 1;
+	return n + p.x + p.y + q[1] + *r;
 }

@@ -227,3 +227,23 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE A struct takes its initial value from a compound literal of its own type
 ** DONE An empty initializer list, "int a[2] = {};", is reported: C11 has no such
    thing, though C23 does
+
+* Audit of 6.7.9 tentative definitions and composite types, and 6.3 conversions
+** DONE Two tentative definitions of the same object are one object, and it is zero
+   initialized
+** TODO "extern int x; int x = 5;" is refused: a declaration and the definition that
+   follows it should be one object (6.9.2)
+** DONE Two definitions of the same object are reported
+** TODO "int a[]; int a[3];" is refused: the two declarations should be made into one
+   composite type with the size of the second (6.2.7)
+** TODO "static int x; int x;" is accepted, though the two declarations disagree
+   about the linkage of x (6.2.2)
+** DONE A floating point value converted to an integer truncates toward zero
+   (6.3.1.4), in an initializer and in a cast
+** DONE A float literal is a float: 1.1f and 1.1 are different numbers, and a float
+   holds the rounded value (6.4.4.2)
+** DONE A comparison between a signed and an unsigned operand of the same rank is
+   made unsigned (6.3.1.8)
+** DONE The integer promotions, the usual arithmetic conversions, the wrap of a
+   negative value to unsigned and back, and the conversions through void * and a
+   null pointer constant all behave as the standard says

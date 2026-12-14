@@ -511,6 +511,15 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	x86_integer_operator(f, expression, operand_type)
 }
 
+// x86_unsigned_operand is the type a comparison is made in: an unsigned operand of
+// the same rank as the other one makes the comparison unsigned (6.3.1.8).
+x86_unsigned_operand :: proc(types: ^Types, operand_type, left, right: TypeId) -> TypeId {
+	if !x86_is_signed(types, left) {
+		return left
+	}
+	return right
+}
+
 // x86_integer_operator combines %rax and %rcx, the two integer operands, into
 // %rax. Each family of operators has its own procedure.
 x86_integer_operator :: proc(f: ^X86, expression: BinaryExpr, operand_type: TypeId) {
@@ -1086,6 +1095,13 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 		if x86_is_float(&f.c.pool.types, type_id) {
 			x86_expr_as_double(f, init)
 			x86_store_float_local(f, type_id, symbol)
+			return
+		}
+		if x86_is_float(&f.c.pool.types, f.c.ast.nodes[init].type) && !x86_is_float(&f.c.pool.types, type_id) {
+			// A floating point value converted to an integer truncates toward zero.
+			x86_expr_as_double(f, init)
+			x86_double_to_int(f, type_id)
+			x86_store_local(f, type_id, symbol)
 			return
 		}
 		x86_expr(f, init)

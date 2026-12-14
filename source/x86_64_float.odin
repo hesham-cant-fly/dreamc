@@ -118,6 +118,11 @@ x86_float_literal :: proc(f: ^X86, node: NodeId, literal: FloatLiteral) {
 		codegen_error(f.c, node, "cannot read the floating point constant %s", literal.text)
 		return
 	}
+	// A float literal is a float, so its value is rounded to that precision before
+	// it is written out: 1.1f and 1.1 are different numbers (6.4.4.2).
+	if f.c.ast.nodes[node].type != TYPE_NONE && type_size(&f.c.pool.types, f.c.ast.nodes[node].type) == 4 {
+		value = f64(f32(value))
+	}
 	label := codegen_float_label(f.c, value)
 	x86_emit(f, "movsd %s(%%rip), %%xmm0", label)
 }

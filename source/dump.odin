@@ -37,72 +37,100 @@ dump_pp_tokens :: proc(b: ^strings.Builder, pp: ^Preprocessor) {
 // of the tokens. A bigger gap is shown with a file comment instead.
 MAX_BLANK_RUN :: 8
 
-// dump_preprocessed writes the tokens back as text, the way -E prints them. A
-// token that began a line in the file begins a line here, with the whitespace
-// it had in front of it, and every token stays on its own line number: the
-// lines of directives and of text that went away are empty lines. A token that
-// had whitespace before it has a space. A space is also put where tokens that
-// come out of a macro would otherwise run together into another token.
-//
-// A comment line says where the next token is, in the form
-//
-//   /*# <absolute-file-path>:<line> #*/
-//
-// when the text switches to another file than the one before (an #include was
-// entered, or left again), and when more than MAX_BLANK_RUN lines would have
-// to be empty. The text starts at line 1 of the main file, so a file with no
-// #include and no big gap has no comment. A token that comes out of a macro
-// counts for the file and the line of the macro use.
 dump_preprocessed :: proc(b: ^strings.Builder, pp: ^Preprocessor) {
-	manager := pp.diags.manager
-	previous: string
-	previous_was_expanded := false
-	first := true
-	current := pp.main
-	// The line of the file that the output is on: the line of the first token of
-	// the output line. Tokens that were joined from several lines (a backslash at
-	// the end of a line, a comment with a line break) leave the output behind,
-	// and the next line catches up with empty lines.
-	line := 1
+	state := DumpState{first = true, current = pp.main, line = 1}
 	for !pp_ended(pp) {
-		token := pp_next(pp)
-		text := pp_text(pp, token)
-		place := pp_location(token)
-		start_line := span_start_line(manager, place)
-		switched := place.source != current
-		if switched || (token.at_line_start && !first) || first {
-			// The token goes first on its line. Say where it is when the file
-			// changed or the gap is too big, or print the empty lines.
-			current = place.source
-			missing := start_line - line
-			empty := first ? missing : missing - 1
-			if !first {
-				strings.write_byte(b, '\n')
-			}
-			if switched || empty > MAX_BLANK_RUN {
-				path := source_path(manager, current)
-				if absolute, error := os.get_absolute_path(path, context.temp_allocator); error == nil {
-					path = absolute
-				}
-				fmt.sbprintf(b, "/*# %s:%d #*/\n", path, start_line)
-			} else {
-				for _ in 0 ..< max(empty, 0) {
-					strings.write_byte(b, '\n')
-				}
-			}
-			write_indent(b, manager, place)
-			line = start_line
-		} else if token.space_before || ((token.expanded || previous_was_expanded) && would_paste(previous, text)) {
-			strings.write_byte(b, ' ')
-		}
-		strings.write_string(b, text)
-		previous = text
-		previous_was_expanded = token.expanded
-		first = false
+		dump_token(b, pp, pp_next(pp), &state)
 	}
-	if !first {
+	if !state.first {
 		strings.write_byte(b, '\n')
 	}
+}
+
+// DumpState is what the preprocessed text remembers between two tokens.
+@(private = "file")
+DumpState :: struct {
+	previous:              string, // the text of the token before
+	previous_was_expanded: bool,
+	first:                 bool,
+	current:               SourceId, // the file the output is in
+	line:                  int,      // the line of that file the output is on
+}
+
+// dump_token writes one token of the preprocessed text, with the space or the
+// new line that comes before it.
+@(private = "file")
+dump_token :: proc(b: ^strings.Builder, pp: ^Preprocessor, token: Token, state: ^DumpState) {
+	text := pp_text(pp, token)
+	place := pp_location(token)
+	if starts_output_line(token, place, state) {
+		if !state.first {
+			strings.write_byte(b, '\n')
+		}
+		dump_new_line(b, pp, place, state)
+	} else if needs_space(pp, token, state) {
+		strings.write_byte(b, ' ')
+	}
+	strings.write_string(b, text)
+	state.previous = text
+	state.previous_was_expanded = token.expanded
+	state.first = false
+}
+
+// starts_output_line reports whether the token begins a line of the output.
+@(private = "file")
+starts_output_line :: proc(token: Token, place: Span, state: ^DumpState) -> bool {
+	return state.first || token.at_line_start || place.source != state.current
+}
+
+// needs_space reports whether a space goes between the token and the one before.
+@(private = "file")
+needs_space :: proc(pp: ^Preprocessor, token: Token, state: ^DumpState) -> bool {
+	if token.space_before {
+		return true
+	}
+	if !token.expanded && !state.previous_was_expanded {
+		return false
+	}
+	return would_paste(state.previous, pp_text(pp, token))
+}
+
+// dump_new_line starts a new line of the output: it prints where the token is
+// when the file changed or the gap is too big, and the empty lines otherwise.
+@(private = "file")
+dump_new_line :: proc(b: ^strings.Builder, pp: ^Preprocessor, place: Span, state: ^DumpState) {
+	manager := pp.diags.manager
+	start_line := span_start_line(manager, place)
+	switched := place.source != state.current
+	missing := start_line - state.line
+	empty := state.first ? missing : missing - 1
+	if switched || empty > MAX_BLANK_RUN {
+		dump_location_comment(b, manager, place.source, start_line)
+	} else {
+		dump_blank_lines(b, empty)
+	}
+	write_indent(b, manager, place)
+	state.current = place.source
+	state.line = start_line
+}
+
+// dump_blank_lines writes the empty lines that keep the line numbers right.
+@(private = "file")
+dump_blank_lines :: proc(b: ^strings.Builder, count: int) {
+	for _ in 0 ..< max(count, 0) {
+		strings.write_byte(b, '\n')
+	}
+}
+
+// dump_location_comment writes the /*# file:line #*/ line that says where the
+// tokens after it come from.
+@(private = "file")
+dump_location_comment :: proc(b: ^strings.Builder, manager: ^SourceManager, source: SourceId, line: int) {
+	path := source_path(manager, source)
+	if absolute, error := os.get_absolute_path(path, context.temp_allocator); error == nil {
+		path = absolute
+	}
+	fmt.sbprintf(b, "/*# %s:%d #*/\n", path, line)
 }
 
 // write_indent writes the whitespace in front of the token at `place` on its

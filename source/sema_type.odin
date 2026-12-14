@@ -233,33 +233,40 @@ sema_enum_type :: proc(s: ^Sema, id: NodeId, enum_type: EnumType) -> TypeId {
 		return type_id
 	}
 	enumerators := make([dynamic]EnumConstant)
-	next: i64 = 0
-	for enumerator_id in ast_list(s.ast, enum_type.enumerators) {
-		enumerator := s.ast.nodes[enumerator_id].data.(Enumerator)
-		value := next
-		if enumerator.value != NULL_NODE {
-			constant, ok := sema_constant(s, enumerator.value)
-			if !ok {
-				sema_error(s, enumerator.value, "an enumerator value must be an integer constant")
-			} else {
-				value = constant
-			}
-		}
-		next = value + 1
-		name_id := pool_intern_string(s.pool, enumerator.name)
-		sema_define(s, Symbol{
-			name  = name_id,
-			kind  = .Enumerator,
-			type  = TYPE_INT,
-			decl  = enumerator_id,
-			value = value,
-		})
-		append(&enumerators, EnumConstant{name = name_id, value = value})
-	}
 	defer delete(enumerators)
+	sema_enumerators(s, enum_type, &enumerators)
 	type_id := types_add_enum(&s.pool.types, name, TYPE_INT, enumerators[:])
 	s.tags[name] = type_id
 	return type_id
+}
+
+// sema_enumerators defines the enumerators of an enum, one after another.
+@(private = "file")
+sema_enumerators :: proc(s: ^Sema, enum_type: EnumType, enumerators: ^[dynamic]EnumConstant) {
+	next: i64 = 0
+	for enumerator_id in ast_list(s.ast, enum_type.enumerators) {
+		enumerator := s.ast.nodes[enumerator_id].data.(Enumerator)
+		value := enumerator_value(s, enumerator, next)
+		next = value + 1
+		name_id := pool_intern_string(s.pool, enumerator.name)
+		sema_define(s, Symbol{name = name_id, kind = .Enumerator, type = TYPE_INT, decl = enumerator_id, value = value})
+		append(enumerators, EnumConstant{name = name_id, value = value})
+	}
+}
+
+// enumerator_value returns the value of an enumerator: its own constant, or one
+// more than the enumerator before it.
+@(private = "file")
+enumerator_value :: proc(s: ^Sema, enumerator: Enumerator, next: i64) -> i64 {
+	if enumerator.value == NULL_NODE {
+		return next
+	}
+	constant, ok := sema_constant(s, enumerator.value)
+	if !ok {
+		sema_error(s, enumerator.value, "an enumerator value must be an integer constant")
+		return next
+	}
+	return constant
 }
 
 // ---------------------------------------------------------------------------
@@ -279,24 +286,37 @@ sema_builtin_type :: proc(s: ^Sema, builtins: []NodeId, span_node: NodeId) -> Ty
 		sema_error(s, span_node, "a type cannot be both signed and unsigned")
 		return TYPE_INT
 	}
+	if type_id, ok := builtin_other_type(s, counts, span_node); ok {
+		return type_id
+	}
+	return builtin_integer_type(s, counts, signed, unsigned)
+}
+
+// builtin_other_type returns the type of the keywords that are not about
+// integers, when the declaration has one.
+@(private = "file")
+builtin_other_type :: proc(s: ^Sema, counts: [BuiltinType]int, span_node: NodeId) -> (TypeId, bool) {
 	if counts[.Void] > 0 {
-		return TYPE_VOID
+		return TYPE_VOID, true
 	}
 	if counts[.Bool] > 0 {
-		return TYPE_BOOL
+		return TYPE_BOOL, true
 	}
 	if counts[.Complex] > 0 {
-		return sema_complex_type(s, counts, span_node)
+		return sema_complex_type(s, counts, span_node), true
 	}
 	if counts[.Float] > 0 {
-		return TYPE_FLOAT
+		return TYPE_FLOAT, true
 	}
 	if counts[.Double] > 0 {
-		if counts[.Long] > 0 {
-			return TYPE_LDOUBLE
-		}
-		return TYPE_DOUBLE
+		return counts[.Long] > 0 ? TYPE_LDOUBLE : TYPE_DOUBLE, true
 	}
+	return TYPE_NONE, false
+}
+
+// builtin_integer_type returns the integer type the keywords name.
+@(private = "file")
+builtin_integer_type :: proc(s: ^Sema, counts: [BuiltinType]int, signed, unsigned: bool) -> TypeId {
 	if counts[.Char] > 0 {
 		return sema_char_type(signed, unsigned)
 	}
@@ -375,51 +395,86 @@ write_type_string :: proc(b: ^strings.Builder, s: ^Sema, id: TypeId) {
 	case FloatType:
 		strings.write_string(b, float_type_string(data))
 	case ComplexType:
-		strings.write_string(b, "_Complex ")
-		strings.write_string(b, float_type_string(FloatType{kind = data.kind}))
+		write_complex_type(b, data)
 	case PointerType:
-		write_type_string(b, s, data.pointee)
-		strings.write_string(b, " *")
+		write_pointer_type(b, s, data)
 	case ArrayType:
-		write_type_string(b, s, data.element)
-		if data.kind == .Fixed {
-			fmt.sbprintf(b, "[%d]", data.count)
-		} else {
-			strings.write_string(b, "[]")
-		}
+		write_array_type(b, s, data)
 	case FunctionType:
-		write_type_string(b, s, data.result)
-		strings.write_string(b, " (")
-		for param, i in types_params(types, data) {
-			if i > 0 {
-				strings.write_string(b, ", ")
-			}
-			write_type_string(b, s, param)
-		}
-		if data.is_variadic {
-			strings.write_string(b, ", ...")
-		}
-		strings.write_string(b, ")")
+		write_function_type(b, s, types, data)
 	case RecordType:
-		record := types_record(types, data)
-		keyword := record.kind == .Union ? "union" : "struct"
-		if record.name == NULL_STRING {
-			fmt.sbprintf(b, "%s <anonymous>", keyword)
-		} else {
-			fmt.sbprintf(b, "%s %s", keyword, pool_string(s.pool, record.name))
-		}
+		write_record_type(b, s, types, data)
 	case EnumeratedType:
-		e := types_enum(types, data)
-		if e.name == NULL_STRING {
-			strings.write_string(b, "enum <anonymous>")
-		} else {
-			fmt.sbprintf(b, "enum %s", pool_string(s.pool, e.name))
-		}
+		write_enum_type(b, s, types, data)
 	case AtomicOf:
-		strings.write_string(b, "_Atomic(")
-		write_type_string(b, s, data.inner)
-		strings.write_string(b, ")")
+		write_atomic_type(b, s, data)
 	}
+}
+
+@(private = "file")
+write_complex_type :: proc(b: ^strings.Builder, data: ComplexType) {
+	strings.write_string(b, "_Complex ")
+	strings.write_string(b, float_type_string(FloatType{kind = data.kind}))
+}
+
+@(private = "file")
+write_pointer_type :: proc(b: ^strings.Builder, s: ^Sema, data: PointerType) {
+	write_type_string(b, s, data.pointee)
+	strings.write_string(b, " *")
+}
+
+@(private = "file")
+write_array_type :: proc(b: ^strings.Builder, s: ^Sema, data: ArrayType) {
+	write_type_string(b, s, data.element)
+	if data.kind == .Fixed {
+		fmt.sbprintf(b, "[%d]", data.count)
+		return
+	}
+	strings.write_string(b, "[]")
+}
+
+@(private = "file")
+write_function_type :: proc(b: ^strings.Builder, s: ^Sema, types: ^Types, data: FunctionType) {
+	write_type_string(b, s, data.result)
+	strings.write_string(b, " (")
+	for param, i in types_params(types, data) {
+		if i > 0 {
+			strings.write_string(b, ", ")
+		}
+		write_type_string(b, s, param)
+	}
+	if data.is_variadic {
+		strings.write_string(b, ", ...")
+	}
+	strings.write_string(b, ")")
+}
+
+@(private = "file")
+write_record_type :: proc(b: ^strings.Builder, s: ^Sema, types: ^Types, data: RecordType) {
+	record := types_record(types, data)
+	keyword := record.kind == .Union ? "union" : "struct"
+	if record.name == NULL_STRING {
+		fmt.sbprintf(b, "%s <anonymous>", keyword)
+		return
+	}
+	fmt.sbprintf(b, "%s %s", keyword, pool_string(s.pool, record.name))
+}
+
+@(private = "file")
+write_enum_type :: proc(b: ^strings.Builder, s: ^Sema, types: ^Types, data: EnumeratedType) {
+	e := types_enum(types, data)
+	if e.name == NULL_STRING {
+		strings.write_string(b, "enum <anonymous>")
+		return
+	}
+	fmt.sbprintf(b, "enum %s", pool_string(s.pool, e.name))
+}
+
+@(private = "file")
+write_atomic_type :: proc(b: ^strings.Builder, s: ^Sema, data: AtomicOf) {
+	strings.write_string(b, "_Atomic(")
+	write_type_string(b, s, data.inner)
+	strings.write_string(b, ")")
 }
 
 @(private = "file")

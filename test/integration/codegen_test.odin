@@ -1,0 +1,164 @@
+package integration
+
+import "core:fmt"
+import "core:os"
+import "core:slice"
+import "core:strconv"
+import "core:strings"
+import "core:testing"
+import dreamc "dreamc:."
+
+// The programs in programs/ are compiled, linked and run, and the exit code of
+// the program is compared with the number in its .exit file. This is the test
+// that says the code a program turns into is right, not just the tree it was
+// read from.
+//
+// The programs are freestanding: the compiler writes its own entry point, so
+// they are linked with `cc -nostdlib -static` and talk to the kernel directly.
+
+PROGRAMS_DIR :: "test/integration/programs"
+PROGRAMS_BUILD_DIR :: ".build/programs"
+
+// compile_program compiles source to assembly the way `dreamc -S` does.
+compile_program :: proc(path, source: string) -> (assembly: string, ok: bool) {
+	manager: dreamc.SourceManager
+	dreamc.source_manager_init(&manager)
+	defer dreamc.source_manager_destroy(&manager)
+	id := dreamc.source_add(&manager, path, source)
+
+	report := strings.builder_make()
+	defer strings.builder_destroy(&report)
+	diags: dreamc.Diagnostics
+	dreamc.diagnostics_init(&diags, &manager)
+	defer dreamc.diagnostics_destroy(&diags)
+	diags.sink = &report
+	diags.panic_on_errors = false
+
+	pool: dreamc.Pool
+	dreamc.pool_init(&pool)
+	defer dreamc.pool_destroy(&pool)
+
+	ast: dreamc.Ast
+	dreamc.ast_init(&ast)
+	defer dreamc.ast_destroy(&ast)
+
+	pp: dreamc.Preprocessor
+	dreamc.pp_init(&pp, &diags, id, &pool)
+	defer dreamc.pp_destroy(&pp)
+
+	parser: dreamc.Parser
+	dreamc.parser_init(&parser, &pp, &ast)
+	defer dreamc.parser_destroy(&parser)
+	if !dreamc.parser_parse(&parser) {
+		return strings.clone(strings.to_string(report)), false
+	}
+
+	sema: dreamc.Sema
+	checked := dreamc.sema_run(&sema, &ast, &pool, &diags)
+	defer dreamc.sema_destroy(&sema)
+	if !checked {
+		return strings.clone(strings.to_string(report)), false
+	}
+
+	target, known := dreamc.target_find(dreamc.DEFAULT_TARGET)
+	assert(known)
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	dreamc.codegen_run(&ast, &pool, &diags, &sema, target, &out)
+	if dreamc.diag_has_errors(&diags) {
+		return strings.clone(strings.to_string(report)), false
+	}
+	return strings.clone(strings.to_string(out)), true
+}
+
+// run_command runs a program and returns its exit code and whether it ran. A
+// program that exits with a nonzero code did run, which is what the tests check.
+run_command :: proc(command: []string) -> (code: int, ran: bool) {
+	process, start_error := os.process_start({
+		command = command,
+		stdout = os.stdout,
+		stderr = os.stderr,
+	})
+	if start_error != nil {
+		return 0, false
+	}
+	state, wait_error := os.process_wait(process)
+	if wait_error != nil {
+		return 0, false
+	}
+	return state.exit_code, true
+}
+
+// run_assembly writes the assembly, assembles and links it, runs the program and
+// returns its exit code.
+run_assembly :: proc(t: ^testing.T, name, assembly: string) -> int {
+	os.make_directory_all(PROGRAMS_BUILD_DIR)
+	source := fmt.tprintf("%s/%s.s", PROGRAMS_BUILD_DIR, name)
+	executable := fmt.tprintf("%s/%s", PROGRAMS_BUILD_DIR, name)
+	if err := os.write_entire_file(source, assembly); err != nil {
+		testing.expectf(t, false, "%s: %v", source, err)
+		return -1
+	}
+	link := []string{"cc", "-nostdlib", "-static", "-o", executable, source}
+	if code, linked := run_command(link); !linked || code != 0 {
+		testing.expectf(t, false, "%s did not assemble and link", name)
+		return -1
+	}
+	code, ran := run_command([]string{executable})
+	if !ran {
+		return -1
+	}
+	return code
+}
+
+// expected_exit is the number in the .exit file of a program.
+expected_exit :: proc(t: ^testing.T, name: string) -> int {
+	path := fmt.tprintf("%s/%s.exit", PROGRAMS_DIR, name)
+	text, err := os.read_entire_file(path, context.allocator)
+	if err != nil {
+		testing.expectf(t, false, "%s is missing", path)
+		return -1
+	}
+	defer delete(text)
+	value, ok := strconv.parse_int(strings.trim_space(string(text)))
+	testing.expectf(t, ok, "%s is not a number", path)
+	return value
+}
+
+@(test)
+test_compiled_programs :: proc(t: ^testing.T) {
+	entries, err := os.read_directory_by_path(PROGRAMS_DIR, -1, context.allocator)
+	testing.expectf(t, err == nil, "%s: %v", PROGRAMS_DIR, err)
+	if err != nil {
+		return
+	}
+	defer os.file_info_slice_delete(entries, context.allocator)
+
+	names := make([dynamic]string)
+	defer delete(names)
+	for entry in entries {
+		if strings.has_suffix(entry.name, ".c") {
+			append(&names, entry.name[:len(entry.name) - 2])
+		}
+	}
+	slice.sort(names[:])
+	testing.expect(t, len(names) > 0, "no programs found, is the test running from the repository root?")
+
+	for name in names {
+		source_path := fmt.tprintf("%s/%s.c", PROGRAMS_DIR, name)
+		source, read_error := os.read_entire_file(source_path, context.allocator)
+		testing.expectf(t, read_error == nil, "%s: %v", source_path, read_error)
+		defer delete(source)
+
+		assembly, compiled := compile_program(source_path, string(source))
+		if !compiled {
+			testing.expectf(t, false, "%s did not compile:\n%s", name, assembly)
+			delete(assembly)
+			continue
+		}
+		code := run_assembly(t, name, assembly)
+		delete(assembly)
+		want := expected_exit(t, name)
+		testing.expectf(t, code == want, "%s exited with %d, expected %d", name, code, want)
+	}
+}

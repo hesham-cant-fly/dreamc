@@ -90,6 +90,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** TODO Variable length arrays, compound literals, function pointers
 ** TODO #pragma, and the standard library, which the target does not have
 
+* Tests
+** DONE test/integration/programs: every program is compiled, linked and run,
+   and its exit code is compared with the .exit file beside it
+** DONE Golden cases for the lexer, the preprocessor and the AST as JSON
+** DONE Unit tests for the parser, the type checker and the layout of types
+
 * Backends
 ** DONE A target is a name and one emit procedure, listed in TARGETS (codegen.odin)
 ** DONE --target picks one; x86_64-linux is the only one so far

@@ -129,11 +129,11 @@ sema_function_type :: proc(s: ^Sema, result: TypeId, function: FuncDeclarator) -
 		param_decl := s.ast.nodes[param].data.(ParamDecl)
 		base := sema_specs_type(s, param_decl.specs)
 		type_id := sema_declarator_type(s, base, param_decl.declarator)
-		if param_decl.declarator == NULL_NODE && len(ast_list(s.ast, function.params)) == 1 && type_is_void(&s.pool.types, type_id) {
-			// "(void)" is a function with no parameters.
-			break
-		}
 		append(&params, type_decay(&s.pool.types, type_id))
+	}
+	if len(params) == 1 && type_is_void(&s.pool.types, params[0]) {
+		// "(void)" is a function with no parameters.
+		resize(&params, 0)
 	}
 	if len(ast_list(s.ast, function.old_names)) > 0 {
 		has_prototype = false

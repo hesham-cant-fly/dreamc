@@ -295,11 +295,14 @@ x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
 		if symbol == NO_SYMBOL {
 			continue
 		}
-		if index >= len(X86_ARG_REGS) {
-			codegen_error(f.c, param, "this backend takes at most %d arguments", len(X86_ARG_REGS))
-			return
+		if index < len(X86_ARG_REGS) {
+			x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[index])
+		} else {
+			// The rest of the arguments are on the stack, above the return
+			// address and the saved frame pointer.
+			offset := 16 + (index - len(X86_ARG_REGS)) * 8
+			x86_emit(f, "movq %d(%%rbp), %%rax", offset)
 		}
-		x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[index])
 		x86_store_local(f, f.c.sema.symbols[symbol].type, symbol)
 		index += 1
 	}
@@ -489,6 +492,7 @@ x86_return :: proc(f: ^X86, statement: ReturnStmt) {
 x86_switch :: proc(f: ^X86, statement: SwitchStmt) {
 	end := codegen_label(f.c, "endswitch")
 	cases := x86_switch_cases(f, statement.body)
+	defer delete(cases.entries)
 	x86_expr(f, statement.cond)
 	for entry in cases.entries {
 		x86_emit(f, "cmpq $%d, %%rax", entry.value)

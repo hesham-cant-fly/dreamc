@@ -269,6 +269,55 @@ sema_define_typedef :: proc(s: ^Sema, declarator: NodeId, type_id: TypeId) {
 
 // sema_function_definition checks a function definition: its type, its
 // parameters and its body.
+// sema_declare_old_parameters declares the parameters of an old style (K&R)
+// definition: the names in the parameter list take the types of the declarations
+// between that list and the body, and int when there is no declaration for one
+// (6.9.1). It says whether the definition was old style, so that the usual
+// parameter declarations are skipped for it.
+@(private = "file")
+sema_declare_old_parameters :: proc(s: ^Sema, function: FunctionDef) -> bool {
+	node := sema_function_declarator(s, function.declarator)
+	if node == NULL_NODE {
+		return false
+	}
+	old := s.ast.nodes[node].data.(FuncDeclarator)
+	names := ast_list(s.ast, old.old_names)
+	if len(names) == 0 {
+		return false
+	}
+	for name_node in names {
+		name := s.ast.nodes[name_node].data.(Name).name
+		sema_define(s, Symbol{
+			name = pool_intern_string(s.pool, name),
+			kind = .Parameter,
+			type = sema_old_parameter_type(s, function.old_decls, name),
+			decl = name_node,
+		})
+	}
+	return true
+}
+
+// sema_old_parameter_type is the type an old style parameter was given before
+// the body, or int when it was not declared.
+@(private = "file")
+sema_old_parameter_type :: proc(s: ^Sema, old_decls: List, name: string) -> TypeId {
+	for declaration_node in ast_list(s.ast, old_decls) {
+		declaration, is_declaration := s.ast.nodes[declaration_node].data.(Declaration)
+		if !is_declaration {
+			continue
+		}
+		for item in ast_list(s.ast, declaration.items) {
+			init_declarator := s.ast.nodes[item].data.(InitDeclarator)
+			declared, has_name := declarator_name(s.ast, s.pool, init_declarator.declarator)
+			if has_name && pool_string(s.pool, declared) == name {
+				base := sema_specs_type(s, declaration.specs)
+				return type_decay(&s.pool.types, sema_declarator_type(s, base, init_declarator.declarator))
+			}
+		}
+	}
+	return TYPE_INT
+}
+
 sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) {
 	base := sema_specs_type(s, function.specs)
 	type_id := sema_declarator_type(s, base, function.declarator)
@@ -292,7 +341,9 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 	s.symbols[id].defined = true
 	s.function = id
 	sema_push_scope(s)
-	sema_declare_parameters(s, function.declarator, type_id)
+	if !sema_declare_old_parameters(s, function) {
+		sema_declare_parameters(s, function.declarator, type_id)
+	}
 	sema_statement(s, function.body)
 	sema_check_gotos(s)
 	sema_pop_scope(s)

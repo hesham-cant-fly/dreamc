@@ -68,7 +68,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 
 * 6.9 External definitions
 ** DONE Function definitions with prototypes
-** PART Old style (K&R) definitions are parsed, not typed or generated
+** DONE Old style (K&R) definitions: the parameter types come from the
+   declarations before the body, a parameter with none is an int, and the
+   parameters are spilled and used like any others
 ** DONE Tentative definitions
 
 * 6.10 Preprocessing directives

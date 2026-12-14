@@ -226,18 +226,47 @@ x86_function_result :: proc(f: ^X86, function: FunctionDef) -> int {
 // x86_spill_parameters fills from the registers.
 @(private = "file")
 x86_allocate_parameters :: proc(f: ^X86, declarator: NodeId) {
+	declarators: [dynamic]NodeId
+	defer delete(declarators)
+	x86_parameter_declarators(f, declarator, &declarators)
+	for parameter in declarators {
+		if symbol := x86_parameter_symbol(f, parameter); symbol != NO_SYMBOL {
+			x86_allocate_slot(f, symbol, parameter)
+		}
+	}
+}
+
+// x86_parameter_declarators lists where each parameter of a function is declared,
+// in order: the declarators of the usual parameter list, or the identifiers of an
+// old style (K&R) definition.
+@(private = "file")
+x86_parameter_declarators :: proc(f: ^X86, declarator: NodeId, out: ^[dynamic]NodeId) {
 	node := sema_function_declarator(f.c.sema, declarator)
 	if node == NULL_NODE {
 		return
 	}
 	function := f.c.ast.nodes[node].data.(FuncDeclarator)
 	for param in ast_list(f.c.ast, function.params) {
-		param_decl := f.c.ast.nodes[param].data.(ParamDecl)
-		symbol := x86_symbol_of(f, param_decl.declarator)
-		if symbol != NO_SYMBOL {
-			x86_allocate_slot(f, symbol, param_decl.declarator)
+		append(out, f.c.ast.nodes[param].data.(ParamDecl).declarator)
+	}
+	for name in ast_list(f.c.ast, function.old_names) {
+		append(out, name)
+	}
+}
+
+// x86_parameter_symbol is the symbol a parameter was declared as. An old style
+// parameter is declared by the name in its list, not by a declarator.
+@(private = "file")
+x86_parameter_symbol :: proc(f: ^X86, declared: NodeId) -> SymbolId {
+	if _, is_name := f.c.ast.nodes[declared].data.(Name); !is_name {
+		return x86_symbol_of(f, declared)
+	}
+	for &symbol, id in f.c.sema.symbols {
+		if symbol.decl == declared {
+			return SymbolId(id)
 		}
 	}
+	return NO_SYMBOL
 }
 
 // x86_allocate_statements walks the statements and gives a slot to every object
@@ -334,19 +363,15 @@ ParameterState :: struct {
 
 @(private = "file")
 x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
-	node := sema_function_declarator(f.c.sema, function.declarator)
-	if node == NULL_NODE {
-		return
-	}
-	declarator := f.c.ast.nodes[node].data.(FuncDeclarator)
+	declarators: [dynamic]NodeId
+	defer delete(declarators)
+	x86_parameter_declarators(f, function.declarator, &declarators)
 	// A function that hands back a big aggregate was given the address to write it
 	// in as its first integer argument, so its own arguments start one register
 	// later.
 	state := ParameterState{stack = 16, integers = f.return_pointer_slot > 0 ? 1 : 0}
-	for param in ast_list(f.c.ast, declarator.params) {
-		param_decl := f.c.ast.nodes[param].data.(ParamDecl)
-		symbol := x86_symbol_of(f, param_decl.declarator)
-		if symbol != NO_SYMBOL {
+	for parameter in declarators {
+		if symbol := x86_parameter_symbol(f, parameter); symbol != NO_SYMBOL {
 			x86_spill_parameter(f, symbol, &state)
 		}
 	}

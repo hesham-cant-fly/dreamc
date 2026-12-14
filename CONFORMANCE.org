@@ -310,3 +310,24 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    error
 ** DONE The predefined macros __STDC__, __STDC_VERSION__ (199901L) and
    __STDC_HOSTED__ (0)
+
+* Audit of 6.9 external definitions, against the text of the standard
+** DONE A definition agrees with a prototype before it, and a prototype may name
+   its parameters differently from the definition
+** DONE An old style (K&R) definition: parameters named without types take the
+   types of the declarations before the body, and int when there is no
+   declaration; a parameter declared narrower than its argument (char, short,
+   float) keeps its own type in the body while the definition's type says the
+   promoted one, so a char parameter is passed as an int and converted on entry
+   (6.5.2.2), in both backends
+** DONE A parameter declared as an array is a pointer, and one declared as a
+   function is a pointer to a function (6.7.5.3)
+** DONE An extern declaration with an initializer is a definition and is written
+   (6.9.2p2); one without is not; "int x;" and "int x = 1;" are one object, and
+   two definitions of a function or an object are reported
+** DONE A definition may only carry extern or static: a typedef, auto or register
+   definition is reported (6.9.1p2)
+** DONE The return type of a definition must be void or a complete object type,
+   and every parameter must be complete, both reported (6.9.1p3, 6.7.5.3p4)
+** DONE A call before the definition is allowed, and a definition whose type
+   disagrees with an earlier declaration is reported

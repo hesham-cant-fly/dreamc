@@ -47,7 +47,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 * 6.6 Constant expressions
 ** DONE Integer constant expressions: literals, enumerators, unary and binary
    operators, casts, sizeof, _Alignof, the conditional operator
-** PART Address constants (an address of an object as a constant initializer)
+** DONE Address constants: the address of an object, of an array or of a string
+   literal as the initial value of a global pointer
 
 * 6.7 Declarations
 ** DONE Storage classes, type qualifiers, function specifiers, all specifier lists

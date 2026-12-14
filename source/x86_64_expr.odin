@@ -1090,8 +1090,33 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 	}
 }
 
+// x86_global_address is the label of the object a pointer initializer points at,
+// when it points at one: &x, the name of an array or a function, or a string
+// literal. C calls these address constants (6.6); the assembler resolves the
+// symbol, so no number is worked out here.
+@(private = "file")
+x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
+	#partial switch data in f.c.ast.nodes[init].data {
+	case UnaryExpr:
+		if data.op == .AddressOf {
+			if name, is_ident := f.c.ast.nodes[data.operand].data.(IdentExpr); is_ident {
+				return name.name, true
+			}
+		}
+	case IdentExpr:
+		return data.name, true
+	case StringLiteral:
+		return codegen_string_label(f.c, data.value), true
+	}
+	return "", false
+}
+
 // x86_global_value writes the bytes of a constant initializer.
 x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
+	if label, is_address := x86_global_address(f, init); is_address {
+		fmt.sbprintf(f.b, "\t.quad %s\n", label)
+		return
+	}
 	value, ok := sema_constant(f.c.sema, init)
 	if !ok {
 		codegen_error(f.c, init, "the initial value of a global variable must be a constant")

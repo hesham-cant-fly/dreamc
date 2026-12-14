@@ -454,70 +454,103 @@ lex_scratch :: proc(pp: ^Preprocessor, text: string) -> (Token, bool) {
 // parse_macro_params reads the parameter list of a function-like #define. line
 // starts with the (. It returns the parameters and the index of the first token
 // of the body.
+// MacroParams is the state of reading a parameter list: the names so far, where
+// the parser is, and whether the last one is the variadic one.
+MacroParams :: struct {
+	list:     [dynamic]StringId,
+	index:    int,
+	variadic: bool,
+}
+
 parse_macro_params :: proc(pp: ^Preprocessor, line: []Token, variadic: ^bool) -> (params: []StringId, end: int, ok: bool) {
+	state := MacroParams{list = make([dynamic]StringId), index = 1}
+	if state.index < len(line) && line[state.index].kind == .RParen {
+		delete(state.list)
+		return nil, state.index + 1, true
+	}
+	done := false
+	for !done {
+		if !macro_param_step(pp, line, &state, &done) {
+			delete(state.list)
+			return nil, 0, false
+		}
+	}
+	variadic^ = state.variadic
+	return state.list[:], state.index + 1, true
+}
+
+// macro_param_step reads one parameter, and the ',' or ')' after it.
+macro_param_step :: proc(pp: ^Preprocessor, line: []Token, state: ^MacroParams, done: ^bool) -> bool {
+	if state.index >= len(line) {
+		diag_error(pp.diags, line[len(line) - 1].span, "missing ')' in macro parameter list")
+		return false
+	}
+	token := line[state.index]
+	if token.kind == .Ellipsis {
+		state.variadic = true
+		append(&state.list, pool_intern_string(pp.pool, "__VA_ARGS__"))
+		state.index += 1
+		done^ = true
+		return true
+	}
+	if !macro_param_name(pp, line, state) {
+		return false
+	}
+	return macro_param_separator(pp, line, state, done)
+}
+
+// macro_param_name reads one parameter name, which may be followed by "..." as
+// GNU C allows.
+macro_param_name :: proc(pp: ^Preprocessor, line: []Token, state: ^MacroParams) -> bool {
+	token := line[state.index]
+	if !is_identifier_like(token) {
+		diag_error(pp.diags, token.span, "expected a parameter name, found \"%s\"", pp_text(pp, token))
+		return false
+	}
+	key, _ := ident_key(pp, token)
 	va_args := pool_intern_string(pp.pool, "__VA_ARGS__")
-	list: [dynamic]StringId
-	fail :: proc(list: ^[dynamic]StringId) -> ([]StringId, int, bool) {
-		delete(list^)
-		return nil, 0, false
+	if key == va_args {
+		diag_error(pp.diags, token.span, "__VA_ARGS__ can not be used as a parameter name")
+		return false
 	}
-	i := 1
-	if i < len(line) && line[i].kind == .RParen {
-		return nil, i + 1, true
+	for other in state.list {
+		if other == key {
+			diag_error(pp.diags, token.span, "duplicate macro parameter \"%s\"", pp_text(pp, token))
+			return false
+		}
 	}
-	for {
-		if i >= len(line) {
-			diag_error(pp.diags, line[len(line) - 1].span, "missing ')' in macro parameter list")
-			return fail(&list)
-		}
-		token := line[i]
-		if token.kind == .Ellipsis {
-			variadic^ = true
-			append(&list, va_args)
-			i += 1
-			break
-		}
-		if !is_identifier_like(token) {
-			diag_error(pp.diags, token.span, "expected a parameter name, found \"%s\"", pp_text(pp, token))
-			return fail(&list)
-		}
-		key, _ := ident_key(pp, token)
-		if key == va_args {
-			diag_error(pp.diags, token.span, "__VA_ARGS__ can not be used as a parameter name")
-			return fail(&list)
-		}
-		for other in list {
-			if other == key {
-				diag_error(pp.diags, token.span, "duplicate macro parameter \"%s\"", pp_text(pp, token))
-				return fail(&list)
-			}
-		}
-		append(&list, key)
-		i += 1
-		if i < len(line) && line[i].kind == .Ellipsis { // name... (GNU)
-			variadic^ = true
-			i += 1
-			break
-		}
-		if i >= len(line) {
-			diag_error(pp.diags, token.span, "missing ')' in macro parameter list")
-			return fail(&list)
-		}
-		if line[i].kind == .Comma {
-			i += 1
-			continue
-		}
-		if line[i].kind == .RParen {
-			return list[:], i + 1, true
-		}
-		diag_error(pp.diags, line[i].span, "expected ',' or ')' in the macro parameter list, found \"%s\"", pp_text(pp, line[i]))
-		return fail(&list)
+	append(&state.list, key)
+	state.index += 1
+	if state.index < len(line) && line[state.index].kind == .Ellipsis { // name... (GNU)
+		state.variadic = true
+		state.index += 1
+		state.list[len(state.list) - 1] = key
+		return true
 	}
-	if i >= len(line) || line[i].kind != .RParen {
-		diag_error(pp.diags, line[min(i, len(line)) - 1].span, "missing ')' after \"...\" in the macro parameter list")
-		return fail(&list)
+	return true
+}
+
+// macro_param_separator reads what follows a parameter: a ',', a ')', or the
+// end of a GNU variadic parameter.
+macro_param_separator :: proc(pp: ^Preprocessor, line: []Token, state: ^MacroParams, done: ^bool) -> bool {
+	if state.variadic && state.index < len(line) && line[state.index].kind == .RParen {
+		done^ = true
+		return true
 	}
-	return list[:], i + 1, true
+	if state.index >= len(line) {
+		diag_error(pp.diags, line[state.index - 1].span, "missing ')' in macro parameter list")
+		return false
+	}
+	if line[state.index].kind == .Comma {
+		state.index += 1
+		return true
+	}
+	if line[state.index].kind == .RParen {
+		done^ = true
+		return true
+	}
+	diag_error(pp.diags, line[state.index].span, "expected ',' or ')' in the macro parameter list, found \"%s\"", pp_text(pp, line[state.index]))
+	return false
 }
 
 // check_macro_body reports what can not be in a replacement list.

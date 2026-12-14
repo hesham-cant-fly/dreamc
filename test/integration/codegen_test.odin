@@ -47,7 +47,7 @@ compile_program :: proc(path, source: string) -> (assembly: string, ok: bool) {
 	defer dreamc.pp_destroy(&pp)
 
 	parser: dreamc.Parser
-	dreamc.parser_init(&parser, &pp, &ast)
+	dreamc.parser_init(&parser, &pp, &ast, .C11)
 	defer dreamc.parser_destroy(&parser)
 	if !dreamc.parser_parse(&parser) {
 		return strings.clone(strings.to_string(report)), false

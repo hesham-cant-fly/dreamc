@@ -11,10 +11,17 @@
    value travels as the address of its halves, like a record, so arguments and
    results go through the existing aggregate paths, and the distance between the
    halves is the size of one real of the value's kind.
-** NEXT Nothing is left in CONFORMANCE.org: every line there is DONE. The next
-   work is the C11 pass, which the user asked for as a second standard behind
-   --std=c99 and --std=c11, C11 the default once it exists, with its own section
-   in CONFORMANCE.org and C11 features rejected in c99 mode.
+** DONE The C11 pass is started: --std=c99 and --std=c11 with C11 the default,
+   every keyword C11 added rejected in c99 mode with a diagnostic that names it,
+   and a C11 section at the end of CONFORMANCE.org. _Static_assert, _Alignas,
+   _Alignof and _Noreturn are DONE there.
+** NEXT The C11 section's open lines, in this order: _Generic (record which
+   association won in sema and generate that one expression), anonymous struct
+   and union members, then _Atomic and _Thread_local, which need real work in the
+   backend (lock instructions, and a thread pointer) and are the only two PART
+   lines.
+** NEXT Small thing noticed: a _Thread_local global emits ".space 0" and the
+   assembler warns about it. The object works; the warning should not be there.
 ** NEXT After C99 is all DONE, C11 behind --std=c99 and --std=c11 with a second
    section in CONFORMANCE.org.
 

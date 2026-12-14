@@ -27,7 +27,7 @@ parse_fixture_init :: proc(f: ^ParseFixture, source: string) {
 	dreamc.pool_init(&f.pool)
 	dreamc.ast_init(&f.ast)
 	dreamc.pp_init(&f.pp, &f.diags, id, &f.pool)
-	dreamc.parser_init(&f.parser, &f.pp, &f.ast)
+	dreamc.parser_init(&f.parser, &f.pp, &f.ast, .C11)
 }
 
 parse_fixture_destroy :: proc(f: ^ParseFixture) {

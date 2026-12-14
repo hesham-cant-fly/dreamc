@@ -12,6 +12,7 @@ package main
 //   dreamc --ast --check [file]  the same tree, after type checking
 //   dreamc --tokens [file]  print every token of the file
 //   dreamc --tokens -E [file]  print every token after preprocessing
+//   dreamc --std=c11 [file] which standard to compile (c99 or c11, c11 by default)
 //   dreamc -I dir ...       also search dir for #include files (-Idir works too)
 //   dreamc --help           print this usage
 
@@ -26,10 +27,18 @@ USAGE :: `usage:
   dreamc --ast --check [file]  the same tree, after type checking
   dreamc --tokens [file]  display all the tokens of the file
   dreamc --tokens -E [file]  display the tokens after preprocessing
+  dreamc --std=STD        compile for a standard: c99 or c11 (the default)
   dreamc -I dir           search dir for #include files, as many times as needed
                           (-Idir works too). There is no built-in search path.
   dreamc --help           show this message
 `
+
+// Standard is the revision of C the compiler takes the file to be written in.
+// C11 is the default, and C99 is there for code that must stay within it.
+Standard :: enum {
+	C99,
+	C11,
+}
 
 Mode :: enum {
 	Compile,
@@ -48,6 +57,8 @@ Options :: struct {
 	output: string,
 	// --target: which backend to use. Empty means DEFAULT_TARGET.
 	target: string,
+	// --std: the standard to compile for. C11 unless --std=c99 says otherwise.
+	standard: Standard,
 	// --check: run the type checker. It changes what --ast prints, which is
 	// then the tree after checking.
 	check: bool,
@@ -59,6 +70,8 @@ Options :: struct {
 // cli_parse reads the arguments after the program name. On a bad command line
 // it returns the reason in `error`.
 cli_parse :: proc(args: []string) -> (options: Options, error: string) {
+	// C11 is the standard unless --std says otherwise.
+	options.standard = .C11
 	files := make([dynamic]string, context.temp_allocator)
 	dirs := make([dynamic]string, context.temp_allocator)
 	system_dirs := make([dynamic]string, context.temp_allocator)
@@ -134,10 +147,29 @@ cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs, syste
 		options.target = target
 		return false, ""
 	}
+	if len(arg) > len("--std=") && arg[:len("--std=")] == "--std=" {
+		standard, standard_error := cli_standard(arg[len("--std="):])
+		if standard_error != "" {
+			return false, standard_error
+		}
+		options.standard = standard
+		return false, ""
+	}
 	if len(arg) > 1 && arg[0] == '-' {
 		return false, cli_option(options, arg)
 	}
 	return true, ""
+}
+
+// cli_standard reads the name of a standard.
+cli_standard :: proc(name: string) -> (standard: Standard, error: string) {
+	switch name {
+	case "c99":
+		return .C99, ""
+	case "c11":
+		return .C11, ""
+	}
+	return .C11, "--std takes c99 or c11"
 }
 
 // cli_value is the value an option takes from the argument after it.

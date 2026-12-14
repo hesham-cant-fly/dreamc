@@ -16,9 +16,9 @@ main :: proc() {
 	case .Help:
 		fmt.print(USAGE)
 	case .Check:
-		os.exit(command_check(options.files[0], options.include_dirs))
+		os.exit(command_check(options.files[0], options.include_dirs, options.standard))
 	case .Ast:
-		os.exit(command_ast(options.files[0], options.include_dirs, options.check))
+		os.exit(command_ast(options.files[0], options.include_dirs, options.check, options.standard))
 	case .Tokens:
 		os.exit(command_tokens(options.files[0], options.preprocess, options.include_dirs))
 	case .Preprocess:
@@ -112,7 +112,7 @@ command_preprocess :: proc(path: string, include_dirs: []string) -> int {
 // command_ast prints the abstract syntax tree of the file as JSON, what --ast
 // shows. With `check` the tree is type checked first, so the nodes carry their
 // types. It returns the exit code.
-command_ast :: proc(path: string, include_dirs: []string, check: bool) -> int {
+command_ast :: proc(path: string, include_dirs: []string, check: bool, standard: Standard) -> int {
 	front: Front
 	if !front_init(&front, path) {
 		return 1
@@ -129,7 +129,7 @@ command_ast :: proc(path: string, include_dirs: []string, check: bool) -> int {
 	defer ast_destroy(&ast)
 
 	parser: Parser
-	parser_init(&parser, &pp, &ast)
+	parser_init(&parser, &pp, &ast, standard)
 	defer parser_destroy(&parser)
 	parsed := parser_parse(&parser)
 
@@ -152,7 +152,7 @@ command_ast :: proc(path: string, include_dirs: []string, check: bool) -> int {
 
 // command_check parses and checks the file, printing the diagnostics, and
 // returns the exit code: 1 when there was an error.
-command_check :: proc(path: string, include_dirs: []string) -> int {
+command_check :: proc(path: string, include_dirs: []string, standard: Standard) -> int {
 	front: Front
 	if !front_init(&front, path) {
 		return 1
@@ -169,7 +169,7 @@ command_check :: proc(path: string, include_dirs: []string) -> int {
 	defer ast_destroy(&ast)
 
 	parser: Parser
-	parser_init(&parser, &pp, &ast)
+	parser_init(&parser, &pp, &ast, standard)
 	defer parser_destroy(&parser)
 	if !parser_parse(&parser) {
 		diag_abort_if_errors(&front.diags)
@@ -258,7 +258,7 @@ parse_program :: proc(front: ^Front, options: Options, ast: ^Ast) -> bool {
 	defer pp_destroy(&pp)
 	ast_init(ast)
 	parser: Parser
-	parser_init(&parser, &pp, ast)
+	parser_init(&parser, &pp, ast, options.standard)
 	defer parser_destroy(&parser)
 	if parser_parse(&parser) {
 		return true

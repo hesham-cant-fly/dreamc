@@ -31,11 +31,15 @@ Parser :: struct {
 	// The typedef names of every open scope, innermost last. A map per scope
 	// keeps the search short and lets a block hide an outer typedef.
 	scopes: [dynamic]map[StringId]bool,
+	// The standard the file is written in, which decides whether a C11 keyword
+	// is a keyword here or a name.
+	standard: Standard,
 }
 
 // parser_init prepares the parser to read the whole of pp's output into ast,
 // which must be empty. It does not parse anything yet.
-parser_init :: proc(p: ^Parser, pp: ^Preprocessor, ast: ^Ast) {
+parser_init :: proc(p: ^Parser, pp: ^Preprocessor, ast: ^Ast, standard: Standard) {
+	p.standard = standard
 	p.pp = pp
 	p.ast = ast
 	p.pool = pp.pool
@@ -380,6 +384,9 @@ parse_function_def :: proc(p: ^Parser, specs: DeclSpecs, declarator: NodeId, sta
 
 parse_static_assert :: proc(p: ^Parser) -> NodeId {
 	start := parser_here(p)
+	if !parser_requires_c11(p, "_Static_assert") {
+		return NULL_NODE
+	}
 	parser_advance(p) // _Static_assert
 	if !parser_expect(p, .LParen) {
 		return NULL_NODE
@@ -471,8 +478,37 @@ parse_decl_specs :: proc(p: ^Parser) -> DeclSpecs {
 	return specs
 }
 
+// parser_requires_c11 reports whether a construct needs C11, and says so when the
+// file is being read as C99. The keywords it covers are the ones C11 added.
+parser_requires_c11 :: proc(p: ^Parser, what: string) -> bool {
+	if p.standard == .C11 {
+		return true
+	}
+	parser_error(p, "%s is a C11 feature, and --std=c99 does not have it", what)
+	return false
+}
+
+// parser_c11_keyword is parser_requires_c11 for a specifier keyword, and false
+// for a token that is not one of the keywords C11 added.
+parser_c11_keyword :: proc(p: ^Parser, token: Token) -> (allowed: bool, checked: bool) {
+	#partial switch token.kind {
+	case .KwAtomic:
+		return parser_requires_c11(p, "_Atomic"), true
+	case .KwAlignas:
+		return parser_requires_c11(p, "_Alignas"), true
+	case .KwNoreturn:
+		return parser_requires_c11(p, "_Noreturn"), true
+	case .KwThreadLocal:
+		return parser_requires_c11(p, "_Thread_local"), true
+	}
+	return true, false
+}
+
 // parse_one_spec reads the one specifier the parser is looking at.
 parse_one_spec :: proc(p: ^Parser, specs: ^DeclSpecs, builtins: ^[dynamic]NodeId) {
+	if allowed, checked := parser_c11_keyword(p, p.tok); checked && !allowed {
+		return
+	}
 	#partial switch p.tok.kind {
 	case .KwTypedef, .KwExtern, .KwStatic, .KwAuto, .KwRegister, .KwThreadLocal:
 		specs.storage = storage_class(p.tok.kind)
@@ -1705,6 +1741,9 @@ parse_primary :: proc(p: ^Parser) -> NodeId {
 		}
 		return parser_node(p, parser_span(p, start), ParenExpr{inner = inner})
 	case .KwGeneric:
+		if !parser_requires_c11(p, "_Generic") {
+			return NULL_NODE
+		}
 		return parse_generic(p)
 	case:
 		parser_error(p, "expected an expression, found %v", p.tok.kind)

@@ -1135,6 +1135,11 @@ x86_init_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId, symbol
 }
 
 x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
+	if !x86_init_has_designators(f, init) {
+		cursor := 0
+		x86_init_aggregate(f, type_id, init, offset, &cursor)
+		return
+	}
 	types := &f.c.pool.types
 	index := u64(0)
 	#partial switch data in types_get(types, type_id).data {
@@ -1223,6 +1228,81 @@ x86_field_index :: proc(f: ^X86, record: RecordType, name: string) -> int {
 		}
 	}
 	return -1
+}
+
+// x86_init_has_designators says whether any item of a list carries a designator.
+x86_init_has_designators :: proc(f: ^X86, init: InitList) -> bool {
+	for item in ast_list(f.c.ast, init.items) {
+		if len(ast_list(f.c.ast, f.c.ast.nodes[item].data.(InitItem).designators)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// x86_init_aggregate fills an aggregate from a list, taking as many items as it
+// needs and leaving the cursor after the last one it used. Braces left out of a
+// nested aggregate are handled here: an item that is not a list fills the first
+// scalar the nested aggregate needs, and the items after it fill the rest
+// (6.7.8p20).
+x86_init_aggregate :: proc(f: ^X86, type_id: TypeId, init: InitList, offset: u64, cursor: ^int) {
+	types := &f.c.pool.types
+	items := ast_list(f.c.ast, init.items)
+	#partial switch data in types_get(types, type_id).data {
+	case ArrayType:
+		count := data.count
+		if data.kind != .Fixed {
+			count = u64(len(items))
+		}
+		element_size := type_size(types, data.element)
+		for index in u64(0) ..< count {
+			if cursor^ >= len(items) {
+				return
+			}
+			x86_init_element(f, data.element, init, offset + index * element_size, cursor)
+		}
+	case RecordType:
+		for field, index in types_fields(types, data) {
+			if cursor^ >= len(items) {
+				return
+			}
+			x86_init_element(f, field.type, init, offset + field_offset(types, data, index), cursor)
+		}
+	case:
+		// A scalar in braces: int x = {1};
+		if cursor^ < len(items) {
+			x86_init_item(f, f.c.ast.nodes[items[cursor^]].data.(InitItem).value, type_id, offset)
+			cursor^ += 1
+		}
+	}
+}
+
+// x86_init_element fills one element of an aggregate: one item for a scalar, and as
+// many as it needs for a nested aggregate whose braces were left out.
+x86_init_element :: proc(f: ^X86, type_id: TypeId, init: InitList, offset: u64, cursor: ^int) {
+	items := ast_list(f.c.ast, init.items)
+	value := f.c.ast.nodes[items[cursor^]].data.(InitItem).value
+	if _, is_list := f.c.ast.nodes[value].data.(InitList); is_list {
+		x86_init_item(f, value, type_id, offset)
+		cursor^ += 1
+		return
+	}
+	if x86_is_aggregate(f, type_id) {
+		x86_init_aggregate(f, type_id, init, offset, cursor)
+		return
+	}
+	x86_init_item(f, value, type_id, offset)
+	cursor^ += 1
+}
+
+// x86_is_aggregate says whether a type is an array or a record.
+x86_is_aggregate :: proc(f: ^X86, type_id: TypeId) -> bool {
+	types := &f.c.pool.types
+	#partial switch _ in types_get(types, type_strip_atomic(types, type_id)).data {
+	case ArrayType, RecordType:
+		return true
+	}
+	return false
 }
 
 // x86_init_item writes one value of an initializer at a place in the object

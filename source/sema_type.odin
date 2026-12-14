@@ -168,6 +168,15 @@ sema_record_type :: proc(s: ^Sema, id: NodeId, record: StructType) -> TypeId {
 		s.tags[name] = type_id
 		return type_id
 	}
+	// A specifier with no tag is a type of its own every time it is written, so it
+	// is not kept under a name where a second one would find it.
+	if record.name == "" {
+		fields := sema_record_fields(s, record)
+		defer delete(fields)
+		type_id := types_add_record(&s.pool.types, kind, name)
+		types_complete_record(&s.pool.types, type_id, fields[:])
+		return type_id
+	}
 	type_id, exists := s.tags[name]
 	if !exists {
 		type_id = types_add_record(&s.pool.types, kind, name)
@@ -189,12 +198,37 @@ sema_record_fields :: proc(s: ^Sema, record: StructType) -> [dynamic]RecordField
 		#partial switch data in s.ast.nodes[member].data {
 		case FieldDecl:
 			base := sema_specs_type(s, data.specs)
+			if len(ast_list(s.ast, data.fields)) == 0 {
+				sema_anonymous_member(s, &fields, base)
+				continue
+			}
 			sema_fields(s, &fields, member, base, data)
 		case StaticAssert:
 			sema_static_assert(s, data)
 		}
 	}
 	return fields
+}
+
+// sema_anonymous_member adds the members of a member that has no name to the
+// record that holds it: C11 (6.7.2.1) says they are members of the enclosing
+// record, reached without a name in between, so they are added in its place.
+sema_anonymous_member :: proc(s: ^Sema, fields: ^[dynamic]RecordField, type_id: TypeId) {
+	types := &s.pool.types
+	record, is_record := types_get(types, type_strip_atomic(types, type_id)).data.(RecordType)
+	if !is_record {
+		return
+	}
+	// The members of an anonymous struct follow one another exactly as the flat
+	// list lays them out, so they are added in its place. The members of an
+	// anonymous union share one offset, which a flat list can not say, so the
+	// union stays a member of its own for now and its members are not reachable
+	// by name yet.
+	if types_record(types, record).kind == .Union {
+		append(fields, RecordField{name = NULL_STRING, type = type_id, bit_width = -1})
+		return
+	}
+	append(fields, ..types_fields(types, record))
 }
 
 // sema_fields adds the members of one field declaration to the fields of a

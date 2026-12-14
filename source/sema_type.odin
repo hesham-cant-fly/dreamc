@@ -363,10 +363,55 @@ sema_builtin_type :: proc(s: ^Sema, builtins: []NodeId, span_node: NodeId) -> Ty
 		sema_error(s, span_node, "a type cannot be both signed and unsigned")
 		return TYPE_INT
 	}
+	// A declaration may name one type, and "long" at most twice (6.7.2p2).
+	if counts[.Long] > 2 {
+		sema_error(s, span_node, "'long' may appear at most twice in a type")
+	}
+	if counts[.Short] > 1 {
+		sema_error(s, span_node, "'short' may appear only once in a type")
+	}
+	families := 0
+	families += sema_count_once(s, counts, .Void, span_node)
+	families += sema_count_once(s, counts, .Bool, span_node)
+	families += sema_count_once(s, counts, .Char, span_node)
+	families += sema_count_once(s, counts, .Int, span_node)
+	families += sema_count_once(s, counts, .Float, span_node)
+	families += sema_count_once(s, counts, .Double, span_node)
+	if families > 1 {
+		sema_error(s, span_node, "a type cannot be more than one of void, _Bool, char, int, float and double")
+	}
 	if type_id, ok := builtin_other_type(s, counts, span_node); ok {
 		return type_id
 	}
 	return builtin_integer_type(s, counts, signed, unsigned)
+}
+
+// sema_count_once reports a keyword that appears twice in one type, and says
+// whether it appeared at all.
+sema_count_once :: proc(s: ^Sema, counts: [BuiltinType]int, kind: BuiltinType, span_node: NodeId) -> int {
+	if counts[kind] > 1 {
+		sema_error(s, span_node, "'%s' may appear only once in a type", builtin_spelling(kind))
+	}
+	return counts[kind] > 0 ? 1 : 0
+}
+
+// builtin_spelling is the keyword a builtin type is written with.
+builtin_spelling :: proc(kind: BuiltinType) -> string {
+	#partial switch kind {
+	case .Void:
+		return "void"
+	case .Bool:
+		return "_Bool"
+	case .Char:
+		return "char"
+	case .Int:
+		return "int"
+	case .Float:
+		return "float"
+	case .Double:
+		return "double"
+	}
+	return "type"
 }
 
 // builtin_other_type returns the type of the keywords that are not about

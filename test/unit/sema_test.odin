@@ -401,3 +401,35 @@ sema_allows_restrict_on_a_pointer :: proc(t: ^testing.T) {
 	defer delete(report)
 	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
 }
+
+@(test)
+sema_reports_two_type_keywords :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// A declaration names one type, "long" at most twice, and "short" once (6.7.2p2).
+	for source in ([?]string{
+		"int double x;\nint main(void) { return 0; }\n",
+		"long long long x;\nint main(void) { return 0; }\n",
+		"short short x;\nint main(void) { return 0; }\n",
+	}) {
+		report, ok := check_source(&f, source)
+		defer delete(report)
+		testing.expectf(t, !ok, "accepted: %s", source)
+	}
+}
+
+@(test)
+sema_allows_every_legal_type_keyword_list :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, `unsigned long long int a;
+signed short int b;
+long double c;
+int d;
+char e;
+_Bool g;
+int main(void) { return (int)(a + b + c + d + e + g); }
+`)
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}

@@ -82,6 +82,19 @@ llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: LLVMTypeRef) -> LLVMValueRef
 			return made
 		}
 	}
+	// "(*p)()" calls what p points at: the * of a pointer to a function is the
+	// function itself, so the value of p is the callee (6.5.3.2).
+	inner := callee
+	for {
+		paren, is_paren := l.c.ast.nodes[inner].data.(ParenExpr)
+		if !is_paren {
+			break
+		}
+		inner = paren.inner
+	}
+	if deref, is_deref := l.c.ast.nodes[inner].data.(UnaryExpr); is_deref && deref.op == .Deref {
+		return llvm_value(l, deref.operand)
+	}
 	return llvm_value(l, callee)
 }
 

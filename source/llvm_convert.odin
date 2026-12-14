@@ -122,8 +122,10 @@ llvm_convert :: proc(l: ^Llvm, value: LLVMValueRef, from: TypeId, to: TypeId) ->
 		return llvm_decay(l, value, from)
 	case type_is_pointer(types, from) && type_is_pointer(types, to):
 		return value
-	case type_is_pointer(types, from) && llvm_is_integer(types, to):
-		return LLVMBuildPtrToInt(l.builder, value, target, "")
+	case (type_is_pointer(types, from) || type_is_array(types, from)) && llvm_is_integer(types, to):
+		// An array decays first, then its address becomes the integer (6.3.2.1).
+		pointer := type_is_array(types, from) ? llvm_decay(l, value, from) : value
+		return LLVMBuildPtrToInt(l.builder, pointer, target, "")
 	case llvm_is_integer(types, from) && type_is_pointer(types, to):
 		return LLVMBuildIntToPtr(l.builder, value, target, "")
 	}

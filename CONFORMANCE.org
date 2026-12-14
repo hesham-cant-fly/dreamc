@@ -163,7 +163,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    spellings work, the qualifier and _Atomic(type-name), and an atomic object
    takes part in arithmetic as its own type. There is no <stdatomic.h>, so a
    fence or an explicit memory order is not available beyond what the locked
-   instruction gives
+   instruction gives. The fences are there as __atomic_thread_fence and
+   __atomic_signal_fence, and the memory orders are defined for C11, since there
+   is no <stdatomic.h> to declare them
 ** DONE _Thread_local: the objects live in one block in .data, %fs is pointed at
    its end at startup with arch_prctl (and the program stops with 99 when the
    kernel refuses, rather than running into a fault), and an access is the thread

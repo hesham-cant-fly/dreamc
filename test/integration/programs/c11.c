@@ -29,6 +29,11 @@ int main(void) {
 	if (kind(a) != 1) return 1;
 	if (a + b + counter != 6) return 2;
 	if (__STDC_VERSION__ != 201112L) return 8;
+	// The fences of <stdatomic.h>, which there is no header to declare here.
+	__atomic_thread_fence(memory_order_seq_cst);
+	__atomic_signal_fence(memory_order_acquire);
+	if (memory_order_relaxed != 0) return 9;
+	if (memory_order_seq_cst != 5) return 10;
 	struct point p;
 	p.x = 3;
 	p.y = 4;

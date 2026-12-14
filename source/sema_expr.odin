@@ -201,6 +201,9 @@ sema_index_expr :: proc(s: ^Sema, node: NodeId, expression: IndexExpr) -> TypeId
 }
 
 sema_call_expr :: proc(s: ^Sema, node: NodeId, expression: CallExpr) -> TypeId {
+	if result, handled := sema_builtin_call(s, node, expression); handled {
+		return result
+	}
 	callee := sema_value(s, expression.callee)
 	types := &s.pool.types
 	function: FunctionType
@@ -221,6 +224,30 @@ sema_call_expr :: proc(s: ^Sema, node: NodeId, expression: CallExpr) -> TypeId {
 	}
 	sema_check_arguments(s, node, expression, function)
 	return function.result
+}
+
+// sema_builtin_call checks the calls this compiler provides itself, because there
+// is no <stdatomic.h> to declare them: the two fences take one memory order and
+// give back nothing.
+sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: TypeId, handled: bool) {
+	data, is_name := s.ast.nodes[call.callee].data.(IdentExpr)
+	if !is_name {
+		return TYPE_NONE, false
+	}
+	name := data.name
+	if name != "__atomic_thread_fence" && name != "__atomic_signal_fence" {
+		return TYPE_NONE, false
+	}
+	args := ast_list(s.ast, call.args)
+	if len(args) != 1 {
+		sema_error(s, node, "%s takes one memory order", name)
+		return TYPE_VOID, true
+	}
+	order := sema_value(s, args[0])
+	if !type_is_integer(&s.pool.types, order) {
+		sema_error(s, args[0], "a memory order is an integer")
+	}
+	return TYPE_VOID, true
 }
 
 // sema_check_arguments checks the arguments of a call against the parameters of

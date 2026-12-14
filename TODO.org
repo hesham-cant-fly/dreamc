@@ -13,7 +13,10 @@
 ** TODO A char array initialized from a string literal ("char name[4] = \"abc\";")
    is refused: the checker will not take a string for an array of char. That is
    C99 6.7.8p14 and it is missing from CONFORMANCE.org as well.
-** NEXT A fence or memory order for _Atomic beyond the locked instruction.
+** DONE A fence and the memory orders: __atomic_thread_fence is an mfence,
+   __atomic_signal_fence is a compiler barrier with nothing to emit, and the six
+   memory_order names are predefined under C11, since there is no <stdatomic.h>
+   to declare them.
 * Lexer
 ** TODO Preprocessor support
 *** DONE -isystem, searched after the -I directories

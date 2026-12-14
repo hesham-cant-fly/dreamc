@@ -103,6 +103,15 @@ pp_define_predefined :: proc(pp: ^Preprocessor) {
 	pp_define_builtin(pp, "__STDC__", "1")
 	pp_define_builtin(pp, "__STDC_VERSION__", pp.standard == .C11 ? "201112L" : "199901L")
 	pp_define_builtin(pp, "__STDC_HOSTED__", "0") // freestanding: there is no library
+	if pp.standard == .C11 {
+		// The memory orders of <stdatomic.h>, which there is no header to declare.
+		pp_define_builtin(pp, "memory_order_relaxed", "0")
+		pp_define_builtin(pp, "memory_order_consume", "1")
+		pp_define_builtin(pp, "memory_order_acquire", "2")
+		pp_define_builtin(pp, "memory_order_release", "3")
+		pp_define_builtin(pp, "memory_order_acq_rel", "4")
+		pp_define_builtin(pp, "memory_order_seq_cst", "5")
+	}
 }
 
 // pp_define_builtin defines an object-like macro whose body is one token.

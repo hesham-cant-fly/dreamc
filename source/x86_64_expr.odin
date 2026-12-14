@@ -743,6 +743,9 @@ x86_cond :: proc(f: ^X86, expression: CondExpr) {
 // first ones are popped into their registers. A call that returns an aggregate
 // leaves the address of its result in %rax, from a slot the frame set aside.
 x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
+	if x86_fence_call(f, expression) {
+		return
+	}
 	args := ast_list(f.c.ast, expression.args)
 	result := x86_by_value_size(f, f.c.ast.nodes[node].type)
 	// A big aggregate comes back in an object the caller names, so the address of
@@ -782,6 +785,25 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 // %rax. A result that came in %rax and %rdx is first put in its slot, so that
 // the rest of the expression can treat it like any other object.
 @(private = "file")
+// x86_fence_call writes the fences this compiler provides itself. A thread fence
+// is an mfence, which orders every load and store of the thread; a signal fence
+// only keeps the compiler from moving anything across it, and since each statement
+// here is generated in order there is nothing to emit for it.
+x86_fence_call :: proc(f: ^X86, expression: CallExpr) -> bool {
+	data, is_name := f.c.ast.nodes[expression.callee].data.(IdentExpr)
+	if !is_name {
+		return false
+	}
+	name := data.name
+	if name == "__atomic_thread_fence" {
+		x86_emit(f, "mfence")
+	} else if name != "__atomic_signal_fence" {
+		return false
+	}
+	x86_emit(f, "xorq %%rax, %%rax")
+	return true
+}
+
 x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
 	if size == 0 {
 		return

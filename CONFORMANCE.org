@@ -41,6 +41,11 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE va_arg of an aggregate is reported as unsupported rather than read: the
    ABI spreads a struct argument over registers and stack by rules of its own.
    va_arg of an integer, a pointer, a float, a double and a long double works.
+   Handing the struct to the LLVM builder's own va_arg, which should know the ABI,
+   takes the compiler down inside LLVM 17 with a segmentation fault, so the way to
+   read one is the hand-written path the long double already has: the register save
+   area while the two eightbytes fit, and the overflow area after that, in both
+   backends
 ** DONE Trigraphs (??=, ??/, ??', ??(, ??), ??!, ??<, ??>, ??-) are not replaced,
    which is what gcc and clang do unless they are asked for them. C99 5.2.1.1
    requires them, so this is a deviation from the letter of the standard.

@@ -9,7 +9,14 @@ what this list measures.
 Each line says what the compiler does today: DONE, PART, or TODO.
 
 * 4. Conformance
-** DONE Implementation limits are not published; nothing depends on a limit yet
+** DONE The implementation-defined characteristics are the ones written down here
+   and in TODO.org, which is the document 4p8 asks for: the alignments an object
+   may ask for (any power of two up to 2^28 for an object with static storage
+   duration, sixteen bytes for one with automatic storage duration), and the
+   deviations listed below. There are no fixed limits on identifiers, parameters,
+   nesting, members, string literals or initializer nesting: 5000 external
+   identifiers, 130 parameters, 2100 nested blocks and a struct of 5000 members
+   all compile
 
 * 5.5.3 Translation limits (the minimum every implementation must accept)
 ** DONE 4095 external identifiers per translation unit, 511 per block: no fixed limits
@@ -52,9 +59,10 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE _Complex float, _Complex double and _Complex long double: a value is two
    reals side by side and travels as their address, and the operations read and
    write both halves: assignment from a real and from another complex value, the
-   conversion back to a real, + - * / with the formulas of Annex G, == and !=, a
-   condition's truth value, unary minus, compound assignment, and a complex
-   argument and result. A half is computed as a double whatever its own type is,
+   conversion back to a real, + - * / with the formulas of Annex G, == and !=
+   with another complex value and with a real one on either side, a condition's
+   truth value, unary minus, compound assignment, and a complex argument and
+   result. A half is computed as a double whatever its own type is,
    the way this backend holds long double, so the distance between the halves is
    the size of one real of the value's kind
 ** DONE Structures, unions, enumerations, pointers, arrays, function types

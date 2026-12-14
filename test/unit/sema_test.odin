@@ -381,3 +381,23 @@ sema_allows_the_address_of_an_ordinary_member :: proc(t: ^testing.T) {
 	defer delete(report)
 	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
 }
+
+@(test)
+sema_reports_restrict_on_something_that_is_not_a_pointer :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// "restrict" may only qualify a pointer type (6.7.3p2).
+	report, ok := check_source(&f, "int main(void) { restrict int n = 1; return n; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "'restrict' may only qualify a pointer"))
+}
+
+@(test)
+sema_allows_restrict_on_a_pointer :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "int f(int *restrict a, int *restrict b) { return *a + *b; }\nint main(void) { int x = 1, y = 2; return f(&x, &y); }\n")
+	defer delete(report)
+	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
+}

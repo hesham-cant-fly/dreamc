@@ -25,6 +25,11 @@ sema_specs_type :: proc(s: ^Sema, specs: DeclSpecs) -> TypeId {
 	if base == TYPE_NONE {
 		base = TYPE_INT
 	}
+	// "restrict" may only qualify a pointer type (6.7.3p2). In a declaration it is
+	// written on the pointer itself, so one on the specifiers is a mistake.
+	if .Restrict in specs.qualifiers && !type_is_pointer(&s.pool.types, base) {
+		sema_error(s, specs.type, "'restrict' may only qualify a pointer, not %s", type_string(s, base))
+	}
 	return types_qualified(&s.pool.types, base, specs.qualifiers)
 }
 

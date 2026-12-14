@@ -179,3 +179,38 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE The standard library is not there at all: this is a freestanding
    implementation, so <stdalign.h>, <stdatomic.h> and <threads.h> are not
    provided
+
+* Audit of 6.7.8 initialization, rule by rule (a checklist that missed one rule
+  cannot be trusted to have caught the rest, so these were checked against the
+  code rather than against the list above)
+** DONE A scalar takes one expression, in braces or not, and two of them are an
+   error
+** DONE Designators in any order, nested inside a member or an array element
+** DONE A union initializes its first member, and a designator picks another one
+** TODO A designator that names a union member picks the wrong member: "union U u
+   = {.f = 1.5f}" compiles and the value read back is not the one written
+** DONE Fewer initializers than members leaves the rest zero, for an array and for
+   a struct
+** DONE More initializers than an array holds is an error
+** TODO Braces left out of a nested aggregate are refused: "int m[2][2] = {1, 2,
+   3, 4}" should fill the four elements and does not compile
+** TODO An initializer for an object with static storage duration must be a
+   constant: "static int x = y;" where y is a global object is accepted today
+** DONE An array of unknown size takes its size from the initializer, from a braced
+   list or from a string literal
+** TODO A variable length array can not be initialized, and can not have static
+   storage: both are accepted today instead of being reported
+** DONE A nested designator with two subscripts, "[1][0] = 5", is refused today
+   rather than accepted
+** TODO _Bool takes 0 or 1 from any scalar (6.3.1.2): "_Bool b = 2;" leaves a value
+   that is not 1
+** DONE A string literal initializes an array of char, with or without braces on
+   the array, and adjacent string literals are joined before that
+** TODO A string literal in braces, "char s[3] = {\"ab\"}", is refused
+** DONE A constant expression in an initializer is worked out, "static int x = 1 +
+   2 * 3" gives 7
+** TODO An address constant with an index, "int *p = &arr[2];", is refused at file
+   scope
+** DONE A struct takes its initial value from a compound literal of its own type
+** TODO An empty initializer list, "int a[2] = {};", is accepted; C11 does not have
+   one (C23 does)

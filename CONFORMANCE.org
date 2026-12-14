@@ -194,8 +194,10 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE More initializers than an array holds is an error
 ** TODO Braces left out of a nested aggregate are refused: "int m[2][2] = {1, 2,
    3, 4}" should fill the four elements and does not compile
-** TODO An initializer for an object with static storage duration must be a
-   constant: "static int x = y;" where y is a global object is accepted today
+** DONE An initializer for an object with static storage duration must be a
+   constant expression, a string literal or an address constant (6.7.8p4, 6.6p9):
+   "static int x = y;" is reported, and "int *p = &arr[2]" or "char *s = \"hi\""
+   are taken as the address constants they are
 ** DONE An array of unknown size takes its size from the initializer, from a braced
    list or from a string literal
 ** TODO A variable length array can not be initialized, and can not have static

@@ -38,6 +38,9 @@ Symbol :: struct {
 	storage: StorageClass,
 	// Functions and variables: true once a definition was seen.
 	defined: bool,
+	// Variables: true when the object lives for the whole program, at file scope or
+	// declared static. Its initial value has to be a constant (6.7.8p4).
+	static_storage: bool,
 	// Enumerators: the value.
 	value:   i64,
 }
@@ -267,11 +270,12 @@ declared_type :: proc(s: ^Sema, base: TypeId, init_declarator: InitDeclarator) -
 @(private = "file")
 sema_define_symbol :: proc(s: ^Sema, name: StringId, type_id: TypeId, declarator: NodeId, storage: StorageClass, has_init: bool) -> SymbolId {
 	symbol := Symbol {
-		name    = name,
-		kind    = type_is_function(&s.pool.types, type_id) ? .Function : .Variable,
-		type    = type_id,
-		decl    = declarator,
-		storage = storage,
+		name           = name,
+		kind           = type_is_function(&s.pool.types, type_id) ? .Function : .Variable,
+		type           = type_id,
+		decl           = declarator,
+		storage        = storage,
+		static_storage = len(s.scopes) == 1 || storage == .Static,
 	}
 	if existing, redeclared := sema_redeclaration(s, symbol, has_init); redeclared {
 		return existing

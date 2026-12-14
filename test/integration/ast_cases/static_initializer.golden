@@ -1,0 +1,6 @@
+# diagnostics
+test/integration/ast_cases/static_initializer.c:4:12: Error: the initial value of an object with static storage duration must be a constant
+  |
+4 | int copy = counter;
+  |            ^^^^^^^
+

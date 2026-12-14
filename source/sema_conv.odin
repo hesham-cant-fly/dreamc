@@ -382,8 +382,86 @@ sema_init_item_index :: proc(s: ^Sema, item: NodeId, position: u64) -> u64 {
 
 // sema_initializer checks the initializer of a declaration against its type.
 sema_initializer :: proc(s: ^Sema, symbol: SymbolId, type_id: TypeId, init: NodeId) {
-	_ = symbol
 	sema_init_value(s, type_id, init)
+	// A declaration that named nothing has no object to check the value against.
+	if symbol == NO_SYMBOL || int(symbol) >= len(s.symbols) {
+		return
+	}
+	if s.symbols[symbol].static_storage && !sema_constant_initializer(s, init) {
+		sema_error(s, init, "the initial value of an object with static storage duration must be a constant")
+	}
+}
+
+// sema_constant_initializer says whether an initializer is one an object with
+// static storage duration may have: a constant expression, a string literal or an
+// address constant (6.7.8p4, 6.6p9).
+sema_constant_initializer :: proc(s: ^Sema, init: NodeId) -> bool {
+	if init == NULL_NODE {
+		return true
+	}
+	#partial switch data in s.ast.nodes[init].data {
+	case IntLiteral, CharLiteral, FloatLiteral, StringLiteral, SizeofExpr, SizeofTypeExpr, AlignofExpr:
+		return true
+	case InitList:
+		for item in ast_list(s.ast, data.items) {
+			if !sema_constant_initializer(s, s.ast.nodes[item].data.(InitItem).value) {
+				return false
+			}
+		}
+		return true
+	case UnaryExpr:
+		if data.op == .AddressOf {
+			return sema_is_static_object(s, data.operand)
+		}
+		return sema_constant_initializer(s, data.operand)
+	case BinaryExpr:
+		return sema_constant_initializer(s, data.left) && sema_constant_initializer(s, data.right)
+	case CastExpr:
+		return sema_constant_initializer(s, data.operand)
+	case ParenExpr:
+		return sema_constant_initializer(s, data.inner)
+	case CondExpr:
+		return sema_constant_initializer(s, data.cond) &&
+			sema_constant_initializer(s, data.then_expr) &&
+			sema_constant_initializer(s, data.else_expr)
+	case IdentExpr:
+		// An enumerator is a constant, and so is the address an array or a function
+		// name stands for; an object is not one, though its address is (6.6p9).
+		name := pool_intern_string(s.pool, data.name)
+		symbol := sema_lookup(s, name)
+		if symbol == NO_SYMBOL {
+			return false
+		}
+		declared := s.symbols[symbol]
+		if declared.kind == .Enumerator || declared.kind == .Function {
+			return true
+		}
+		return declared.static_storage && type_is_array(&s.pool.types, declared.type)
+	}
+	return false
+}
+
+// sema_is_static_object says whether an expression names an object that lives for
+// the whole program, whose address is an address constant (6.6p9).
+sema_is_static_object :: proc(s: ^Sema, node: NodeId) -> bool {
+	#partial switch data in s.ast.nodes[node].data {
+	case IdentExpr:
+		name := pool_intern_string(s.pool, data.name)
+		symbol := sema_lookup(s, name)
+		if symbol == NO_SYMBOL {
+			return false
+		}
+		return s.symbols[symbol].kind == .Function || s.symbols[symbol].static_storage
+	case IndexExpr:
+		return sema_is_static_object(s, data.array)
+	case MemberExpr:
+		return sema_is_static_object(s, data.object)
+	case ParenExpr:
+		return sema_is_static_object(s, data.inner)
+	case UnaryExpr:
+		return data.op == .Deref && sema_constant_initializer(s, data.operand)
+	}
+	return false
 }
 
 // sema_init_value checks one initializer for a value of a type, which may be a

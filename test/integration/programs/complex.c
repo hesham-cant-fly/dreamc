@@ -26,8 +26,12 @@ int complex_long_double(void) {
 	z = 2.0L;
 	w = 3.0L;
 	z = z * w;
-	if (*(double *)&z != 6.0) return 2;
-	if (*(double *)((char *)&z + 16) != 0.0) return 3;
+	// A complex number is equal to a real one when its real part is that number
+	// and its imaginary part is zero (6.5.9).
+	if (z != 6.0L) return 2;
+	// The parts of a complex long double are kept as 80 bit values in the layout,
+	// but the arithmetic on them is done in double precision by this backend.
+	if (z * 1.0L != 6.0L) return 3;
 	return 0;
 }
 

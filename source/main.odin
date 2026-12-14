@@ -265,7 +265,7 @@ link_object :: proc(object, output: string) -> int {
 // compile_target finds the target to generate code for.
 @(private = "file")
 compile_target :: proc(options: Options) -> (target: Target, ok: bool) {
-	name := options.target == "" ? DEFAULT_TARGET : options.target
+	name := options.target == "" ? default_target_name() : options.target
 	target, ok = target_find(name)
 	if !ok {
 		fmt.eprintfln("Error: unknown target '%s', the targets are %s", name, target_names())

@@ -31,6 +31,12 @@ x86_expr_as_double :: proc(f: ^X86, node: NodeId) {
 		x86_complex_to_real(f, node, TYPE_DOUBLE)
 		return
 	}
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		// An 80 bit value is narrowed to a double when only that is wanted.
+		x86_long_double_expr(f, node)
+		x86_long_double_to_xmm(f, TYPE_DOUBLE)
+		return
+	}
 	x86_expr(f, node)
 	if !x86_is_float(&f.c.pool.types, type_id) {
 		x86_int_to_double(f, type_id)
@@ -282,6 +288,17 @@ x86_float_cast :: proc(f: ^X86, from, to: TypeId) {
 	types := &f.c.pool.types
 	from_float := x86_is_float(types, from)
 	to_float := x86_is_float(types, to)
+	// A long double is an object in memory, so a value leaving that type is read
+	// out of it here, narrowed to a double on the way.
+	if x86_is_long_double(types, from) {
+		if to_float {
+			x86_long_double_to_xmm(f, to)
+			return
+		}
+		x86_long_double_to_xmm(f, to)
+		x86_double_to_int(f, to)
+		return
+	}
 	if from_float && to_float {
 		// Both are held as a double, so the cast is already done.
 		return
@@ -310,6 +327,9 @@ x86_float_test :: proc(f: ^X86) {
 x86_load_typed :: proc(f: ^X86, type_id: TypeId) {
 	if x86_is_complex(&f.c.pool.types, type_id) {
 		return // two reals stay where they are; the value is their address
+	}
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		return // 80 bits stay where they are; the value is their address
 	}
 	if x86_is_float(&f.c.pool.types, type_id) {
 		x86_load_float(f, type_id)
@@ -342,6 +362,10 @@ x86_condition :: proc(f: ^X86, node: NodeId) {
 	type_id := f.c.ast.nodes[node].type
 	if x86_is_complex(&f.c.pool.types, type_id) {
 		x86_complex_test(f, node)
+		return
+	}
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		x86_long_double_test(f, node)
 		return
 	}
 	if x86_is_float(&f.c.pool.types, type_id) {

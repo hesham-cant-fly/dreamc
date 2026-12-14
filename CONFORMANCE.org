@@ -21,9 +21,18 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Trigraphs (??) are not implemented
 ** DONE Line splicing, tokenizing, comments, preprocessing, adjacent strings, parsing
 
+* Deviations
+
+** DONE _Complex long double is laid out with 80 bit parts, but the arithmetic on
+   those parts is done in double precision by the x86-64 backend. The scalar long
+   double is held and computed in 80 bits.
+** DONE A thread-local object in the LLVM backend is a plain object, since the
+   program it writes has one thread; the x86-64 backend gives it a real thread
+   pointer.
+
 * 6.2.5 Types
 ** DONE void, _Bool, char, signed and unsigned integer types, floating types
-** DONE long double is a type of its own with a 16 byte layout, and its
+** DONE long double is held and computed in 80 bits, in a 16 byte object, and its
    arithmetic, comparisons, conversions and parameters work; the value is held and
    computed as a double, which is the precision it has here (see the code
    generation section below)

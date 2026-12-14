@@ -50,7 +50,14 @@ targets_all :: proc() -> []Target {
 	return TARGETS[:TARGET_COUNT]
 }
 
-DEFAULT_TARGET :: "x86_64-linux"
+// The target used when --target is not given: the LLVM backend when the compiler
+// was built with it, and the x86-64 one otherwise.
+default_target_name :: proc() -> string {
+	when DREAMC_LLVM {
+		return "llvm"
+	}
+	return "x86_64-linux"
+}
 
 // target_find looks a backend up by the name --target takes.
 target_find :: proc(name: string) -> (Target, bool) {

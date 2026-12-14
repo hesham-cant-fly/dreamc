@@ -60,7 +60,10 @@ compile_program :: proc(path, source: string) -> (assembly: string, ok: bool) {
 		return strings.clone(strings.to_string(report)), false
 	}
 
-	target, known := dreamc.target_find(dreamc.DEFAULT_TARGET)
+	// The assembly path is the x86-64 backend's own text, so both backends are
+	// exercised: this one through its assembly, and the LLVM one through the
+	// object file it writes.
+	target, known := dreamc.target_find("x86_64-linux")
 	assert(known)
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
@@ -125,6 +128,71 @@ expected_exit :: proc(t: ^testing.T, name: string) -> int {
 	return value
 }
 
+// compile_object compiles source to an object file with the LLVM backend, the
+// target that writes its own object instead of assembly.
+compile_object :: proc(path, source, object: string) -> (report: string, ok: bool) {
+	manager: dreamc.SourceManager
+	dreamc.source_manager_init(&manager)
+	defer dreamc.source_manager_destroy(&manager)
+	id := dreamc.source_add(&manager, path, source)
+
+	builder := strings.builder_make()
+	defer strings.builder_destroy(&builder)
+	diags: dreamc.Diagnostics
+	dreamc.diagnostics_init(&diags, &manager)
+	defer dreamc.diagnostics_destroy(&diags)
+	diags.sink = &builder
+	diags.panic_on_errors = false
+
+	pool: dreamc.Pool
+	dreamc.pool_init(&pool)
+	defer dreamc.pool_destroy(&pool)
+
+	ast: dreamc.Ast
+	dreamc.ast_init(&ast)
+	defer dreamc.ast_destroy(&ast)
+
+	pp: dreamc.Preprocessor
+	dreamc.pp_init(&pp, &diags, id, &pool)
+	defer dreamc.pp_destroy(&pp)
+
+	parser: dreamc.Parser
+	dreamc.parser_init(&parser, &pp, &ast, .C11)
+	defer dreamc.parser_destroy(&parser)
+	if !dreamc.parser_parse(&parser) {
+		return strings.clone(strings.to_string(builder)), false
+	}
+
+	sema: dreamc.Sema
+	if !dreamc.sema_run(&sema, &ast, &pool, &diags) {
+		return strings.clone(strings.to_string(builder)), false
+	}
+	defer dreamc.sema_destroy(&sema)
+
+	target, known := dreamc.target_find("llvm")
+	assert(known)
+	if !dreamc.codegen_run_object(&ast, &pool, &diags, &sema, target, object) {
+		return strings.clone(strings.to_string(builder)), false
+	}
+	return strings.clone(strings.to_string(builder)), true
+}
+
+// run_object links an object file and runs the program it holds.
+run_object :: proc(t: ^testing.T, name, object: string) -> int {
+	os.make_directory_all(PROGRAMS_BUILD_DIR)
+	executable := fmt.tprintf("%s/%s-llvm", PROGRAMS_BUILD_DIR, name)
+	link := []string{"cc", "-nostdlib", "-static", "-o", executable, object}
+	if code, linked := run_command(link); !linked || code != 0 {
+		testing.expectf(t, false, "%s did not link", name)
+		return -1
+	}
+	code, ran := run_command([]string{executable})
+	if !ran {
+		return -1
+	}
+	return code
+}
+
 @(test)
 test_compiled_programs :: proc(t: ^testing.T) {
 	entries, err := os.read_directory_by_path(PROGRAMS_DIR, -1, context.allocator)
@@ -160,5 +228,19 @@ test_compiled_programs :: proc(t: ^testing.T) {
 		delete(assembly)
 		want := expected_exit(t, name)
 		testing.expectf(t, code == want, "%s exited with %d, expected %d", name, code, want)
+		if dreamc.DREAMC_LLVM {
+			// The same program, through the LLVM backend, which writes an object
+			// file of its own rather than assembly.
+			object := fmt.tprintf("%s/%s.o", PROGRAMS_BUILD_DIR, name)
+			object_report, built := compile_object(source_path, string(source), object)
+			if !built {
+				testing.expectf(t, false, "%s did not compile with LLVM:\n%s", name, object_report)
+				delete(object_report)
+				continue
+			}
+			delete(object_report)
+			object_code := run_object(t, name, object)
+			testing.expectf(t, object_code == want, "%s exited with %d through LLVM, expected %d", name, object_code, want)
+		}
 	}
 }

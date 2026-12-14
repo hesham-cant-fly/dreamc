@@ -24,6 +24,10 @@ import "core:strings"
 // The size of a slot in the frame.
 X86_SLOT :: 8
 
+// How much room the frame keeps for the long double slots that were not foreseen
+// while it was laid out.
+X86_SPARE_BYTES :: 256
+
 // The registers of the first six integer arguments, in order.
 X86_ARG_REGS := [6]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
 
@@ -58,6 +62,10 @@ X86 :: struct {
 	// is from the end of the block the thread pointer points at, by label.
 	tls_items: [dynamic]TlsItem,
 	tls:       map[string]int,
+	// The first byte of the spare area the long double slots fall back on, and how
+	// much of it has been used.
+	spare_start: u64,
+	spare_used:  u64,
 	// The objects whose initial value is written somewhere, and the ones already
 	// written: a declaration may be repeated, and the object is written once
 	// (6.9.2).
@@ -346,6 +354,10 @@ x86_allocate_frame :: proc(f: ^X86, function: FunctionDef) {
 		f.return_pointer_slot = x86_allocate_bytes(f, 8)
 	}
 	x86_scan_statement(f, function.body)
+	// A spare area for the long double slots the scan did not foresee: they are
+	// taken from here rather than from below the stack pointer, where a call would
+	// write over them.
+	f.spare_start = x86_allocate_bytes(f, X86_SPARE_BYTES)
 	// Keep the stack 16 byte aligned, which the ABI wants at a call.
 	f.frame_size = align_up(f.frame_size, 16)
 }
@@ -635,6 +647,11 @@ x86_by_value_size :: proc(f: ^X86, type_id: TypeId) -> int {
 	if is_record || x86_is_complex(types, value) {
 		return int(align_up(type_size(types, value), 8))
 	}
+	// A long double is 80 bits wide, so it lives in memory too, and an expression
+	// of that type is the address of the object that holds it.
+	if x86_is_long_double(types, value) {
+		return int(align_up(type_size(types, value), 8))
+	}
 	return 0
 }
 
@@ -680,7 +697,6 @@ x86_reserve_return_slot :: proc(f: ^X86, node: NodeId) {
 // frame is being laid out, before the prologue is written: the stack pointer is
 // lowered once, so a slot made up during the body would be below it, where the
 // next call may write.
-@(private = "file")
 x86_reserve_temp :: proc(f: ^X86, node: NodeId, size: int) -> u64 {
 	if size == 0 {
 		return 0
@@ -767,6 +783,24 @@ x86_reserve_complex_operand :: proc(f: ^X86, owner: NodeId, value: NodeId) {
 x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 	if node == NULL_NODE {
 		return
+	}
+	// A long double expression works in a slot of its own, so every one of them
+	// gets that slot before the prologue is written. The sides of such an
+	// expression get one too, since a value of another type is widened into it
+	// before the x87 stack takes it.
+	if x86_is_long_double(&f.c.pool.types, f.c.ast.nodes[node].type) {
+		x86_reserve_temp(f, node, 16)
+		#partial switch data in f.c.ast.nodes[node].data {
+		case BinaryExpr:
+			x86_reserve_operand(f, data.left)
+			x86_reserve_operand(f, data.right)
+		case AssignExpr:
+			x86_reserve_operand(f, data.value)
+		case CastExpr:
+			x86_reserve_operand(f, data.operand)
+		case UnaryExpr:
+			x86_reserve_operand(f, data.operand)
+		}
 	}
 	#partial switch data in f.c.ast.nodes[node].data {
 	case ParenExpr:
@@ -1098,9 +1132,12 @@ x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
 	if size == 0 {
 		return false
 	}
-	// A complex value is already the address of its two reals; anything else has
-	// to be an object whose address can be taken.
-	if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[value].type) {
+	// A complex value and a long double are already the address of what they hold;
+	// anything else has to be an object whose address can be taken.
+	value_type := f.c.ast.nodes[value].type
+	if x86_is_long_double(&f.c.pool.types, value_type) {
+		x86_long_double_operand(f, value)
+	} else if x86_is_complex(&f.c.pool.types, value_type) {
 		x86_expr(f, value)
 	} else {
 		x86_addr(f, value)

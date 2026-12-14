@@ -5,7 +5,7 @@ package main
 //   dreamc [file]           compile the file into an executable, a.out
 //   dreamc -S [file]        print the assembly of the file
 //   dreamc -o out [file]    write the executable to out
-//   dreamc --target t [file]  build for the target t (see --target list)
+//   dreamc --target t [file]  build for the target t (llvm, or x86_64-linux)
 //   dreamc -E [file]        print the file after preprocessing
 //   dreamc --check [file]   check the file and print what is wrong with it
 //   dreamc --ast [file]     print the abstract syntax tree of the file, as JSON
@@ -20,7 +20,7 @@ USAGE :: `usage:
   dreamc [file]           compile the file into a.out
   dreamc -S [file]        print the assembly of the file
   dreamc -o out [file]    write the executable to out
-  dreamc --target NAME    build for a target (the list is in --help, below)
+  dreamc --target NAME    build for a target: llvm or x86_64-linux (see --help)
   dreamc -E [file]        print the file after preprocessing
   dreamc --check [file]   check the file, print the errors and warnings
   dreamc --ast [file]     display the abstract syntax tree of the file, as JSON

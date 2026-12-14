@@ -243,6 +243,12 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	if node == NULL_NODE {
 		return
 	}
+	// A long double does not fit in a register here: its value is the object it
+	// lives in, so what an expression of that type leaves is its address.
+	if x86_is_long_double(&f.c.pool.types, f.c.ast.nodes[node].type) {
+		x86_long_double_expr(f, node)
+		return
+	}
 	#partial switch data in f.c.ast.nodes[node].data {
 	case IdentExpr:
 		x86_ident_expr(f, node, data)
@@ -365,7 +371,7 @@ x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 		x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
 		return
 	}
-	if type_is_array(&f.c.pool.types, type_id) || x86_is_complex(&f.c.pool.types, type_id) {
+	if type_is_array(&f.c.pool.types, type_id) || x86_is_complex(&f.c.pool.types, type_id) || x86_is_long_double(&f.c.pool.types, type_id) {
 		x86_ident_addr(f, node, expression)
 		return
 	}
@@ -487,6 +493,10 @@ x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	right_type := f.c.ast.nodes[expression.right].type
 	if x86_is_complex(types, left_type) || x86_is_complex(types, right_type) {
 		x86_complex_binary(f, node, expression)
+		return
+	}
+	if x86_is_long_double(types, left_type) || x86_is_long_double(types, right_type) {
+		x86_long_double_binary(f, node, expression)
 		return
 	}
 	if x86_is_float(types, left_type) || x86_is_float(types, right_type) {
@@ -662,6 +672,16 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		x86_copy_complex(f, expression)
 		return
 	}
+	if x86_is_long_double(&f.c.pool.types, target_type) {
+		x86_addr(f, expression.target)
+		x86_emit(f, "pushq %%rax")
+		x86_long_double_operand(f, expression.value)
+		x86_emit(f, "movq %%rax, %%r10")
+		x86_emit(f, "popq %%rcx")
+		x86_long_double_store(f)
+		x86_emit(f, "movq %%rcx, %%rax")
+		return
+	}
 	if x86_is_float(&f.c.pool.types, target_type) {
 		x86_expr_as_double(f, expression.value)
 		x86_addr(f, expression.target)
@@ -701,6 +721,10 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 	}
 	if x86_is_complex(&f.c.pool.types, type_id) {
 		x86_complex_compound(f, node, expression, type_id)
+		return
+	}
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		x86_long_double_compound(f, expression, type_id)
 		return
 	}
 	if x86_is_float(&f.c.pool.types, type_id) {
@@ -891,7 +915,13 @@ x86_push_argument :: proc(f: ^X86, arg: NodeId) {
 // popping.
 @(private = "file")
 x86_push_by_value :: proc(f: ^X86, node: NodeId, size: int) {
-	x86_addr(f, node)
+	// A long double and a complex value are already the address of what they hold.
+	node_type := f.c.ast.nodes[node].type
+	if x86_is_long_double(&f.c.pool.types, node_type) || x86_is_complex(&f.c.pool.types, node_type) {
+		x86_expr(f, node)
+	} else {
+		x86_addr(f, node)
+	}
 	count, in_registers := x86_by_value_registers(size)
 	if !in_registers {
 		x86_copy_onto_stack(f, size)
@@ -1085,8 +1115,15 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 			// A struct initializer is another object of the same shape, so its bytes
 			// are copied rather than a value loaded: a call leaves the address of
 			// its result in %rax, which is the same thing as the address of a
-			// variable here.
-			x86_addr(f, init)
+			// variable here. A long double is an object of its own too, and its
+			// value is where it lives.
+			if x86_is_long_double(&f.c.pool.types, type_id) {
+				x86_long_double_operand(f, init)
+			} else if x86_is_complex(&f.c.pool.types, type_id) {
+				x86_expr(f, init)
+			} else {
+				x86_addr(f, init)
+			}
 			x86_emit(f, "movq %%rax, %%r10")
 			x86_emit(f, "leaq -%d(%%rbp), %%r11", f.frame[symbol])
 			x86_copy_bytes(f, size)
@@ -1582,6 +1619,13 @@ x86_global_address_of :: proc(f: ^X86, node: NodeId) -> (label: string, offset: 
 // x86_global_float writes a floating point initial value as the bits the object
 // holds, since .data takes bytes and not numbers.
 x86_global_float :: proc(f: ^X86, node: NodeId, literal: FloatLiteral, type_id: TypeId) {
+	// An 80 bit value is written by the assembler itself, from the digits of the
+	// literal, which is where its extra precision comes from.
+	if x86_is_long_double(&f.c.pool.types, type_id) {
+		text := strings.trim_right(literal.text, "lL")
+		fmt.sbprintf(f.b, "\t.tfloat %s\n", text)
+		return
+	}
 	value, ok := number_parse_float(literal.text)
 	if !ok {
 		codegen_error(f.c, node, "cannot read the floating point constant %s", literal.text)

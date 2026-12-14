@@ -12,7 +12,14 @@
 ** DONE Types, globals with their starting values, functions, statements,
    expressions, initializers, bit-fields, calls, switch with fallthrough, complex
    numbers, atomics.
-** NEXT Long double: the decision is that both backends keep a real 80 bit value.
+** DONE Long double: both backends keep a real 80 bit value. The x86-64 backend
+   holds a long double as an object in memory and works on it through the x87
+   stack (fld/fstp, faddp, fsubrp, fmulp, fdivrp, fucomip, fildq, fisttpq), so a
+   third of one keeps more bits than a double can hold.
+** DONE --target llvm is the default when the compiler was built with LLVM, and
+   --target x86_64-linux is the other choice. The integration suite runs every
+   program through both backends.
+** DONE Long double: the decision was that both backends keep a real 80 bit value.
    C99 says a long double has at least the precision of a double, and the x86-64
    ABI's long double is 80 bit extended, so computing in double precision is a
    deviation and not a choice. The LLVM backend already holds the 80 bit value;

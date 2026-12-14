@@ -36,9 +36,18 @@ llvm_va_end :: proc(l: ^Llvm, data: VaEndExpr) {
 
 // llvm_va_arg builds __builtin_va_arg ( ap, type-name ).
 llvm_va_arg :: proc(l: ^Llvm, node: NodeId, data: VaArgExpr) -> LLVMValueRef {
-	list := llvm_value(l, data.ap)
 	type_id := l.c.ast.nodes[node].type
-	if x86_is_long_double(&l.c.pool.types, type_id) {
+	types := &l.c.pool.types
+	value := type_strip_atomic(types, type_id)
+	_, is_record := types_get(types, value).data.(RecordType)
+	if is_record || x86_is_complex(types, value) {
+		// An aggregate argument is spread over registers and the stack by rules of
+		// its own (3.5.7), which this does not read yet.
+		codegen_error(l.c, node, "va_arg of an aggregate is not supported yet")
+		return nil
+	}
+	list := llvm_value(l, data.ap)
+	if x86_is_long_double(types, type_id) {
 		// A long double is always handed over on the stack, so it is read from
 		// there and the pointer moves on by sixteen bytes, aligned (3.5.7). The
 		// builder's own va_arg reads a value that is not where the call put it.

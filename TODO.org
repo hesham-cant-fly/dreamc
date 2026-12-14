@@ -176,15 +176,15 @@
    parameter is declared (6.7.5.2).
 ** TODO "int double x;", "long long long x;" and "short short x;" are accepted; each
    is a constraint violation (6.7.2p2).
-** TODO A two dimensional variable length array parameter, "int grid[rows][cols]".
-   The stride now comes from the bound at run time, so one half is done. What is
-   left is where the bound is resolved: the type of a parameter is built in the
-   scope of the declarator, so its bound names a parameter of that scope, and the
-   body of the function has parameters of its own. Code generation therefore reads
-   the bound as a global that is not there ("undefined reference to cols"). The fix
-   is to resolve the bounds of a definition's parameter types again once the body's
-   parameters are declared, and then to let "int (*)[4]" convert to "int (*)[]"
-   (6.7.6.2p6, 6.7.6.3p15).
+** DONE A two dimensional variable length array parameter, "int grid[rows][cols]":
+   the bounds of a definition's parameter types are checked again once the body's
+   parameters are declared, so they name the parameters that have a place in the
+   frame (sema_recheck_parameter_bounds), and an array with a fixed bound stands for
+   one whose bound is not a constant expression, so "int (*)[3]" converts to
+   "int (*)[cols]" (6.7.6.2p6, 6.7.6.3p15). An array argument is now passed as its
+   address on the x86 backend too, which the sub-array case needed: "sum(2, 3,
+   cube[0])" used to load the first eight bytes of the row. test/integration/
+   programs/vla_parameters.c checks all of it on both targets.
 ** TODO _Alignas on an object with automatic storage duration is limited to
    sixteen bytes, the alignment of the stack, and a stricter request is an error.
    Lifting it needs a frame that moves: the prologue would align the stack to the

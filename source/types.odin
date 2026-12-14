@@ -606,7 +606,29 @@ pointer_can_coerce :: proc(types: ^Types, from, to: PointerType) -> bool {
 	if from_void || to_void {
 		return !type_is_function(types, from.pointee) && !type_is_function(types, to.pointee)
 	}
-	return type_same_unqualified(types, from.pointee, to.pointee)
+	return type_same_unqualified(types, from.pointee, to.pointee) || array_can_coerce(types, from.pointee, to.pointee)
+}
+
+// array_can_coerce says whether a value of one array type stands for a value of
+// another: the element types have to be compatible, and a bound that is not a
+// constant expression, or no bound at all, leaves the size open. It is undefined
+// behavior when the two bounds turn out to differ while the program runs, so the
+// two types are compatible (6.7.6.2p6).
+array_can_coerce :: proc(types: ^Types, from, to: TypeId) -> bool {
+	from_array, from_ok := types_get(types, from).data.(ArrayType)
+	to_array, to_ok := types_get(types, to).data.(ArrayType)
+	if !from_ok || !to_ok {
+		return false
+	}
+	// The elements have to be compatible too, which for an array of arrays is the
+	// same question one level down.
+	if !type_same_unqualified(types, from_array.element, to_array.element) && !array_can_coerce(types, from_array.element, to_array.element) {
+		return false
+	}
+	if from_array.kind != .Fixed || to_array.kind != .Fixed {
+		return true
+	}
+	return from_array.count == to_array.count
 }
 
 // Whether a value of type from can be converted to type to without a cast, as

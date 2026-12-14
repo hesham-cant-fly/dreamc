@@ -451,3 +451,7 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Function declarators: "(void)", "()" which is not a prototype, a parameter
    declared as an array with a size, and a variable length array parameter whose
    size names a parameter before it, "int f(int n, int a[n])" (6.7.6, 6.7.5.2)
+** DONE A parameter of more than one dimension, "int grid[rows][cols]": the bounds
+   are resolved against the parameters the body declares, the stride between rows
+   is a value, and a fixed bound converts to one that is not a constant expression
+   (6.7.6.2p6, 6.7.6.3p15)

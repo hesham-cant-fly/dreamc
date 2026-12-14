@@ -547,6 +547,11 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 	sema_push_scope(s)
 	if !sema_declare_old_parameters(s, function) {
 		sema_declare_parameters(s, function.declarator, type_id)
+		// The type of a parameter is built in the scope of the parameter list, so a
+		// bound of a variable length array names a parameter of that list. The body
+		// declares parameters of its own, and those are the ones with a place in the
+		// frame, so the bounds are checked again here (6.7.5.2, 6.7.6.2p6).
+		sema_recheck_parameter_bounds(s, type_id)
 	}
 	sema_statement(s, function.body)
 	sema_check_gotos(s)
@@ -587,6 +592,34 @@ sema_declare_function :: proc(s: ^Sema, name: StringId, type_id: TypeId, declara
 		type = type_id,
 		decl = declarator,
 	})
+}
+
+// sema_recheck_parameter_bounds checks the bound of every variable length array
+// that a parameter's type holds again, in the scope of the body.
+sema_recheck_parameter_bounds :: proc(s: ^Sema, function_type: TypeId) {
+	types := &s.pool.types
+	function := types.types[function_type].data.(FunctionType)
+	for param in types_params(types, function) {
+		sema_recheck_bounds(s, param)
+	}
+}
+
+// sema_recheck_bounds follows a type to the variable length arrays inside it and
+// checks each bound again, which is what makes a bound name the parameter of the
+// body rather than the one the parameter list declared.
+@(private = "file")
+sema_recheck_bounds :: proc(s: ^Sema, type_id: TypeId) {
+	types := &s.pool.types
+	found := types_get(types, type_strip_atomic(types, type_id))
+	#partial switch data in found.data {
+	case ArrayType:
+		if data.kind == .Variable && data.bound != NULL_NODE {
+			sema_value(s, data.bound)
+		}
+		sema_recheck_bounds(s, data.element)
+	case PointerType:
+		sema_recheck_bounds(s, data.pointee)
+	}
 }
 
 // sema_declare_parameters defines the parameters of a function in the scope of

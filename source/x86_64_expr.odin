@@ -1015,7 +1015,15 @@ x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
 // x86_push_argument puts one argument on the stack for a call.
 @(private = "file")
 x86_push_argument :: proc(f: ^X86, arg: NodeId) {
-	type_id := f.c.ast.nodes[arg].type
+	// An array or a function decays to a pointer to its first element, so what
+	// travels is its address, not the value the expression would load (6.3.2.1).
+	node_type := f.c.ast.nodes[arg].type
+	if type_is_array(&f.c.pool.types, node_type) || type_is_function(&f.c.pool.types, node_type) {
+		x86_addr(f, arg)
+		x86_emit(f, "pushq %%rax")
+		return
+	}
+	type_id := type_decay(&f.c.pool.types, node_type)
 	if x86_is_long_double(&f.c.pool.types, type_id) {
 		// Sixteen bytes on the stack, which is where the ABI puts a long double.
 		x86_expr(f, arg)
@@ -1067,7 +1075,7 @@ x86_call_register_count :: proc(f: ^X86, args: []NodeId, first_integer: int) -> 
 	integers := first_integer
 	floats := 0
 	for arg, i in args {
-		type_id := f.c.ast.nodes[arg].type
+		type_id := type_decay(&f.c.pool.types, f.c.ast.nodes[arg].type)
 		if x86_is_long_double(&f.c.pool.types, type_id) {
 			// A long double is an X87 class argument, which the ABI hands over on
 			// the stack (3.5.7), so nothing from here on goes in a register.
@@ -1106,7 +1114,7 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, fi
 		x86_emit(f, "popq %%rdi")
 	}
 	for arg in args[:count] {
-		type_id := f.c.ast.nodes[arg].type
+		type_id := type_decay(&f.c.pool.types, f.c.ast.nodes[arg].type)
 		if size := x86_by_value_size(f, type_id); size > 0 {
 			eightbytes, _ := x86_by_value_registers(size)
 			for _ in 0 ..< eightbytes {

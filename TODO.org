@@ -138,12 +138,6 @@
 ** TODO A test that compiles and runs a program using each of the seven headers,
    on both targets
 * Bugs found by the 6.2/6.7 audit, in the order they matter
-** TODO A static object declared in a block does not have static storage duration:
-   "static int n = 0;" inside a function gets a stack slot, so it starts again on
-   every call. It must be emitted once, in .data or .bss, under a label of its own,
-   in both backends (6.2.4p3).
-** TODO "extern int x;" inside a block does not refer to the file scope x: it
-   makes a new object, so the program reads zero instead of x's value (6.2.2p4).
 ** TODO A variable length array parameter may be declared with the size of an
    earlier parameter, "int f(int n, int a[n])"; the name is not in scope when the
    parameter is declared (6.7.5.2).

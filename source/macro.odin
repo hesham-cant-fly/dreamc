@@ -77,58 +77,73 @@ expand_list :: proc(pp: ^Preprocessor, tokens: []Token) -> [dynamic]Token {
 // macro name that no ( follows is not a use. An empty expansion leaves its
 // spacing behind.
 expand_one :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
-	if len(pp.macros) == 0 {
-		return false
-	}
-	key, ok := ident_key(pp, token)
+	macro, key, ok := macro_lookup(pp, token)
 	if !ok {
 		return false
 	}
-	macro, found := pp.macros[key]
-	if !found || hide_has(pp, token.hide, key) {
-		return false
-	}
-
 	args: [dynamic]Arg
 	defer free_args(&args)
-	hide: u32
-	if macro.function {
-		open, have := ex_next(pp, ex)
-		if !have || open.kind != .LParen {
-			if have {
-				append(&ex.stack, open)
-			}
-			return false
-		}
-		rparen, collected := collect_args(pp, ex, macro, token, &args)
-		if !collected {
-			return true // reported, and the use goes away
-		}
-		hide = hide_add(pp, hide_intersect(pp, token.hide, rparen.hide), key)
-	} else {
-		hide = hide_add(pp, token.hide, key)
+	hide, state := macro_hide(pp, ex, macro, key, token, &args)
+	if state != .collected {
+		return state == .reported // a bad use goes away, an ordinary name stays
 	}
-
 	result: [dynamic]Token
 	defer delete(result)
 	substitute(pp, macro, macro.body, args[:], &result)
+	return expand_result(pp, ex, token, &result, hide)
+}
 
-	use := token.expanded ? token.use : token.span
-	kept := 0
-	for item in result {
-		if item.kind == PLACEMARKER {
-			continue
-		}
-		item := item
-		item.hide = hide_union(pp, item.hide, hide)
-		item.expanded = true
-		item.use = use
-		item.at_line_start = false
-		result[kept] = item
-		kept += 1
+// UseState says how a use of a function-like macro ended.
+@(private = "file")
+UseState :: enum {
+	not_a_use, // no ( followed, so the name is an ordinary identifier
+	reported,  // the arguments were wrong, and the error is reported
+	collected, // the arguments were read
+}
+
+// macro_lookup finds the macro the token names, when it may be expanded here.
+@(private = "file")
+macro_lookup :: proc(pp: ^Preprocessor, token: Token) -> (macro: Macro, key: StringId, ok: bool) {
+	if len(pp.macros) == 0 {
+		return {}, 0, false
 	}
-	resize(&result, kept)
+	key, ok = ident_key(pp, token)
+	if !ok {
+		return {}, 0, false
+	}
+	entry, found := pp.macros[key]
+	if !found || hide_has(pp, token.hide, key) {
+		return {}, 0, false
+	}
+	return entry, key, true
+}
 
+// macro_hide works out the hide set for a use of the macro and, for a
+// function-like macro, reads its arguments.
+@(private = "file")
+macro_hide :: proc(pp: ^Preprocessor, ex: ^Expander, macro: Macro, key: StringId, token: Token, args: ^[dynamic]Arg) -> (hide: u32, state: UseState) {
+	if !macro.function {
+		return hide_add(pp, token.hide, key), .collected
+	}
+	open, have := ex_next(pp, ex)
+	if !have || open.kind != .LParen {
+		if have {
+			append(&ex.stack, open)
+		}
+		return 0, .not_a_use
+	}
+	rparen, collected := collect_args(pp, ex, macro, token, args)
+	if !collected {
+		return 0, .reported
+	}
+	return hide_add(pp, hide_intersect(pp, token.hide, rparen.hide), key), .collected
+}
+
+// expand_result marks the expansion as coming from this use, drops the
+// placemarkers, and hands it to the expander.
+@(private = "file")
+expand_result :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token, result: ^[dynamic]Token, hide: u32) -> bool {
+	mark_expansion(pp, token, result, hide)
 	ex.pend_line ||= token.at_line_start
 	ex.pend_space ||= token.space_before
 	if len(result) > 0 {
@@ -136,6 +151,31 @@ expand_one :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
 		ex_push_list(ex, result[:])
 	}
 	return true
+}
+
+@(private = "file")
+mark_expansion :: proc(pp: ^Preprocessor, token: Token, result: ^[dynamic]Token, hide: u32) {
+	use := token.expanded ? token.use : token.span
+	kept := 0
+	for item in result {
+		if item.kind != PLACEMARKER {
+			result[kept] = expansion_token(pp, item, use, hide)
+			kept += 1
+		}
+	}
+	resize(result, kept)
+}
+
+// expansion_token returns one token of an expansion, marked with this use's hide
+// set and source.
+@(private = "file")
+expansion_token :: proc(pp: ^Preprocessor, item: Token, use: Span, hide: u32) -> Token {
+	item := item
+	item.hide = hide_union(pp, item.hide, hide)
+	item.expanded = true
+	item.use = use
+	item.at_line_start = false
+	return item
 }
 
 @(private = "file")
@@ -152,6 +192,20 @@ free_args :: proc(args: ^[dynamic]Arg) {
 // are wrong (the error is reported).
 @(private = "file")
 collect_args :: proc(pp: ^Preprocessor, ex: ^Expander, macro: Macro, name: Token, args: ^[dynamic]Arg) -> (rparen: Token, ok: bool) {
+	rparen, ok = collect_arg_tokens(pp, ex, macro, name, args)
+	if !ok {
+		return {}, false
+	}
+	if !check_arg_count(pp, macro, name, args) {
+		return {}, false
+	}
+	return rparen, true
+}
+
+// collect_arg_tokens reads tokens into arguments up to the ) that closes the
+// list, and stops at the end of the source.
+@(private = "file")
+collect_arg_tokens :: proc(pp: ^Preprocessor, ex: ^Expander, macro: Macro, name: Token, args: ^[dynamic]Arg) -> (rparen: Token, ok: bool) {
 	fixed := macro.variadic ? len(macro.params) - 1 : len(macro.params)
 	current: Arg
 	depth := 0
@@ -165,27 +219,47 @@ collect_args :: proc(pp: ^Preprocessor, ex: ^Expander, macro: Macro, name: Token
 			delete(current.raw)
 			return {}, false
 		}
-		if token.kind == .LParen {
-			depth += 1
-		} else if token.kind == .RParen {
-			if depth == 0 {
-				rparen = token
-				break
-			}
-			depth -= 1
-		} else if token.kind == .Comma && depth == 0 && (!macro.variadic || len(args) < fixed) {
+		if token.kind == .RParen && depth == 0 {
+			append(args, current)
+			return token, true
+		}
+		if token.kind == .Comma && depth == 0 && (!macro.variadic || len(args) < fixed) {
 			append(args, current)
 			current = {}
 			continue
 		}
-		if token.at_line_start {
-			token.at_line_start = false
-			token.space_before = true
-		}
-		append(&current.raw, token)
+		depth = step_depth(depth, token.kind)
+		append(&current.raw, arg_token(token))
 	}
-	append(args, current)
+}
 
+// step_depth follows the nesting of parentheses inside an argument.
+@(private = "file")
+step_depth :: proc(depth: int, kind: TokenKind) -> int {
+	#partial switch kind {
+	case .LParen:
+		return depth + 1
+	case .RParen:
+		return depth - 1
+	}
+	return depth
+}
+
+// arg_token clears the line-start flag of a token that goes into an argument.
+@(private = "file")
+arg_token :: proc(token: Token) -> Token {
+	token := token
+	if token.at_line_start {
+		token.at_line_start = false
+		token.space_before = true
+	}
+	return token
+}
+
+// check_arg_count reports arguments that do not match the parameters, and fills
+// in the empty list of variable arguments.
+@(private = "file")
+check_arg_count :: proc(pp: ^Preprocessor, macro: Macro, name: Token, args: ^[dynamic]Arg) -> bool {
 	given := len(args)
 	name_text := pp_text(pp, name)
 	if len(macro.params) == 0 && given == 1 && len(args[0].raw) == 0 {
@@ -194,22 +268,35 @@ collect_args :: proc(pp: ^Preprocessor, ex: ^Expander, macro: Macro, name: Token
 		args^ = {}
 	}
 	if macro.variadic {
-		if given < fixed {
-			diag_error(pp.diags, pp_location(name), "macro \"%s\" requires %d arguments, but only %d given", name_text, fixed, given)
-			return {}, false
-		}
-		if given == fixed {
-			append(args, Arg{}) // the variable arguments are left out
-		}
-	} else if given != len(macro.params) {
-		if given < len(macro.params) {
-			diag_error(pp.diags, pp_location(name), "macro \"%s\" requires %d arguments, but only %d given", name_text, len(macro.params), given)
-		} else {
-			diag_error(pp.diags, pp_location(name), "macro \"%s\" passed %d arguments, but takes just %d", name_text, given, len(macro.params))
-		}
-		return {}, false
+		return check_variadic_count(pp, macro, name, name_text, given, args)
 	}
-	return rparen, true
+	return check_fixed_count(pp, macro, name, name_text, given)
+}
+
+@(private = "file")
+check_variadic_count :: proc(pp: ^Preprocessor, macro: Macro, name: Token, name_text: string, given: int, args: ^[dynamic]Arg) -> bool {
+	fixed := len(macro.params) - 1
+	if given < fixed {
+		diag_error(pp.diags, pp_location(name), "macro \"%s\" requires %d arguments, but only %d given", name_text, fixed, given)
+		return false
+	}
+	if given == fixed {
+		append(args, Arg{}) // the variable arguments are left out
+	}
+	return true
+}
+
+@(private = "file")
+check_fixed_count :: proc(pp: ^Preprocessor, macro: Macro, name: Token, name_text: string, given: int) -> bool {
+	if given == len(macro.params) {
+		return true
+	}
+	if given < len(macro.params) {
+		diag_error(pp.diags, pp_location(name), "macro \"%s\" requires %d arguments, but only %d given", name_text, len(macro.params), given)
+		return false
+	}
+	diag_error(pp.diags, pp_location(name), "macro \"%s\" passed %d arguments, but takes just %d", name_text, given, len(macro.params))
+	return false
 }
 
 // arg_expanded returns the argument with its macros expanded, made once.
@@ -314,60 +401,99 @@ substitute :: proc(pp: ^Preprocessor, macro: Macro, seq: []Token, args: []Arg, o
 	defer delete(scratch)
 	i := 0
 	for i < len(seq) {
-		token := seq[i]
-		if token.kind == .HashHash && i > 0 && i + 1 < len(seq) {
-			if len(out) == 0 {
-				append(out, Token{kind = PLACEMARKER, span = token.span})
-			}
-			right, next := operand(pp, macro, seq, i + 1, args, &scratch)
-			left := pop(out)
-			joined, ok := paste(pp, left, right[0])
-			if ok {
-				append(out, joined)
-			} else {
-				append(out, left, right[0])
-			}
-			append(out, ..right[1:])
-			i = next
-			continue
+		next, handled := substitute_step(pp, macro, seq, i, args, out, &scratch)
+		if !handled {
+			append(out, seq[i])
+			next = i + 1
 		}
-		if macro.function {
-			if token.kind == .Hash && i + 1 < len(seq) {
-				if p := param_index(pp, macro, seq[i + 1]); p >= 0 {
-					append(out, stringify(pp, args[p].raw[:], token))
-					i += 2
-					continue
-				}
-			}
-			if macro.variadic && is_named(pp, token, "__VA_OPT__") {
-				end := va_opt_end(seq, i)
-				assert(end > 0)
-				before := len(out)
-				va_opt(pp, macro, seq[i + 2:end], args, out)
-				if len(out) == before {
-					append(out, Token{kind = PLACEMARKER, span = token.span})
-				}
-				i = end + 1
-				continue
-			}
-			if p := param_index(pp, macro, token); p >= 0 {
-				if i + 1 < len(seq) && seq[i + 1].kind == .HashHash {
-					right, _ := operand(pp, macro, seq, i, args, &scratch)
-					append(out, ..right)
-				} else {
-					before := len(out)
-					append(out, ..arg_expanded(pp, &args[p]))
-					if len(out) > before {
-						out[before].space_before = token.space_before
-					}
-				}
-				i += 1
-				continue
-			}
-		}
-		append(out, token)
-		i += 1
+		i = next
 	}
+}
+
+// substitute_step handles one token of a replacement list, and reports where the
+// next token is and whether it handled this one.
+@(private = "file")
+substitute_step :: proc(pp: ^Preprocessor, macro: Macro, seq: []Token, i: int, args: []Arg, out: ^[dynamic]Token, scratch: ^[dynamic]Token) -> (next: int, handled: bool) {
+	token := seq[i]
+	if token.kind == .HashHash && i > 0 && i + 1 < len(seq) {
+		return paste_step(pp, macro, seq, i, args, out, scratch), true
+	}
+	if !macro.function {
+		return 0, false
+	}
+	next, handled = substitute_operator(pp, macro, seq, i, args, out)
+	if handled {
+		return next, true
+	}
+	if p := param_index(pp, macro, token); p >= 0 {
+		return param_step(pp, macro, seq, i, args, out, scratch), true
+	}
+	return 0, false
+}
+
+// substitute_operator handles the # and __VA_OPT__ operators of a macro body.
+@(private = "file")
+substitute_operator :: proc(pp: ^Preprocessor, macro: Macro, seq: []Token, i: int, args: []Arg, out: ^[dynamic]Token) -> (next: int, handled: bool) {
+	token := seq[i]
+	if token.kind == .Hash && i + 1 < len(seq) {
+		if p := param_index(pp, macro, seq[i + 1]); p >= 0 {
+			append(out, stringify(pp, args[p].raw[:], token))
+			return i + 2, true
+		}
+	}
+	if macro.variadic && is_named(pp, token, "__VA_OPT__") {
+		return va_opt_step(pp, macro, seq, i, args, out), true
+	}
+	return 0, false
+}
+
+// paste_step does a ##: it pastes the last token written with the next operand.
+@(private = "file")
+paste_step :: proc(pp: ^Preprocessor, macro: Macro, seq: []Token, i: int, args: []Arg, out: ^[dynamic]Token, scratch: ^[dynamic]Token) -> int {
+	if len(out) == 0 {
+		append(out, Token{kind = PLACEMARKER, span = seq[i].span})
+	}
+	right, next := operand(pp, macro, seq, i + 1, args, scratch)
+	left := pop(out)
+	joined, ok := paste(pp, left, right[0])
+	if ok {
+		append(out, joined)
+	} else {
+		append(out, left, right[0])
+	}
+	append(out, ..right[1:])
+	return next
+}
+
+@(private = "file")
+va_opt_step :: proc(pp: ^Preprocessor, macro: Macro, seq: []Token, i: int, args: []Arg, out: ^[dynamic]Token) -> int {
+	end := va_opt_end(seq, i)
+	assert(end > 0)
+	before := len(out)
+	va_opt(pp, macro, seq[i + 2:end], args, out)
+	if len(out) == before {
+		append(out, Token{kind = PLACEMARKER, span = seq[i].span})
+	}
+	return end + 1
+}
+
+// param_step replaces a parameter with its argument. A ## after the parameter
+// wants the argument as it was written.
+@(private = "file")
+param_step :: proc(pp: ^Preprocessor, macro: Macro, seq: []Token, i: int, args: []Arg, out: ^[dynamic]Token, scratch: ^[dynamic]Token) -> int {
+	token := seq[i]
+	p := param_index(pp, macro, token)
+	if i + 1 < len(seq) && seq[i + 1].kind == .HashHash {
+		right, _ := operand(pp, macro, seq, i, args, scratch)
+		append(out, ..right)
+		return i + 1
+	}
+	before := len(out)
+	append(out, ..arg_expanded(pp, &args[p]))
+	if len(out) > before {
+		out[before].space_before = token.space_before
+	}
+	return i + 1
 }
 
 // stringify makes the string literal of the # operator: the spelling of the

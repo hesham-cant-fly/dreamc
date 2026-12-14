@@ -141,64 +141,112 @@ diag_print :: proc(diags: ^Diagnostics, text: string) {
 // color (ANSI escape codes).
 diag_format :: proc(manager: ^SourceManager, diagnostic: Diagnostic, color := false, allocator := context.allocator) -> string {
 	b := strings.builder_make(allocator)
-	label := diagnostic.severity == .Error ? "Error" : "Warning"
-	hue := diagnostic.severity == .Error ? ANSI_RED : ANSI_YELLOW
-	bold := color ? ANSI_BOLD : ""
-	paint := color ? hue : ""
-	reset := color ? ANSI_RESET : ""
-
-	for include in diagnostic.includes {
-		if manager != nil && span_valid(manager, include) {
-			fmt.sbprintf(&b, "%sIn file included from %s:%d:%s\n", bold, source_path(manager, include.source), span_start_line(manager, include), reset)
-		}
-	}
-
+	style := diag_style(diagnostic.severity, color)
+	diag_write_includes(&b, manager, diagnostic, style)
 	span := diagnostic.span
 	if manager == nil || !span_valid(manager, span) {
-		fmt.sbprintf(&b, "%s%s%s: %s\n\n", paint, label, reset, diagnostic.message)
+		fmt.sbprintf(&b, "%s%s%s: %s\n\n", style.paint, style.label, style.reset, diagnostic.message)
 		return strings.to_string(b)
 	}
+	diag_write_location(&b, manager, span, diagnostic.message, style)
+	diag_write_span(&b, manager, span, style)
+	strings.write_byte(&b, '\n')
+	return strings.to_string(b)
+}
 
+// DiagStyle holds the colors and the word a diagnostic prints for its severity.
+@(private = "file")
+DiagStyle :: struct {
+	label: string,
+	bold:  string,
+	paint: string,
+	reset: string,
+}
+
+@(private = "file")
+diag_style :: proc(severity: Severity, color: bool) -> DiagStyle {
+	hue := severity == .Error ? ANSI_RED : ANSI_YELLOW
+	return DiagStyle {
+		label = severity == .Error ? "Error" : "Warning",
+		bold = color ? ANSI_BOLD : "",
+		paint = color ? hue : "",
+		reset = color ? ANSI_RESET : "",
+	}
+}
+
+// diag_write_includes writes the chain of files the span was included from.
+@(private = "file")
+diag_write_includes :: proc(b: ^strings.Builder, manager: ^SourceManager, diagnostic: Diagnostic, style: DiagStyle) {
+	for include in diagnostic.includes {
+		if manager != nil && span_valid(manager, include) {
+			fmt.sbprintf(b, "%sIn file included from %s:%d:%s\n", style.bold, source_path(manager, include.source), span_start_line(manager, include), style.reset)
+		}
+	}
+}
+
+// diag_write_location writes the "file:line:column" line of a diagnostic.
+@(private = "file")
+diag_write_location :: proc(b: ^strings.Builder, manager: ^SourceManager, span: Span, message: string, style: DiagStyle) {
 	line_number := span_start_line(manager, span)
 	column := span_start_column(manager, span)
-	end_line := span_end_line(manager, span)
-	end_column := span_end_column(manager, span)
-	// A span that ends right after a line break (an unterminated comment at
-	// the end of the file) ends on the line before.
+	fmt.sbprintf(b, "%s%s:%d:%d:%s %s%s%s: %s\n", style.bold, source_path(manager, span.source), line_number, column, style.reset, style.paint, style.label, style.reset, message)
+}
+
+// diag_write_span writes the source lines the span covers, with carets under the
+// selected characters.
+@(private = "file")
+diag_write_span :: proc(b: ^strings.Builder, manager: ^SourceManager, span: Span, style: DiagStyle) {
+	line_number := span_start_line(manager, span)
+	end_line, end_column := diag_span_end(manager, span, line_number)
+	gutter, width := diag_write_gutter(b, end_line)
+	first := source_line_text(manager, span.source, line_number)
+	start_index := min(span_start_column(manager, span) - 1, len(first))
+	if end_line == line_number {
+		diag_write_line(b, line_number, width, first, start_index, min(end_column - 1, len(first)), style.paint, style.reset)
+		return
+	}
+	diag_write_line(b, line_number, width, first, start_index, len(first), style.paint, style.reset)
+	if end_line > line_number + 1 {
+		fmt.sbprintf(b, "%s | ...\n", gutter)
+	}
+	diag_write_last_line(b, manager, span.source, end_line, end_column, width, style)
+}
+
+// diag_span_end finds the last line and column a span covers. A span that ends
+// right after a line break (an unterminated comment at the end of the file) ends
+// on the line before.
+@(private = "file")
+diag_span_end :: proc(manager: ^SourceManager, span: Span, line_number: int) -> (end_line, end_column: int) {
+	end_line = span_end_line(manager, span)
+	end_column = span_end_column(manager, span)
 	if end_column == 1 && end_line > line_number {
 		end_line -= 1
 		end_column = len(source_line_text(manager, span.source, end_line)) + 1
 	}
-	path := source_path(manager, span.source)
-	fmt.sbprintf(&b, "%s%s:%d:%d:%s %s%s%s: %s\n", bold, path, line_number, column, reset, paint, label, reset, diagnostic.message)
+	return
+}
 
-	// The gutter is as wide as the biggest line number shown.
-	width := len(fmt.tprintf("%d", end_line))
-	gutter := strings.repeat(" ", width, context.temp_allocator)
-	fmt.sbprintf(&b, "%s |\n", gutter)
+// diag_write_gutter writes the blank line above the source line, as wide as the
+// biggest line number shown, and returns it and its width.
+@(private = "file")
+diag_write_gutter :: proc(b: ^strings.Builder, end_line: int) -> (gutter: string, width: int) {
+	width = len(fmt.tprintf("%d", end_line))
+	gutter = strings.repeat(" ", width, context.temp_allocator)
+	fmt.sbprintf(b, "%s |\n", gutter)
+	return
+}
 
-	first := source_line_text(manager, span.source, line_number)
-	start_index := min(column - 1, len(first))
-	if end_line == line_number {
-		end_index := min(end_column - 1, len(first))
-		diag_write_line(&b, line_number, width, first, start_index, end_index, paint, reset)
-	} else {
-		diag_write_line(&b, line_number, width, first, start_index, len(first), paint, reset)
-		if end_line > line_number + 1 {
-			fmt.sbprintf(&b, "%s | ...\n", gutter)
-		}
-		last := source_line_text(manager, span.source, end_line)
-		// The marked part starts at the first non-blank character.
-		last_start := 0
-		for last_start < len(last) && (last[last_start] == ' ' || last[last_start] == '\t') {
-			last_start += 1
-		}
-		last_end := min(end_column - 1, len(last))
-		last_start = min(last_start, last_end)
-		diag_write_line(&b, end_line, width, last, last_start, last_end, paint, reset)
+// diag_write_last_line writes the line a multi-line span ends on. The marked
+// part starts at the first non-blank character.
+@(private = "file")
+diag_write_last_line :: proc(b: ^strings.Builder, manager: ^SourceManager, source: SourceId, line_number, end_column, width: int, style: DiagStyle) {
+	last := source_line_text(manager, source, line_number)
+	start := 0
+	for start < len(last) && (last[start] == ' ' || last[start] == '\t') {
+		start += 1
 	}
-	strings.write_byte(&b, '\n')
-	return strings.to_string(b)
+	end := min(end_column - 1, len(last))
+	diag_write_line(b, line_number, width, last, min(start, end), end, style.paint, style.reset)
 }
 
 // diag_write_line writes a numbered source line and, under it, carets for

@@ -168,6 +168,10 @@ llvm_write_module :: proc(l: ^Llvm, path: string, file_type: llvm.LLVMCodeGenFil
 		llvm.LLVMDisposeMessage(message)
 		return false
 	}
+	if text := llvm.LLVMPrintModuleToString(l.module); text != nil {
+		_ = os.write_entire_file("/tmp/dreamc.ll", transmute([]u8)string(text))
+		llvm.LLVMDisposeMessage(text)
+	}
 	error: cstring
 	if llvm.LLVMTargetMachineEmitToFile(l.machine, l.module, strings.clone_to_cstring(path, context.temp_allocator), file_type, &error) != 0 {
 		fmt.eprintfln("Error: LLVM could not write '%s': %s", path, error)

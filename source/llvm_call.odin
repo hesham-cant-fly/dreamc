@@ -43,16 +43,25 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValu
 	}
 	params := types_params(types, function_type)
 	args := ast_list(l.c.ast, expression.args)
-	values := make([]llvm.LLVMValueRef, len(args), context.temp_allocator)
+	values := make([dynamic]llvm.LLVMValueRef, 0, len(args), context.temp_allocator)
 	for arg, index in args {
 		value := llvm_value(l, arg)
 		arg_type := l.c.ast.nodes[arg].type
 		if index < len(params) && params[index] != TYPE_NONE {
-			value = llvm_convert(l, value, arg_type, params[index])
-		} else {
-			value = llvm_promote(l, value, arg_type)
+			append(&values, llvm_convert(l, value, arg_type, params[index]))
+			continue
 		}
-		values[index] = value
+		value = llvm_promote(l, value, arg_type)
+		// An aggregate handed to a variadic call goes over as one value per
+		// eightbyte, in the register of its class, which is what the ABI and gcc do
+		// with it (3.5.7); LLVM would spread a struct of two ints over two integer
+		// registers instead, and the callee would read a different place.
+		if function_type.is_variadic {
+			if count := llvm_variadic_eightbytes(l, value, arg_type, &values); count > 0 {
+				continue
+			}
+		}
+		append(&values, value)
 	}
 	result := llvm.LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
 	if l.c.ast.nodes[node].type == TYPE_VOID {
@@ -270,4 +279,33 @@ llvm_collect_cases :: proc(l: ^Llvm, stmt: NodeId, cases, labels: ^[dynamic]Node
 // one, so this only has to live until the call returns.
 clone_cstring :: proc(name: string) -> cstring {
 	return strings.clone_to_cstring(name, context.temp_allocator)
+}
+
+// llvm_variadic_eightbytes hands the eightbytes of an aggregate argument to a
+// variadic call as values of their own: an integer one as an i64 and a floating
+// point one as a double, in the order the ABI puts them in registers (3.5.7). It
+// is the count it handed over, and 0 for a value that is not passed that way.
+llvm_variadic_eightbytes :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, values: ^[dynamic]llvm.LLVMValueRef) -> int {
+	types := &l.c.pool.types
+	floating: [2]bool
+	count := va_arg_eightbytes(types, type_id, &floating)
+	if count <= 0 {
+		return 0
+	}
+	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
+	byte := llvm.LLVMInt8TypeInContext(l.ctx)
+	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("argument"))
+	llvm.LLVMBuildStore(l.builder, value, slot)
+	for k in 0 ..< count {
+		at := [1]llvm.LLVMValueRef{llvm.LLVMConstInt(i64, u64(k * 8), 0)}
+		place := llvm.LLVMBuildGEP2(l.builder, byte, slot, raw_data(at[:]), 1, clone_cstring(""))
+		eightbyte := llvm.LLVMBuildBitCast(l.builder, place, pointer, clone_cstring(""))
+		if floating[k] {
+			append(values, llvm.LLVMBuildLoad2(l.builder, llvm.LLVMDoubleTypeInContext(l.ctx), eightbyte, clone_cstring("")))
+			continue
+		}
+		append(values, llvm.LLVMBuildLoad2(l.builder, i64, eightbyte, clone_cstring("")))
+	}
+	return count
 }

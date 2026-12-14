@@ -43,21 +43,16 @@
 ** NEXT A thread-local object is a plain object in this backend, since the
    program has one thread; the other backend gives it a real thread pointer.
 
-* The x86_64 backend, found while fixing the stack arguments
-** TODO A _Complex value compared with a real one is wrong: after "c = 5.0",
-   "c != 5.0" is true in the x86-64 backend, where the LLVM backend says the two
-   are equal. The real part is stored right, so it is the comparison that reads
-   the wrong half, or reads the real as a pointer to a complex.
-** TODO A _Complex argument that does not fit in the registers crashes the program
-   with a bus error in the x86-64 backend, whether it is a variable or an
-   expression: six integers first, then the complex value in the caller's area.
-   The callee copies its sixteen bytes down from the area, so the fault is either
-   in where the caller puts them or in the slot the callee copies them into. The
-   LLVM backend passes the same program.
-** TODO A complex value on the stack area is passed as its two eightbytes, where
-   the ABI passes a _Complex double in two SSE registers. Both sides of a call
-   agree with each other, so a program that only calls itself works, but a call
-   into a library would not.
+* The x86_64 backend
+** DONE A _Complex value compared with a real one read the imaginary half at the
+   distance of the type of the comparison, which is int, and a real side of the
+   comparison had no slot to be built in, so it was written over the saved frame
+   pointer and the return address. The distance now comes from the side that is
+   complex and the slot from either side being complex.
+** TODO A complex value passed to a function goes in integer registers, where the
+   ABI passes a _Complex double in two SSE registers and a _Complex float in one.
+   Both sides of a call agree with each other, so a program that only calls itself
+   works, but a call into a library would not.
 
 * The rule by rule audit: 6.5 expressions
 ** DONE 6.5.2.1 "1[a]" is "a[1]": the tree is turned round when the index is the

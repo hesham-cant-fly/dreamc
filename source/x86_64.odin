@@ -1,0 +1,564 @@
+package main
+
+import "core:fmt"
+import "core:strings"
+
+// The x86-64 backend for Linux, System V ABI, freestanding: the program it
+// writes makes its own syscalls, it does not need a C library.
+//
+// The code is a stack machine on %rax. A binary operator evaluates its left
+// side into %rax, pushes it, evaluates the right side, and combines the two
+// with the right side in %rcx. Every value lives in a 64 bit register and is
+// widened to 64 bits when it is loaded; a store writes back only as many bytes
+// as the type has.
+//
+// A function keeps its locals in its frame, below %rbp, one 8 byte slot per
+// object rounded up to 8. Parameters are copied into their slots on entry.
+// Calls use the six integer registers %rdi %rsi %rdx %rcx %r8 %r9, and further
+// arguments go on the stack.
+//
+// Not done yet, and reported as errors instead of being compiled wrong:
+// floating point, structs passed or returned by value, variable length arrays
+// and bit-fields.
+
+// The size of a slot in the frame.
+X86_SLOT :: 8
+
+// The registers of the first six integer arguments, in order.
+X86_ARG_REGS := [6]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
+
+X86 :: struct {
+	c: ^Codegen,
+	b: ^strings.Builder,
+	// Where each local and parameter lives, as a positive offset below %rbp.
+	frame:      map[SymbolId]u64,
+	frame_size: u64,
+	// The label the body of the function jumps to for its return.
+	return_label: string,
+	// What break and continue jump to, innermost last.
+	breaks:    [dynamic]string,
+	continues: [dynamic]string,
+	// The labels of the C gotos, made on first use.
+	jumps:     map[string]string,
+	// The assembly label of every case and default of the switch being emitted.
+	case_labels: map[NodeId]string,
+}
+
+x86_64_emit :: proc(c: ^Codegen) {
+	f := X86{c = c, b = c.out}
+	defer delete(f.frame)
+	defer delete(f.jumps)
+	defer delete(f.breaks)
+	defer delete(f.continues)
+	defer delete(f.case_labels)
+	strings.write_string(f.b, "\t.text\n")
+	x86_emit_start(&f)
+	x86_emit_file(&f)
+	x86_emit_strings(&f)
+}
+
+x86_emit :: proc(f: ^X86, format: string, args: ..any) {
+	strings.write_byte(f.b, '\t')
+	fmt.sbprintf(f.b, format, ..args)
+	strings.write_byte(f.b, '\n')
+}
+
+// x86_label_line writes a label at the start of a line.
+x86_label_line :: proc(f: ^X86, label: string) {
+	fmt.sbprintf(f.b, "%s:\n", label)
+}
+
+// ---------------------------------------------------------------------------
+// The file
+// ---------------------------------------------------------------------------
+
+// x86_emit_start writes the entry point: it calls main and exits with what main
+// returned, with the exit system call.
+@(private = "file")
+x86_emit_start :: proc(f: ^X86) {
+	strings.write_string(f.b, "\t.globl _start\n")
+	x86_label_line(f, "_start")
+	x86_emit(f, "xorl %%edi, %%edi")
+	x86_emit(f, "xorl %%esi, %%esi")
+	x86_emit(f, "call main")
+	x86_emit(f, "movq %%rax, %%rdi")
+	x86_emit(f, "movq $60, %%rax")
+	x86_emit(f, "syscall")
+}
+
+@(private = "file")
+x86_emit_file :: proc(f: ^X86) {
+	unit := f.c.ast.nodes[f.c.ast.root].data.(TranslationUnit)
+	for decl in ast_list(f.c.ast, unit.decls) {
+		#partial switch data in f.c.ast.nodes[decl].data {
+		case FunctionDef:
+			x86_function(f, data)
+		case Declaration:
+			x86_global_declaration(f, data)
+		}
+	}
+}
+
+// x86_emit_strings writes the string literals the program used.
+@(private = "file")
+x86_emit_strings :: proc(f: ^X86) {
+	if len(f.c.string_labels) == 0 {
+		return
+	}
+	strings.write_string(f.b, "\t.section .rodata\n")
+	for text, label in f.c.string_labels {
+		x86_label_line(f, label)
+		strings.write_string(f.b, "\t.string \"")
+		x86_escape(f.b, text)
+		strings.write_string(f.b, "\"\n")
+	}
+}
+
+// x86_escape writes a string as the bytes of a .string directive, escaping what
+// the assembler reads as something else.
+@(private = "file")
+x86_escape :: proc(b: ^strings.Builder, text: string) {
+	for i := 0; i < len(text); i += 1 {
+		switch text[i] {
+		case '"':
+			strings.write_string(b, "\\\"")
+		case '\\':
+			strings.write_string(b, "\\\\")
+		case '\n':
+			strings.write_string(b, "\\n")
+		case '\t':
+			strings.write_string(b, "\\t")
+		case:
+			if text[i] < 0x20 || text[i] >= 0x7f {
+				fmt.sbprintf(b, "\\%03o", text[i])
+			} else {
+				strings.write_byte(b, text[i])
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Functions
+// ---------------------------------------------------------------------------
+
+@(private = "file")
+x86_function :: proc(f: ^X86, function: FunctionDef) {
+	name, has_name := declarator_name(f.c.ast, f.c.pool, function.declarator)
+	if !has_name {
+		return
+	}
+	label := pool_string(f.c.pool, name)
+	// A global variable may have switched the section.
+	strings.write_string(f.b, "\t.text\n")
+	if function.specs.storage != .Static {
+		strings.write_string(f.b, "\t.globl ")
+		strings.write_string(f.b, label)
+		strings.write_byte(f.b, '\n')
+	}
+	x86_label_line(f, label)
+	f.return_label = codegen_label(f.c, "return")
+	clear(&f.frame)
+	f.frame_size = 0
+	x86_allocate_frame(f, function)
+	x86_emit(f, "pushq %%rbp")
+	x86_emit(f, "movq %%rsp, %%rbp")
+	if f.frame_size > 0 {
+		x86_emit(f, "subq $%d, %%rsp", f.frame_size)
+	}
+	x86_spill_parameters(f, function)
+	x86_statement(f, function.body)
+	x86_label_line(f, f.return_label)
+	x86_emit(f, "movq %%rbp, %%rsp")
+	x86_emit(f, "popq %%rbp")
+	x86_emit(f, "ret")
+}
+
+// x86_allocate_frame gives every object of the function a slot in the frame.
+@(private = "file")
+x86_allocate_frame :: proc(f: ^X86, function: FunctionDef) {
+	declarator := function.declarator
+	x86_allocate_parameters(f, declarator)
+	x86_allocate_statements(f, function.body)
+	// Keep the stack 16 byte aligned, which the ABI wants at a call.
+	f.frame_size = align_up(f.frame_size, 16)
+}
+
+// x86_allocate_parameters gives the parameters of the function slots, which
+// x86_spill_parameters fills from the registers.
+@(private = "file")
+x86_allocate_parameters :: proc(f: ^X86, declarator: NodeId) {
+	node := sema_function_declarator(f.c.sema, declarator)
+	if node == NULL_NODE {
+		return
+	}
+	function := f.c.ast.nodes[node].data.(FuncDeclarator)
+	for param in ast_list(f.c.ast, function.params) {
+		param_decl := f.c.ast.nodes[param].data.(ParamDecl)
+		symbol := x86_symbol_of(f, param_decl.declarator)
+		if symbol != NO_SYMBOL {
+			x86_allocate_slot(f, symbol, param_decl.declarator)
+		}
+	}
+}
+
+// x86_allocate_statements walks the statements and gives a slot to every object
+// the block declares.
+@(private = "file")
+x86_allocate_statements :: proc(f: ^X86, stmt: NodeId) {
+	if stmt == NULL_NODE {
+		return
+	}
+	#partial switch data in f.c.ast.nodes[stmt].data {
+	case CompoundStmt:
+		for item in ast_list(f.c.ast, data.items) {
+			#partial switch inner in f.c.ast.nodes[item].data {
+			case Declaration:
+				x86_allocate_declaration(f, inner)
+			case:
+				x86_allocate_statements(f, item)
+			}
+		}
+	case IfStmt:
+		x86_allocate_statements(f, data.then_body)
+		x86_allocate_statements(f, data.else_body)
+	case SwitchStmt:
+		x86_allocate_statements(f, data.body)
+	case WhileStmt:
+		x86_allocate_statements(f, data.body)
+	case DoWhileStmt:
+		x86_allocate_statements(f, data.body)
+	case ForStmt:
+		// The init of a for is a declaration or an expression.
+		#partial switch init in f.c.ast.nodes[data.init].data {
+		case Declaration:
+			x86_allocate_declaration(f, init)
+		}
+		x86_allocate_statements(f, data.body)
+	case LabeledStmt:
+		x86_allocate_statements(f, data.body)
+	case CaseStmt:
+		x86_allocate_statements(f, data.body)
+	case DefaultStmt:
+		x86_allocate_statements(f, data.body)
+	}
+}
+
+@(private = "file")
+x86_allocate_declaration :: proc(f: ^X86, declaration: Declaration) {
+	for item in ast_list(f.c.ast, declaration.items) {
+		init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
+		symbol := x86_symbol_of(f, init_declarator.declarator)
+		if symbol != NO_SYMBOL {
+			x86_allocate_slot(f, symbol, init_declarator.declarator)
+		}
+	}
+}
+
+// x86_allocate_slot gives one object its place in the frame.
+@(private = "file")
+x86_allocate_slot :: proc(f: ^X86, symbol: SymbolId, declarator: NodeId) {
+	size := type_size(&f.c.pool.types, f.c.sema.symbols[symbol].type)
+	size = align_up(max(size, 1), X86_SLOT)
+	f.frame_size += size
+	f.frame[symbol] = f.frame_size
+	_ = declarator
+}
+
+// x86_symbol_of is the symbol a declarator declares.
+x86_symbol_of :: proc(f: ^X86, declarator: NodeId) -> SymbolId {
+	name, ok := declarator_name(f.c.ast, f.c.pool, declarator)
+	if !ok {
+		return NO_SYMBOL
+	}
+	for &symbol, id in f.c.sema.symbols {
+		if symbol.name == name && symbol.decl == declarator {
+			return SymbolId(id)
+		}
+	}
+	return NO_SYMBOL
+}
+
+// x86_spill_parameters copies the argument registers into the slots of the
+// parameters.
+@(private = "file")
+x86_spill_parameters :: proc(f: ^X86, function: FunctionDef) {
+	node := sema_function_declarator(f.c.sema, function.declarator)
+	if node == NULL_NODE {
+		return
+	}
+	declarator := f.c.ast.nodes[node].data.(FuncDeclarator)
+	index := 0
+	for param in ast_list(f.c.ast, declarator.params) {
+		param_decl := f.c.ast.nodes[param].data.(ParamDecl)
+		symbol := x86_symbol_of(f, param_decl.declarator)
+		if symbol == NO_SYMBOL {
+			continue
+		}
+		if index >= len(X86_ARG_REGS) {
+			codegen_error(f.c, param, "this backend takes at most %d arguments", len(X86_ARG_REGS))
+			return
+		}
+		x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[index])
+		x86_store_local(f, f.c.sema.symbols[symbol].type, symbol)
+		index += 1
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Statements
+// ---------------------------------------------------------------------------
+
+@(private = "file")
+x86_statement :: proc(f: ^X86, stmt: NodeId) {
+	if stmt == NULL_NODE {
+		return
+	}
+	#partial switch data in f.c.ast.nodes[stmt].data {
+	case CompoundStmt:
+		for item in ast_list(f.c.ast, data.items) {
+			x86_statement(f, item)
+		}
+	case Declaration:
+		x86_local_declaration(f, data)
+	case ExprStmt:
+		if data.expr != NULL_NODE {
+			x86_expr(f, data.expr)
+		}
+	case IfStmt:
+		x86_if(f, data)
+	case WhileStmt:
+		x86_while(f, data)
+	case DoWhileStmt:
+		x86_do_while(f, data)
+	case ForStmt:
+		x86_for(f, data)
+	case SwitchStmt:
+		x86_switch(f, data)
+	case ReturnStmt:
+		x86_return(f, data)
+	case BreakStmt:
+		if len(f.breaks) > 0 {
+			x86_emit(f, "jmp %s", f.breaks[len(f.breaks) - 1])
+		}
+	case ContinueStmt:
+		if len(f.continues) > 0 {
+			x86_emit(f, "jmp %s", f.continues[len(f.continues) - 1])
+		}
+	case GotoStmt:
+		x86_emit(f, "jmp %s", x86_jump_label(f, data.label))
+	case LabeledStmt:
+		x86_label_line(f, x86_jump_label(f, data.label))
+		x86_statement(f, data.body)
+	case CaseStmt:
+		// The switch put the label of this case here.
+		if label, ok := f.case_labels[stmt]; ok {
+			x86_label_line(f, label)
+		}
+		x86_statement(f, data.body)
+	case DefaultStmt:
+		if label, ok := f.case_labels[stmt]; ok {
+			x86_label_line(f, label)
+		}
+		x86_statement(f, data.body)
+	case StaticAssert:
+	}
+}
+
+// x86_local_declaration stores the initializer of a local object in its slot.
+@(private = "file")
+x86_local_declaration :: proc(f: ^X86, declaration: Declaration) {
+	for item in ast_list(f.c.ast, declaration.items) {
+		init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
+		if init_declarator.init == NULL_NODE {
+			continue
+		}
+		symbol := x86_symbol_of(f, init_declarator.declarator)
+		if symbol == NO_SYMBOL {
+			continue
+		}
+		x86_initializer(f, init_declarator.init, f.c.sema.symbols[symbol].type, symbol)
+	}
+}
+
+// x86_jump_label is the assembly label of a C label.
+@(private = "file")
+x86_jump_label :: proc(f: ^X86, name: string) -> string {
+	if label, ok := f.jumps[name]; ok {
+		return label
+	}
+	label := codegen_label(f.c, "goto_")
+	f.jumps[name] = label
+	return label
+}
+
+@(private = "file")
+x86_if :: proc(f: ^X86, statement: IfStmt) {
+	else_label := codegen_label(f.c, "else")
+	end_label := codegen_label(f.c, "endif")
+	x86_expr(f, statement.cond)
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jz %s", statement.else_body != NULL_NODE ? else_label : end_label)
+	x86_statement(f, statement.then_body)
+	if statement.else_body != NULL_NODE {
+		x86_emit(f, "jmp %s", end_label)
+		x86_label_line(f, else_label)
+		x86_statement(f, statement.else_body)
+	}
+	x86_label_line(f, end_label)
+}
+
+@(private = "file")
+x86_while :: proc(f: ^X86, statement: WhileStmt) {
+	start := codegen_label(f.c, "while")
+	end := codegen_label(f.c, "endwhile")
+	x86_label_line(f, start)
+	x86_expr(f, statement.cond)
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jz %s", end)
+	x86_push_loop(f, end, start)
+	x86_statement(f, statement.body)
+	x86_pop_loop(f)
+	x86_emit(f, "jmp %s", start)
+	x86_label_line(f, end)
+}
+
+@(private = "file")
+x86_do_while :: proc(f: ^X86, statement: DoWhileStmt) {
+	start := codegen_label(f.c, "do")
+	again := codegen_label(f.c, "dowhile")
+	end := codegen_label(f.c, "enddo")
+	x86_label_line(f, start)
+	x86_push_loop(f, end, again)
+	x86_statement(f, statement.body)
+	x86_pop_loop(f)
+	x86_label_line(f, again)
+	x86_expr(f, statement.cond)
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jnz %s", start)
+	x86_label_line(f, end)
+}
+
+@(private = "file")
+x86_for :: proc(f: ^X86, statement: ForStmt) {
+	start := codegen_label(f.c, "for")
+	step := codegen_label(f.c, "forstep")
+	end := codegen_label(f.c, "endfor")
+	x86_statement(f, statement.init)
+	x86_label_line(f, start)
+	if statement.cond != NULL_NODE {
+		x86_expr(f, statement.cond)
+		x86_emit(f, "testq %%rax, %%rax")
+		x86_emit(f, "jz %s", end)
+	}
+	x86_push_loop(f, end, step)
+	x86_statement(f, statement.body)
+	x86_pop_loop(f)
+	x86_label_line(f, step)
+	if statement.step != NULL_NODE {
+		x86_expr(f, statement.step)
+	}
+	x86_emit(f, "jmp %s", start)
+	x86_label_line(f, end)
+}
+
+@(private = "file")
+x86_push_loop :: proc(f: ^X86, break_label, continue_label: string) {
+	append(&f.breaks, break_label)
+	append(&f.continues, continue_label)
+}
+
+@(private = "file")
+x86_pop_loop :: proc(f: ^X86) {
+	pop(&f.breaks)
+	pop(&f.continues)
+}
+
+@(private = "file")
+x86_return :: proc(f: ^X86, statement: ReturnStmt) {
+	if statement.value != NULL_NODE {
+		x86_expr(f, statement.value)
+	}
+	x86_emit(f, "jmp %s", f.return_label)
+}
+
+// x86_switch compares the condition with every case label and jumps to the
+// matching body, then runs the bodies in order so that a case without a break
+// falls into the next one.
+@(private = "file")
+x86_switch :: proc(f: ^X86, statement: SwitchStmt) {
+	end := codegen_label(f.c, "endswitch")
+	cases := x86_switch_cases(f, statement.body)
+	x86_expr(f, statement.cond)
+	for entry in cases.entries {
+		x86_emit(f, "cmpq $%d, %%rax", entry.value)
+		x86_emit(f, "je %s", entry.label)
+	}
+	x86_emit(f, "jmp %s", cases.default_label if cases.has_default else end)
+	append(&f.breaks, end)
+	x86_statement(f, statement.body)
+	pop(&f.breaks)
+	x86_label_line(f, end)
+}
+
+SwitchEntry :: struct {
+	value: i64,
+	label: string,
+}
+
+SwitchCases :: struct {
+	entries:       [dynamic]SwitchEntry,
+	default_label: string,
+	has_default:   bool,
+}
+
+// x86_switch_cases gives every case label of a switch body its own label, in
+// the order they appear.
+@(private = "file")
+x86_switch_cases :: proc(f: ^X86, body: NodeId) -> SwitchCases {
+	cases: SwitchCases
+	cases.entries = make([dynamic]SwitchEntry)
+	x86_collect_cases(f, body, &cases)
+	return cases
+}
+
+@(private = "file")
+x86_collect_cases :: proc(f: ^X86, stmt: NodeId, cases: ^SwitchCases) {
+	if stmt == NULL_NODE {
+		return
+	}
+	#partial switch data in f.c.ast.nodes[stmt].data {
+	case CompoundStmt:
+		for item in ast_list(f.c.ast, data.items) {
+			x86_collect_cases(f, item, cases)
+		}
+	case CaseStmt:
+		value, ok := sema_constant(f.c.sema, data.value)
+		if !ok {
+			codegen_error(f.c, data.value, "a case label must be an integer constant")
+		}
+		label := codegen_label(f.c, "case")
+		append(&cases.entries, SwitchEntry{value = value, label = label})
+		f.case_labels[stmt] = label
+		x86_collect_cases(f, data.body, cases)
+	case DefaultStmt:
+		label := codegen_label(f.c, "default")
+		cases.default_label = label
+		cases.has_default = true
+		f.case_labels[stmt] = label
+		x86_collect_cases(f, data.body, cases)
+	case IfStmt:
+		x86_collect_cases(f, data.then_body, cases)
+		x86_collect_cases(f, data.else_body, cases)
+	case WhileStmt:
+		x86_collect_cases(f, data.body, cases)
+	case DoWhileStmt:
+		x86_collect_cases(f, data.body, cases)
+	case ForStmt:
+		x86_collect_cases(f, data.body, cases)
+	case SwitchStmt:
+		x86_collect_cases(f, data.body, cases)
+	case LabeledStmt:
+		x86_collect_cases(f, data.body, cases)
+	}
+}

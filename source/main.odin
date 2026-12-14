@@ -24,8 +24,7 @@ main :: proc() {
 	case .Preprocess:
 		os.exit(command_preprocess(options.files[0], options.include_dirs))
 	case .Compile:
-		fmt.eprintln("Error: compiling is not implemented yet")
-		os.exit(1)
+		os.exit(command_compile(options))
 	}
 }
 
@@ -181,6 +180,91 @@ command_check :: proc(path: string, include_dirs: []string) -> int {
 	sema: Sema
 	if !sema_check(&sema, &ast, &front.pool, &front.diags) {
 		diag_abort_if_errors(&front.diags)
+		return 1
+	}
+	return 0
+}
+
+// command_compile compiles the file into an executable, or prints its assembly
+// with -S. It returns the exit code.
+command_compile :: proc(options: Options) -> int {
+	target_name := options.target == "" ? DEFAULT_TARGET : options.target
+	target, known := target_find(target_name)
+	if !known {
+		fmt.eprintfln("Error: unknown target '%s', the targets are %s", target_name, target_names())
+		return 2
+	}
+	output := options.output == "" ? "a.out" : options.output
+
+	front: Front
+	if !front_init(&front, options.files[0]) {
+		return 1
+	}
+	defer front_destroy(&front)
+
+	pp: Preprocessor
+	pp_init(&pp, &front.diags, front.id, &front.pool)
+	pp.include_dirs = options.include_dirs
+	defer pp_destroy(&pp)
+
+	ast: Ast
+	ast_init(&ast)
+	defer ast_destroy(&ast)
+
+	parser: Parser
+	parser_init(&parser, &pp, &ast)
+	defer parser_destroy(&parser)
+	if !parser_parse(&parser) {
+		diag_abort_if_errors(&front.diags)
+		return 1
+	}
+
+	sema: Sema
+	if !sema_run(&sema, &ast, &front.pool, &front.diags) {
+		sema_destroy(&sema)
+		diag_abort_if_errors(&front.diags)
+		return 1
+	}
+	defer sema_destroy(&sema)
+
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out)
+	if diag_has_errors(&front.diags) {
+		diag_abort_if_errors(&front.diags)
+		return 1
+	}
+	assembly := strings.to_string(out)
+	if options.assembly {
+		fmt.print(assembly)
+		return 0
+	}
+	return assemble_and_link(assembly, output)
+}
+
+// assemble_and_link writes the assembly to a file, asks the system assembler and
+// linker to turn it into an executable, and removes the assembly again.
+assemble_and_link :: proc(assembly, output: string) -> int {
+	source := fmt.tprintf("%s.s", output)
+	if err := os.write_entire_file(source, assembly); err != nil {
+		fmt.eprintfln("Error: can't write '%s': %v", source, err)
+		return 1
+	}
+	defer os.remove(source)
+	// A freestanding program: no C library, its own entry point.
+	command := []string{"cc", "-nostdlib", "-static", "-o", output, source}
+	process, start_err := os.process_start({command = command, stdout = os.stdout, stderr = os.stderr})
+	if start_err != nil {
+		fmt.eprintfln("Error: can't run %s: %v", command[0], start_err)
+		return 1
+	}
+	state, wait_err := os.process_wait(process)
+	if wait_err != nil {
+		fmt.eprintfln("Error: %s failed: %v", command[0], wait_err)
+		return 1
+	}
+	if !state.success {
+		fmt.eprintln("Error: assembling or linking failed")
 		return 1
 	}
 	return 0

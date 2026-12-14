@@ -89,6 +89,7 @@ sema_ident_expr :: proc(s: ^Sema, node: NodeId, expression: IdentExpr) -> TypeId
 		sema_error(s, node, "'%s' is not declared", expression.name)
 		return TYPE_INT
 	}
+	s.ast.nodes[node].symbol = symbol
 	data := s.symbols[symbol]
 	#partial switch data.kind {
 	case .Typedef:

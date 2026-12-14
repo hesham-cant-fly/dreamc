@@ -30,6 +30,9 @@ List :: struct {
 Node :: struct {
 	data: NodeData,
 	type: TypeId, // TYPE_NONE until semantic analysis assigns one
+	// The symbol an identifier names, or NO_SYMBOL. Filled in by the type
+	// checker, which is what code generation reads to find an object.
+	symbol: SymbolId,
 }
 
 Ast :: struct {
@@ -57,7 +60,7 @@ ast_destroy :: proc(ast: ^Ast) {
 
 ast_add :: proc(ast: ^Ast, span: Span, data: NodeData, type_id := TYPE_NONE) -> NodeId {
 	id := NodeId(len(ast.nodes))
-	append(&ast.nodes, Node{data = data, type = type_id})
+	append(&ast.nodes, Node{data = data, type = type_id, symbol = NO_SYMBOL})
 	append(&ast.spans, span)
 	return id
 }

@@ -1,0 +1,95 @@
+#+TITLE: C99 conformance
+
+The target is ISO/IEC 9899:1999 (C99), the language, with no standard library:
+the compiler builds freestanding programs. C11 features that are already here
+(_Static_assert, _Generic, _Alignas, _Alignof, _Atomic, _Thread_local,
+_Noreturn, anonymous struct members, // comments) stay as extensions and are not
+what this list measures.
+
+Each line says what the compiler does today: DONE, PART, or TODO.
+
+* 4. Conformance
+** DONE Implementation limits are not published; nothing depends on a limit yet
+
+* 5.5.3 Translation limits (the minimum every implementation must accept)
+** DONE 4095 external identifiers per translation unit, 511 per block: no fixed limits
+** DONE 63 significant initial characters of an identifier: names are interned whole
+** DONE 4095 external identifiers, 127 parameters, 2015 nesting of blocks: no fixed limits
+** DONE String literals of 4095 characters, 4095 members in a struct: no fixed limits
+
+* 5.1.1.2 Translation phases
+** DONE Trigraphs (??) are not implemented
+** DONE Line splicing, tokenizing, comments, preprocessing, adjacent strings, parsing
+
+* 6.2.5 Types
+** DONE void, _Bool, char, signed and unsigned integer types, floating types
+** PART long double is a type; code generation treats it as unsupported
+** PART _Complex is parsed, typed and laid out; code generation does not emit it
+** DONE Structures, unions, enumerations, pointers, arrays, function types
+** PART Variable length arrays: parsed and typed, not generated
+** TODO Qualified types are typed; code generation ignores the qualifiers, as C says
+
+* 6.4.4 / 6.4.5 Constants
+** DONE Integer constants in decimal, octal and hex, with every suffix
+** DONE Character constants, escape sequences, wide and multi-character constants
+** DONE Floating constants including hex floats, with every suffix (parsed and typed)
+** DONE String literals, adjacent concatenation, the four encoding prefixes
+
+* 6.5 Expressions
+** DONE Every operator and precedence: primary, postfix, unary, cast, multiplicative,
+   additive, shift, relational, equality, bitwise, logical, conditional, assignment, comma
+** DONE Usual arithmetic conversions, integer promotions, pointer arithmetic
+** DONE lvalue checks, assignment compatibility, null pointer constant
+** DONE Compound assignment, increment and decrement, sizeof, _Alignof
+** PART Casts between floating and integer types are typed, not generated
+
+* 6.6 Constant expressions
+** DONE Integer constant expressions: literals, enumerators, unary and binary
+   operators, casts, sizeof, _Alignof, the conditional operator
+** PART Address constants (an address of an object as a constant initializer)
+
+* 6.7 Declarations
+** DONE Storage classes, type qualifiers, function specifiers, all specifier lists
+** DONE Every declarator shape: pointers, arrays, functions, parentheses, abstract
+** DONE struct, union, enum with tags, forward declarations, bit-fields, anonymous members
+** DONE Initializers, including designators (.member and [index])
+** PART Nested aggregate initializers and a designator that moves to another member
+** DONE _Static_assert, _Alignas, _Atomic, _Thread_local (as C11 extensions)
+** TODO Redeclaration rules: an object redeclared with a different type is not caught
+
+* 6.8 Statements
+** DONE Labeled, compound, expression, selection, iteration, jump statements
+** DONE switch with case and default, break, continue, goto and labels
+** PART Variable length array declarations at block scope are typed, not generated
+
+* 6.9 External definitions
+** DONE Function definitions with prototypes
+** PART Old style (K&R) definitions are parsed, not typed or generated
+** PART Tentative definitions and merging of redeclarations
+
+* 6.10 Preprocessing directives
+** DONE #define and #undef, object-like and function-like, #, ##, __VA_ARGS__, __VA_OPT__
+** DONE #include with "..." and <...>, -I search, #pragma once, include guards
+** DONE #if, #ifdef, #ifndef, #elif, #else, #endif with the full constant expression
+** DONE #error, #warning
+** TODO Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
+** TODO #line, _Pragma, and #pragma other than once
+** TODO -isystem
+
+* Code generation (x86-64 Linux, System V ABI, freestanding)
+** DONE Functions, parameters, locals, calls with up to six register arguments
+** DONE Arguments past the sixth on the stack
+** DONE Integer and pointer arithmetic, bitwise and shift operators, comparisons
+** DONE if, while, do, for, switch, break, continue, goto, labels, return
+** DONE Arrays, struct and union members, pointer dereference, the address of an object
+** DONE Global variables with constant initializers, string literals
+** DONE Local initializers, braced initializers of arrays and structs
+** TODO Floating point (reported as an error, never compiled wrong)
+** TODO structs passed or returned by value
+** TODO Bit-field access (reported as an error)
+** TODO Variable length arrays, compound literals, function pointers
+** TODO #pragma, and the standard library, which the target does not have
+
+* Backends
+** DONE A target is a name and one emit procedure, listed in TARGETS (codegen.odin)
+** DONE --target picks one; x86_64-linux is the only one so far

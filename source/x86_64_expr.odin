@@ -1,0 +1,708 @@
+package main
+
+import "core:fmt"
+import "core:strings"
+
+// Expressions and initializers of the x86-64 backend. Every expression leaves
+// its value in %rax, widened to 64 bits; x86_addr leaves the address of an
+// object in %rax.
+
+// ---------------------------------------------------------------------------
+// Loading and storing
+// ---------------------------------------------------------------------------
+
+// x86_load reads the object at the address in %rax into %rax, widened.
+x86_load :: proc(f: ^X86, type_id: TypeId) {
+	types := &f.c.pool.types
+	size := type_size(types, type_id)
+	signed := x86_is_signed(types, type_id)
+	switch size {
+	case 1:
+		x86_emit(f, signed ? "movsbq (%%rax), %%rax" : "movzbq (%%rax), %%rax")
+	case 2:
+		x86_emit(f, signed ? "movswq (%%rax), %%rax" : "movzwq (%%rax), %%rax")
+	case 4:
+		x86_emit(f, signed ? "movslq (%%rax), %%rax" : "movl (%%rax), %%eax")
+	case:
+		x86_emit(f, "movq (%%rax), %%rax")
+	}
+}
+
+// x86_store writes the value in %rax to the object at the address in %rcx.
+x86_store :: proc(f: ^X86, type_id: TypeId) {
+	size := type_size(&f.c.pool.types, type_id)
+	switch size {
+	case 1:
+		x86_emit(f, "movb %%al, (%%rcx)")
+	case 2:
+		x86_emit(f, "movw %%ax, (%%rcx)")
+	case 4:
+		x86_emit(f, "movl %%eax, (%%rcx)")
+	case:
+		x86_emit(f, "movq %%rax, (%%rcx)")
+	}
+}
+
+// x86_store_local writes the value in %rax to the slot of a local.
+x86_store_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
+	offset := f.frame[symbol]
+	size := type_size(&f.c.pool.types, type_id)
+	switch size {
+	case 1:
+		x86_emit(f, "movb %%al, -%d(%%rbp)", offset)
+	case 2:
+		x86_emit(f, "movw %%ax, -%d(%%rbp)", offset)
+	case 4:
+		x86_emit(f, "movl %%eax, -%d(%%rbp)", offset)
+	case:
+		x86_emit(f, "movq %%rax, -%d(%%rbp)", offset)
+	}
+}
+
+// x86_load_local reads the slot of a local into %rax.
+x86_load_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
+	offset := f.frame[symbol]
+	types := &f.c.pool.types
+	size := type_size(types, type_id)
+	signed := x86_is_signed(types, type_id)
+	switch size {
+	case 1:
+		x86_emit(f, signed ? "movsbq -%d(%%rbp), %%rax" : "movzbq -%d(%%rbp), %%rax", offset)
+	case 2:
+		x86_emit(f, signed ? "movswq -%d(%%rbp), %%rax" : "movzwq -%d(%%rbp), %%rax", offset)
+	case 4:
+		x86_emit(f, signed ? "movslq -%d(%%rbp), %%rax" : "movl -%d(%%rbp), %%eax", offset)
+	case:
+		x86_emit(f, "movq -%d(%%rbp), %%rax", offset)
+	}
+}
+
+// x86_is_signed reports whether a type holds signed values, which is what
+// decides between a sign extending and a zero extending load.
+x86_is_signed :: proc(types: ^Types, type_id: TypeId) -> bool {
+	#partial switch data in types_get(types, type_id).data {
+	case IntType:
+		return data.is_signed
+	case BoolType:
+		return false
+	case PointerType, ArrayType, FunctionType:
+		return false
+	}
+	return true
+}
+
+// ---------------------------------------------------------------------------
+// Addresses
+// ---------------------------------------------------------------------------
+
+// x86_addr computes the address of an object into %rax.
+x86_addr :: proc(f: ^X86, node: NodeId) {
+	#partial switch data in f.c.ast.nodes[node].data {
+	case IdentExpr:
+		x86_ident_addr(f, node, data)
+		return
+	case IndexExpr:
+		x86_index_addr(f, node, data)
+		return
+	case MemberExpr:
+		x86_member_addr(f, node, data)
+		return
+	case UnaryExpr:
+		if data.op == .Deref {
+			x86_expr(f, data.operand)
+			return
+		}
+	case ParenExpr:
+		x86_addr(f, data.inner)
+		return
+	case CompoundLiteral:
+		codegen_error(f.c, node, "compound literals are not supported by this backend yet")
+		return
+	}
+	codegen_error(f.c, node, "this is not an object that has an address")
+	x86_emit(f, "xorq %%rax, %%rax")
+}
+
+x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
+	symbol := f.c.ast.nodes[node].symbol
+	if symbol != NO_SYMBOL && symbol in f.frame {
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.frame[symbol])
+		return
+	}
+	// A global variable, a string literal or a function: its name is its label.
+	x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
+}
+
+x86_index_addr :: proc(f: ^X86, node: NodeId, expression: IndexExpr) {
+	array_type := f.c.ast.nodes[expression.array].type
+	element := x86_element_type(&f.c.pool.types, array_type)
+	size := type_size(&f.c.pool.types, element)
+	// The address of the array itself, which is the pointer it decays to.
+	if type_is_array(&f.c.pool.types, array_type) {
+		x86_addr(f, expression.array)
+	} else {
+		x86_expr(f, expression.array)
+	}
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, expression.index)
+	if size != 1 {
+		x86_emit(f, "imulq $%d, %%rax", size)
+	}
+	x86_emit(f, "popq %%rcx")
+	x86_emit(f, "addq %%rcx, %%rax")
+	_ = node
+}
+
+// x86_element_type is the type an index of an array or pointer selects.
+x86_element_type :: proc(types: ^Types, type_id: TypeId) -> TypeId {
+	#partial switch data in types_get(types, type_id).data {
+	case PointerType:
+		return data.pointee
+	case ArrayType:
+		return data.element
+	}
+	return TYPE_INT
+}
+
+// x86_member_addr is the address of a member: the object plus the offset of the
+// member in it.
+x86_member_addr :: proc(f: ^X86, node: NodeId, expression: MemberExpr) {
+	types := &f.c.pool.types
+	object_type := f.c.ast.nodes[expression.object].type
+	if expression.is_arrow {
+		x86_expr(f, expression.object)
+		object_type = x86_element_type(types, object_type)
+	} else {
+		x86_addr(f, expression.object)
+	}
+	record, ok := types_get(types, object_type).data.(RecordType)
+	if !ok {
+		codegen_error(f.c, node, "this is not a struct or union")
+		return
+	}
+	name := pool_intern_string(f.c.pool, expression.name)
+	for field, index in types_fields(types, record) {
+		if field.name == name {
+			offset := field_offset(types, record, index)
+			if offset > 0 {
+				x86_emit(f, "addq $%d, %%rax", offset)
+			}
+			return
+		}
+	}
+	codegen_error(f.c, node, "there is no member named '%s'", expression.name)
+}
+
+// ---------------------------------------------------------------------------
+// Expressions
+// ---------------------------------------------------------------------------
+
+// x86_expr writes the code of an expression, leaving its value in %rax.
+x86_expr :: proc(f: ^X86, node: NodeId) {
+	if node == NULL_NODE {
+		return
+	}
+	#partial switch data in f.c.ast.nodes[node].data {
+	case IdentExpr:
+		x86_ident_expr(f, node, data)
+	case IntLiteral:
+		x86_emit(f, "movq $%d, %%rax", i64(data.value))
+	case CharLiteral:
+		x86_emit(f, "movq $%d, %%rax", data.value)
+	case FloatLiteral:
+		codegen_error(f.c, node, "floating point is not supported by this backend yet")
+	case StringLiteral:
+		label := codegen_string_label(f.c, data.value)
+		x86_emit(f, "leaq %s(%%rip), %%rax", label)
+	case ParenExpr:
+		x86_expr(f, data.inner)
+	case IndexExpr, MemberExpr:
+		x86_addr(f, node)
+		x86_load(f, f.c.ast.nodes[node].type)
+	case UnaryExpr:
+		x86_unary(f, node, data)
+	case CastExpr:
+		x86_expr(f, data.operand)
+		x86_convert(f, f.c.ast.nodes[data.operand].type, f.c.ast.nodes[node].type)
+	case BinaryExpr:
+		x86_binary(f, node, data)
+	case AssignExpr:
+		x86_assign(f, node, data)
+	case CondExpr:
+		x86_cond(f, data)
+	case CommaExpr:
+		for item in ast_list(f.c.ast, data.exprs) {
+			x86_expr(f, item)
+		}
+	case CallExpr:
+		x86_call(f, node, data)
+	case SizeofExpr:
+		x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, f.c.ast.nodes[data.operand].type))
+	case SizeofTypeExpr:
+		type_id := sema_type_name_type(f.c.sema, data.type)
+		x86_emit(f, "movq $%d, %%rax", type_size(&f.c.pool.types, type_id))
+	case AlignofExpr:
+		type_id := sema_type_name_type(f.c.sema, data.type)
+		x86_emit(f, "movq $%d, %%rax", type_align(&f.c.pool.types, type_id))
+	case:
+		codegen_error(f.c, node, "this expression is not supported by this backend yet")
+	}
+}
+
+x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
+	symbol := f.c.ast.nodes[node].symbol
+	type_id := f.c.ast.nodes[node].type
+	// A function name is its address.
+	if symbol != NO_SYMBOL && f.c.sema.symbols[symbol].kind == .Function {
+		x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
+		return
+	}
+	if type_is_array(&f.c.pool.types, type_id) {
+		x86_ident_addr(f, node, expression)
+		return
+	}
+	if symbol != NO_SYMBOL && symbol in f.frame {
+		x86_load_local(f, type_id, symbol)
+		return
+	}
+	x86_emit(f, "leaq %s(%%rip), %%rax", expression.name)
+	x86_load(f, type_id)
+}
+
+// x86_convert turns the value in %rax from one type into another: a widening or
+// narrowing of an integer, and nothing at all for a pointer.
+x86_convert :: proc(f: ^X86, from, to: TypeId) {
+	types := &f.c.pool.types
+	size := type_size(types, to)
+	if type_is_pointer(types, to) || type_is_pointer(types, from) {
+		return
+	}
+	switch size {
+	case 1:
+		x86_emit(f, x86_is_signed(types, to) ? "movsbq %%al, %%rax" : "movzbq %%al, %%rax")
+	case 2:
+		x86_emit(f, x86_is_signed(types, to) ? "movswq %%ax, %%rax" : "movzwq %%ax, %%rax")
+	case 4:
+		x86_emit(f, x86_is_signed(types, to) ? "movslq %%eax, %%rax" : "movl %%eax, %%eax")
+	}
+}
+
+x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
+	types := &f.c.pool.types
+	#partial switch expression.op {
+	case .AddressOf:
+		x86_addr(f, expression.operand)
+	case .Deref:
+		x86_expr(f, expression.operand)
+		if type_size(types, f.c.ast.nodes[node].type) > 0 {
+			x86_load(f, f.c.ast.nodes[node].type)
+		}
+	case .Plus:
+		x86_expr(f, expression.operand)
+	case .Minus:
+		x86_expr(f, expression.operand)
+		x86_emit(f, "negq %%rax")
+	case .BitNot:
+		x86_expr(f, expression.operand)
+		x86_emit(f, "notq %%rax")
+	case .LogicalNot:
+		x86_expr(f, expression.operand)
+		x86_emit(f, "testq %%rax, %%rax")
+		x86_emit(f, "sete %%al")
+		x86_emit(f, "movzbq %%al, %%rax")
+	case .PreIncrement, .PreDecrement, .PostIncrement, .PostDecrement:
+		x86_inc_dec(f, node, expression)
+	}
+}
+
+// x86_inc_dec writes ++ and --, which change the object and give back either
+// its old value (postfix) or its new one (prefix).
+x86_inc_dec :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
+	type_id := f.c.ast.nodes[node].type
+	// A pointer steps by whole elements, anything else by one.
+	step: u64 = 1
+	if type_is_pointer(&f.c.pool.types, type_id) {
+		step = type_size(&f.c.pool.types, x86_element_type(&f.c.pool.types, type_id))
+	}
+	x86_addr(f, expression.operand)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_load(f, type_id)
+	postfix := expression.op == .PostIncrement || expression.op == .PostDecrement
+	if postfix {
+		x86_emit(f, "movq %%rax, %%rdx")
+	}
+	increment := expression.op == .PreIncrement || expression.op == .PostIncrement
+	if increment {
+		x86_emit(f, "addq $%d, %%rax", step)
+	} else {
+		x86_emit(f, "subq $%d, %%rax", step)
+	}
+	x86_store(f, type_id)
+	if postfix {
+		x86_emit(f, "movq %%rdx, %%rax")
+	}
+}
+
+x86_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
+	types := &f.c.pool.types
+	#partial switch expression.op {
+	case .LogicalAnd:
+		x86_logical(f, expression, false)
+		return
+	case .LogicalOr:
+		x86_logical(f, expression, true)
+		return
+	}
+	x86_expr(f, expression.left)
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, expression.right)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "popq %%rax")
+	operand_type := f.c.ast.nodes[expression.left].type
+	unsigned := !x86_is_signed(types, operand_type)
+	pointer := type_is_pointer(types, operand_type)
+	#partial switch expression.op {
+	case .Add:
+		if pointer {
+			// Pointer arithmetic steps by whole elements.
+			step := type_size(types, x86_element_type(types, operand_type))
+			if step != 1 {
+				x86_emit(f, "imulq $%d, %%rcx", step)
+			}
+		}
+		x86_emit(f, "addq %%rcx, %%rax")
+	case .Sub:
+		if pointer && type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
+			x86_emit(f, "subq %%rcx, %%rax")
+			x86_emit(f, "movq $%d, %%rcx", type_size(types, x86_element_type(types, operand_type)))
+			x86_emit(f, "cqto")
+			x86_emit(f, "idivq %%rcx")
+		} else {
+			x86_emit(f, "subq %%rcx, %%rax")
+		}
+	case .Mul:
+		x86_emit(f, "imulq %%rcx, %%rax")
+	case .Div:
+		x86_emit(f, "movq %%rcx, %%r8")
+		if unsigned {
+			x86_emit(f, "xorq %%rdx, %%rdx")
+			x86_emit(f, "divq %%r8")
+		} else {
+			x86_emit(f, "cqto")
+			x86_emit(f, "idivq %%r8")
+		}
+	case .Mod:
+		x86_emit(f, "movq %%rcx, %%r8")
+		if unsigned {
+			x86_emit(f, "xorq %%rdx, %%rdx")
+			x86_emit(f, "divq %%r8")
+		} else {
+			x86_emit(f, "cqto")
+			x86_emit(f, "idivq %%r8")
+		}
+		x86_emit(f, "movq %%rdx, %%rax")
+	case .BitAnd:
+		x86_emit(f, "andq %%rcx, %%rax")
+	case .BitOr:
+		x86_emit(f, "orq %%rcx, %%rax")
+	case .BitXor:
+		x86_emit(f, "xorq %%rcx, %%rax")
+	case .ShiftLeft:
+		x86_emit(f, "shlq %%cl, %%rax")
+	case .ShiftRight:
+		x86_emit(f, unsigned ? "shrq %%cl, %%rax" : "sarq %%cl, %%rax")
+	case .Equal, .NotEqual, .Less, .Greater, .LessEqual, .GreaterEqual:
+		x86_emit(f, "cmpq %%rcx, %%rax")
+		x86_emit(f, "%s %%al", x86_condition_code(expression.op, unsigned))
+		x86_emit(f, "movzbq %%al, %%rax")
+	}
+	_ = node
+}
+
+// x86_condition_code is the setcc instruction a comparison uses.
+x86_condition_code :: proc(op: BinaryOp, unsigned: bool) -> string {
+	#partial switch op {
+	case .Equal:
+		return "sete"
+	case .NotEqual:
+		return "setne"
+	case .Less:
+		return unsigned ? "setb" : "setl"
+	case .Greater:
+		return unsigned ? "seta" : "setg"
+	case .LessEqual:
+		return unsigned ? "setbe" : "setle"
+	case .GreaterEqual:
+		return unsigned ? "setae" : "setge"
+	}
+	return "sete"
+}
+
+// x86_logical writes && and ||, which stop as soon as the answer is known.
+x86_logical :: proc(f: ^X86, expression: BinaryExpr, is_or: bool) {
+	short := codegen_label(f.c, is_or ? "or" : "and")
+	end := codegen_label(f.c, is_or ? "end_or" : "end_and")
+	x86_expr(f, expression.left)
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, is_or ? "jnz %s" : "jz %s", short)
+	x86_expr(f, expression.right)
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, is_or ? "jnz %s" : "jz %s", short)
+	x86_emit(f, "movq $%d, %%rax", is_or ? 0 : 1)
+	x86_emit(f, "jmp %s", end)
+	x86_label_line(f, short)
+	x86_emit(f, "movq $%d, %%rax", is_or ? 1 : 0)
+	x86_label_line(f, end)
+}
+
+x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
+	type_id := f.c.ast.nodes[node].type
+	if expression.op != .Assign {
+		x86_compound_assign(f, node, expression, type_id)
+		return
+	}
+	x86_addr(f, expression.target)
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, expression.value)
+	x86_emit(f, "popq %%rcx")
+	x86_store(f, type_id)
+}
+
+// x86_compound_assign writes "a += b" and its relatives: the value of the
+// target is read, combined with the right side and stored back.
+x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_id: TypeId) {
+	x86_addr(f, expression.target)
+	x86_emit(f, "pushq %%rax")
+	x86_load(f, type_id)
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, expression.value)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "popq %%rax")
+	unsigned := !x86_is_signed(&f.c.pool.types, type_id)
+	step := type_size(&f.c.pool.types, x86_element_type(&f.c.pool.types, type_id))
+	#partial switch expression.op {
+	case .AddAssign:
+		x86_emit(f, "addq %%rcx, %%rax")
+	case .SubAssign:
+		x86_emit(f, "subq %%rcx, %%rax")
+	case .MulAssign:
+		x86_emit(f, "imulq %%rcx, %%rax")
+	case .DivAssign, .ModAssign:
+		x86_emit(f, "movq %%rcx, %%r8")
+		if unsigned {
+			x86_emit(f, "xorq %%rdx, %%rdx")
+			x86_emit(f, "divq %%r8")
+		} else {
+			x86_emit(f, "cqto")
+			x86_emit(f, "idivq %%r8")
+		}
+		if expression.op == .ModAssign {
+			x86_emit(f, "movq %%rdx, %%rax")
+		}
+	case .ShiftLeftAssign:
+		x86_emit(f, "shlq %%cl, %%rax")
+	case .ShiftRightAssign:
+		x86_emit(f, unsigned ? "shrq %%cl, %%rax" : "sarq %%cl, %%rax")
+	case .BitAndAssign:
+		x86_emit(f, "andq %%rcx, %%rax")
+	case .BitOrAssign:
+		x86_emit(f, "orq %%rcx, %%rax")
+	case .BitXorAssign:
+		x86_emit(f, "xorq %%rcx, %%rax")
+	case .Assign:
+	}
+	x86_emit(f, "popq %%rcx")
+	x86_store(f, type_id)
+	_ = step
+}
+
+x86_cond :: proc(f: ^X86, expression: CondExpr) {
+	else_label := codegen_label(f.c, "cond_else")
+	end := codegen_label(f.c, "cond_end")
+	x86_expr(f, expression.cond)
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jz %s", else_label)
+	x86_expr(f, expression.then_expr)
+	x86_emit(f, "jmp %s", end)
+	x86_label_line(f, else_label)
+	x86_expr(f, expression.else_expr)
+	x86_label_line(f, end)
+}
+
+// x86_call writes a call: the arguments go right to left, so that the ones that
+// do not fit in a register end up in the right order on the stack, then the
+// first six are popped into their registers.
+x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
+	args := ast_list(f.c.ast, expression.args)
+	stack_args := max(len(args) - len(X86_ARG_REGS), 0)
+	if stack_args % 2 == 1 {
+		// Keep the stack 16 byte aligned at the call.
+		x86_emit(f, "subq $8, %%rsp")
+	}
+	index := len(args)
+	for index > 0 {
+		index -= 1
+		x86_expr(f, args[index])
+		x86_emit(f, "pushq %%rax")
+	}
+	for register, i in X86_ARG_REGS {
+		if i >= len(args) {
+			break
+		}
+		x86_emit(f, "popq %s", register)
+	}
+	x86_emit(f, "call %s", x86_callee_name(f, expression.callee))
+	if stack_args > 0 {
+		x86_emit(f, "addq $%d, %%rsp", stack_args * 8)
+	}
+	if stack_args % 2 == 1 {
+		x86_emit(f, "addq $8, %%rsp")
+	}
+	_ = node
+}
+
+// x86_callee_name is the symbol a call goes to. Only direct calls to a named
+// function are supported for now.
+x86_callee_name :: proc(f: ^X86, callee: NodeId) -> string {
+	inner := callee
+	for {
+		#partial switch data in f.c.ast.nodes[inner].data {
+		case ParenExpr:
+			inner = data.inner
+			continue
+		case IdentExpr:
+			return data.name
+		}
+		break
+	}
+	codegen_error(f.c, callee, "only a call to a named function is supported by this backend yet")
+	return "main"
+}
+
+// ---------------------------------------------------------------------------
+// Initializers
+// ---------------------------------------------------------------------------
+
+// x86_initializer stores the initializer of a local object in its slot. A
+// braced initializer fills the object member by member.
+x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId) {
+	init_list, is_list := f.c.ast.nodes[init].data.(InitList)
+	if !is_list {
+		x86_expr(f, init)
+		x86_store_local(f, type_id, symbol)
+		return
+	}
+	// The address of the object, then each value at its place in it.
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", f.frame[symbol])
+	x86_emit(f, "pushq %%rax")
+	x86_init_list(f, init_list, type_id, 0)
+	x86_emit(f, "popq %%rax")
+}
+
+// x86_init_list writes the items of a braced initializer into the object whose
+// address is on the stack.
+x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
+	types := &f.c.pool.types
+	index := u64(0)
+	#partial switch data in types_get(types, type_id).data {
+	case ArrayType:
+		for item in ast_list(f.c.ast, init.items) {
+			value := f.c.ast.nodes[item].data.(InitItem).value
+			x86_init_item(f, value, data.element, offset + index * type_size(types, data.element))
+			index += 1
+		}
+	case RecordType:
+		fields := types_fields(types, data)
+		for item in ast_list(f.c.ast, init.items) {
+			if index >= u64(len(fields)) {
+				return
+			}
+			field := fields[index]
+			value := f.c.ast.nodes[item].data.(InitItem).value
+			x86_init_item(f, value, field.type, offset + field_offset(types, data, int(index)))
+			index += 1
+		}
+	case:
+		for item in ast_list(f.c.ast, init.items) {
+			value := f.c.ast.nodes[item].data.(InitItem).value
+			x86_init_item(f, value, type_id, offset)
+			return
+		}
+	}
+}
+
+// x86_init_item writes one value of an initializer at a place in the object
+// whose address is on the stack.
+x86_init_item :: proc(f: ^X86, value: NodeId, type_id: TypeId, offset: u64) {
+	if _, is_list := f.c.ast.nodes[value].data.(InitList); is_list {
+		x86_init_list(f, f.c.ast.nodes[value].data.(InitList), type_id, offset)
+		return
+	}
+	x86_expr(f, value)
+	x86_emit(f, "movq (%%rsp), %%rcx")
+	if offset > 0 {
+		x86_emit(f, "addq $%d, %%rcx", offset)
+	}
+	x86_store(f, type_id)
+}
+
+// ---------------------------------------------------------------------------
+// Globals
+// ---------------------------------------------------------------------------
+
+// x86_global_declaration writes a global variable with its initial value, or
+// reserves it in .bss when it has none.
+x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
+	if declaration.specs.storage == .Typedef || declaration.specs.storage == .Extern {
+		return
+	}
+	for item in ast_list(f.c.ast, declaration.items) {
+		init_declarator := f.c.ast.nodes[item].data.(InitDeclarator)
+		name, ok := declarator_name(f.c.ast, f.c.pool, init_declarator.declarator)
+		if !ok {
+			continue
+		}
+		label := pool_string(f.c.pool, name)
+		symbol := x86_symbol_of(f, init_declarator.declarator)
+		if symbol == NO_SYMBOL {
+			continue
+		}
+		type_id := f.c.sema.symbols[symbol].type
+		size := type_size(&f.c.pool.types, type_id)
+		if init_declarator.init == NULL_NODE {
+			strings_write_line(f.b, "\t.bss")
+			strings_write_line(f.b, "\t.align 8")
+			fmt.sbprintf(f.b, "%s:\n\t.zero %d\n", label, size)
+			continue
+		}
+		strings_write_line(f.b, "\t.data")
+		strings_write_line(f.b, "\t.align 8")
+		fmt.sbprintf(f.b, "%s:\n", label)
+		x86_global_value(f, init_declarator.init, type_id)
+	}
+}
+
+// x86_global_value writes the bytes of a constant initializer.
+x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
+	value, ok := sema_constant(f.c.sema, init)
+	if !ok {
+		codegen_error(f.c, init, "the initial value of a global variable must be a constant")
+		value = 0
+	}
+	size := max(type_size(&f.c.pool.types, type_id), 1)
+	switch size {
+	case 1:
+		fmt.sbprintf(f.b, "\t.byte %d\n", value)
+	case 2:
+		fmt.sbprintf(f.b, "\t.value %d\n", value)
+	case 4:
+		fmt.sbprintf(f.b, "\t.long %d\n", value)
+	case:
+		fmt.sbprintf(f.b, "\t.quad %d\n", value)
+	}
+}
+
+strings_write_line :: proc(b: ^strings.Builder, line: string) {
+	strings.write_string(b, line)
+	strings.write_byte(b, '\n')
+}

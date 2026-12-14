@@ -2,7 +2,10 @@ package main
 
 // Command line of the compiler:
 //
-//   dreamc [file]...        compile the files (not implemented yet)
+//   dreamc [file]           compile the file into an executable, a.out
+//   dreamc -S [file]        print the assembly of the file
+//   dreamc -o out [file]    write the executable to out
+//   dreamc --target t [file]  build for the target t (see --target list)
 //   dreamc -E [file]        print the file after preprocessing
 //   dreamc --check [file]   check the file and print what is wrong with it
 //   dreamc --ast [file]     print the abstract syntax tree of the file, as JSON
@@ -13,7 +16,10 @@ package main
 //   dreamc --help           print this usage
 
 USAGE :: `usage:
-  dreamc [file]...        compile the files (not implemented yet)
+  dreamc [file]           compile the file into a.out
+  dreamc -S [file]        print the assembly of the file
+  dreamc -o out [file]    write the executable to out
+  dreamc --target NAME    build for a target (the list is in --help, below)
   dreamc -E [file]        print the file after preprocessing
   dreamc --check [file]   check the file, print the errors and warnings
   dreamc --ast [file]     display the abstract syntax tree of the file, as JSON
@@ -36,6 +42,12 @@ Mode :: enum {
 
 Options :: struct {
 	mode:  Mode,
+	// -S: print the assembly instead of writing an executable.
+	assembly: bool,
+	// -o: where the executable goes. Empty means a.out.
+	output: string,
+	// --target: which backend to use. Empty means DEFAULT_TARGET.
+	target: string,
 	// --check: run the type checker. It changes what --ast prints, which is
 	// then the tree after checking.
 	check: bool,
@@ -59,6 +71,18 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 			append(&dirs, args[i])
 		} else if len(arg) > 2 && arg[:2] == "-I" {
 			append(&dirs, arg[2:])
+		} else if arg == "-o" {
+			i += 1
+			if i >= len(args) {
+				return {}, "-o needs a file name"
+			}
+			options.output = args[i]
+		} else if arg == "--target" {
+			i += 1
+			if i >= len(args) {
+				return {}, "--target needs a target name"
+			}
+			options.target = args[i]
 		} else if len(arg) > 1 && arg[0] == '-' {
 			switch arg {
 			case "--check":
@@ -87,6 +111,8 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 					return {}, "-E can only be given once"
 				}
 				options.preprocess = true
+			case "-S":
+				options.assembly = true
 			case "--help", "-h":
 				return Options{mode = .Help}, ""
 			case:

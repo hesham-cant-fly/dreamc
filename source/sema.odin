@@ -92,11 +92,18 @@ sema_destroy :: proc(s: ^Sema) {
 	s^ = {}
 }
 
-// sema_check checks the whole file. It returns false when an error was
-// reported.
+// sema_check checks the whole file and frees what it built. It returns false
+// when an error was reported.
 sema_check :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) -> bool {
+	ok := sema_run(s, ast, pool, diags)
+	sema_destroy(s)
+	return ok
+}
+
+// sema_run checks the whole file and keeps the symbols, which code generation
+// reads afterwards. The caller frees the Sema with sema_destroy.
+sema_run :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) -> bool {
 	sema_init(s, ast, pool, diags)
-	defer sema_destroy(s)
 	unit := ast.nodes[ast.root].data.(TranslationUnit)
 	for decl in ast_list(ast, unit.decls) {
 		sema_external_declaration(s, decl)

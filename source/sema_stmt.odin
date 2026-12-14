@@ -2,7 +2,6 @@ package main
 
 // Statements (ISO/IEC 9899:2011 6.8) and the checks they need.
 
-// sema_statement checks one statement.
 sema_statement :: proc(s: ^Sema, stmt: NodeId) {
 	if stmt == NULL_NODE {
 		return
@@ -11,9 +10,7 @@ sema_statement :: proc(s: ^Sema, stmt: NodeId) {
 	case CompoundStmt:
 		sema_compound_statement(s, data)
 	case ExprStmt:
-		if data.expr != NULL_NODE {
-			sema_expr(s, data.expr)
-		}
+		sema_expr_statement(s, data)
 	case IfStmt:
 		sema_condition(s, data.cond, "if")
 		sema_statement(s, data.then_body)
@@ -35,19 +32,43 @@ sema_statement :: proc(s: ^Sema, stmt: NodeId) {
 	case DefaultStmt:
 		sema_default(s, stmt, data)
 	case GotoStmt:
-		append(&s.gotos, Goto{label = pool_intern_string(s.pool, data.label), node = stmt})
+		sema_goto(s, stmt, data)
 	case LabeledStmt:
 		sema_label(s, stmt, data)
 	case ContinueStmt:
-		if s.loops == 0 {
-			sema_error(s, stmt, "'continue' outside of a loop")
-		}
+		sema_continue(s, stmt)
 	case BreakStmt:
-		if s.loops == 0 && s.switches == 0 {
-			sema_error(s, stmt, "'break' outside of a loop or a switch")
-		}
+		sema_break(s, stmt)
 	case StaticAssert:
 		sema_static_assert(s, data)
+	}
+}
+
+// sema_expr_statement checks the expression of an expression statement, when it
+// has one: a lone ; is a statement of its own.
+@(private = "file")
+sema_expr_statement :: proc(s: ^Sema, statement: ExprStmt) {
+	if statement.expr != NULL_NODE {
+		sema_expr(s, statement.expr)
+	}
+}
+
+@(private = "file")
+sema_goto :: proc(s: ^Sema, stmt: NodeId, statement: GotoStmt) {
+	append(&s.gotos, Goto{label = pool_intern_string(s.pool, statement.label), node = stmt})
+}
+
+@(private = "file")
+sema_continue :: proc(s: ^Sema, stmt: NodeId) {
+	if s.loops == 0 {
+		sema_error(s, stmt, "'continue' outside of a loop")
+	}
+}
+
+@(private = "file")
+sema_break :: proc(s: ^Sema, stmt: NodeId) {
+	if s.loops == 0 && s.switches == 0 {
+		sema_error(s, stmt, "'break' outside of a loop or a switch")
 	}
 }
 

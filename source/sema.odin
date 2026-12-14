@@ -199,42 +199,62 @@ sema_external_declaration :: proc(s: ^Sema, decl: NodeId) {
 sema_declaration :: proc(s: ^Sema, declaration: Declaration) {
 	base := sema_specs_type(s, declaration.specs)
 	for item in ast_list(s.ast, declaration.items) {
-		id: SymbolId
-		init_declarator := s.ast.nodes[item].data.(InitDeclarator)
-		declarator := init_declarator.declarator
-		type_id := sema_declarator_type(s, base, declarator)
-		if init_declarator.init != NULL_NODE {
-			type_id = sema_complete_array(s, type_id, init_declarator.init)
-		}
-		if declaration.specs.storage == .Typedef {
-			sema_define_typedef(s, declarator, type_id)
-			continue
-		}
-		name, has_name := declarator_name(s.ast, s.pool, declarator)
-		if !has_name {
-			// A declaration with no name declares nothing, as in "struct S;".
-			continue
-		}
-		symbol := Symbol{
-			name    = name,
-			kind    = type_is_function(&s.pool.types, type_id) ? .Function : .Variable,
-			type    = type_id,
-			decl    = declarator,
-			storage = declaration.specs.storage,
-		}
-		if existing, redeclared := sema_redeclaration(s, symbol, init_declarator.init != NULL_NODE); redeclared {
-			id = existing
-		} else {
-			id = sema_define(s, symbol)
-			// An object with an initial value is defined, not just declared.
-			if id != NO_SYMBOL && init_declarator.init != NULL_NODE {
-				s.symbols[id].defined = true
-			}
-		}
-		if init_declarator.init != NULL_NODE {
-			sema_initializer(s, id, type_id, init_declarator.init)
-		}
+		sema_declared_item(s, declaration, item, base)
 	}
+}
+
+// sema_declared_item checks one declarator of a declaration and defines the name
+// it declares.
+@(private = "file")
+sema_declared_item :: proc(s: ^Sema, declaration: Declaration, item: NodeId, base: TypeId) {
+	init_declarator := s.ast.nodes[item].data.(InitDeclarator)
+	declarator := init_declarator.declarator
+	type_id := declared_type(s, base, init_declarator)
+	if declaration.specs.storage == .Typedef {
+		sema_define_typedef(s, declarator, type_id)
+		return
+	}
+	name, has_name := declarator_name(s.ast, s.pool, declarator)
+	if !has_name {
+		return // A declaration with no name declares nothing, as in "struct S;".
+	}
+	id := sema_define_symbol(s, name, type_id, declarator, declaration.specs.storage, init_declarator.init != NULL_NODE)
+	if init_declarator.init != NULL_NODE {
+		sema_initializer(s, id, type_id, init_declarator.init)
+	}
+}
+
+// declared_type returns the type one declarator gives, with an array of unknown
+// size completed by its initializer.
+@(private = "file")
+declared_type :: proc(s: ^Sema, base: TypeId, init_declarator: InitDeclarator) -> TypeId {
+	type_id := sema_declarator_type(s, base, init_declarator.declarator)
+	if init_declarator.init != NULL_NODE {
+		return sema_complete_array(s, type_id, init_declarator.init)
+	}
+	return type_id
+}
+
+// sema_define_symbol defines the name of a declarator, or finds the earlier
+// declaration that it repeats.
+@(private = "file")
+sema_define_symbol :: proc(s: ^Sema, name: StringId, type_id: TypeId, declarator: NodeId, storage: StorageClass, has_init: bool) -> SymbolId {
+	symbol := Symbol {
+		name    = name,
+		kind    = type_is_function(&s.pool.types, type_id) ? .Function : .Variable,
+		type    = type_id,
+		decl    = declarator,
+		storage = storage,
+	}
+	if existing, redeclared := sema_redeclaration(s, symbol, has_init); redeclared {
+		return existing
+	}
+	id := sema_define(s, symbol)
+	// An object with an initial value is defined, not just declared.
+	if id != NO_SYMBOL && has_init {
+		s.symbols[id].defined = true
+	}
+	return id
 }
 
 // sema_define_typedef defines the name a typedef declares.

@@ -50,14 +50,9 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 	case UnaryExpr:
 		return sema_unary_expr(s, node, data)
 	case SizeofExpr:
-		sema_expr(s, data.operand)
-		return TYPE_ULONG
+		return sema_sizeof_expr(s, data)
 	case SizeofTypeExpr:
-		type_id := sema_type_name_type(s, data.type)
-		if !type_is_complete(&s.pool.types, type_id) {
-			sema_error(s, node, "sizeof of an incomplete type %s", type_string(s, type_id))
-		}
-		return TYPE_ULONG
+		return sema_sizeof_type_expr(s, node, data)
 	case AlignofExpr:
 		return TYPE_ULONG
 	case CastExpr:
@@ -76,6 +71,23 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 		return sema_generic_expr(s, node, data)
 	}
 	return TYPE_NONE
+}
+
+// sema_sizeof_expr checks the operand of sizeof, which is not evaluated.
+@(private = "file")
+sema_sizeof_expr :: proc(s: ^Sema, expression: SizeofExpr) -> TypeId {
+	sema_expr(s, expression.operand)
+	return TYPE_ULONG
+}
+
+// sema_sizeof_type_expr checks that the type of sizeof is complete.
+@(private = "file")
+sema_sizeof_type_expr :: proc(s: ^Sema, node: NodeId, expression: SizeofTypeExpr) -> TypeId {
+	type_id := sema_type_name_type(s, expression.type)
+	if !type_is_complete(&s.pool.types, type_id) {
+		sema_error(s, node, "sizeof of an incomplete type %s", type_string(s, type_id))
+	}
+	return TYPE_ULONG
 }
 
 // ---------------------------------------------------------------------------
@@ -261,51 +273,77 @@ sema_member_expr :: proc(s: ^Sema, node: NodeId, expression: MemberExpr) -> Type
 // ---------------------------------------------------------------------------
 
 sema_unary_expr :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr) -> TypeId {
-	types := &s.pool.types
 	operand := sema_expr(s, expression.operand)
 	switch expression.op {
 	case .AddressOf:
-		if !sema_is_lvalue(s, expression.operand) {
-			sema_error(s, expression.operand, "the operand of '&' must be an object")
-		}
-		return types_add_pointer(types, operand)
+		return sema_address_of(s, expression, operand)
 	case .Deref:
-		value := type_decay(types, operand)
-		if pointer, ok := types_get(types, value).data.(PointerType); ok {
-			return pointer.pointee
-		}
-		sema_error(s, node, "the operand of '*' must be a pointer, not %s", type_string(s, value))
-		return TYPE_INT
+		return sema_deref(s, node, expression, operand)
 	case .Plus, .Minus:
-		value := sema_promote(s, expression.operand, operand)
-		if !type_is_arithmetic(types, value) {
-			sema_error(s, node, "the operand of a unary operator must be arithmetic, not %s", type_string(s, value))
-			return TYPE_INT
-		}
-		return value
+		return sema_unary_promoted(s, node, expression, operand, "a unary operator", false)
 	case .BitNot:
-		value := sema_promote(s, expression.operand, operand)
-		if !type_is_integer(types, value) {
-			sema_error(s, node, "the operand of '~' must be an integer, not %s", type_string(s, value))
-			return TYPE_INT
-		}
-		return value
+		return sema_unary_promoted(s, node, expression, operand, "'~'", true)
 	case .LogicalNot:
-		value := sema_value(s, expression.operand)
-		if !type_is_scalar(types, value) {
-			sema_error(s, node, "the operand of '!' must be a scalar, not %s", type_string(s, value))
-		}
-		return TYPE_INT
+		return sema_logical_not(s, node, expression)
 	case .PreIncrement, .PreDecrement, .PostIncrement, .PostDecrement:
-		if !sema_is_lvalue(s, expression.operand) {
-			sema_error(s, expression.operand, "this must be an object that can be changed")
-		}
-		value := type_strip_atomic(types, operand)
-		if !type_is_arithmetic(types, value) && !type_is_pointer(types, value) {
-			sema_error(s, node, "this must be a number or a pointer, not %s", type_string(s, operand))
-			return TYPE_INT
-		}
+		return sema_increment(s, node, expression, operand)
+	case:
 		return operand
+	}
+}
+
+@(private = "file")
+sema_address_of :: proc(s: ^Sema, expression: UnaryExpr, operand: TypeId) -> TypeId {
+	if !sema_is_lvalue(s, expression.operand) {
+		sema_error(s, expression.operand, "the operand of '&' must be an object")
+	}
+	return types_add_pointer(&s.pool.types, operand)
+}
+
+@(private = "file")
+sema_deref :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr, operand: TypeId) -> TypeId {
+	types := &s.pool.types
+	value := type_decay(types, operand)
+	if pointer, ok := types_get(types, value).data.(PointerType); ok {
+		return pointer.pointee
+	}
+	sema_error(s, node, "the operand of '*' must be a pointer, not %s", type_string(s, value))
+	return TYPE_INT
+}
+
+// sema_unary_promoted checks a unary operator that takes one number, and returns
+// the type the operand promotes to.
+@(private = "file")
+sema_unary_promoted :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr, operand: TypeId, what: string, integers_only: bool) -> TypeId {
+	types := &s.pool.types
+	value := sema_promote(s, expression.operand, operand)
+	ok := integers_only ? type_is_integer(types, value) : type_is_arithmetic(types, value)
+	if !ok {
+		sema_error(s, node, "the operand of %s must be %s, not %s", what, integers_only ? "an integer" : "arithmetic", type_string(s, value))
+		return TYPE_INT
+	}
+	return value
+}
+
+@(private = "file")
+sema_logical_not :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr) -> TypeId {
+	value := sema_value(s, expression.operand)
+	if !type_is_scalar(&s.pool.types, value) {
+		sema_error(s, node, "the operand of '!' must be a scalar, not %s", type_string(s, value))
+	}
+	return TYPE_INT
+}
+
+@(private = "file")
+sema_increment :: proc(s: ^Sema, node: NodeId, expression: UnaryExpr, operand: TypeId) -> TypeId {
+	types := &s.pool.types
+	if !sema_is_lvalue(s, expression.operand) {
+		sema_error(s, expression.operand, "this must be an object that can be changed")
+	}
+	value := type_strip_atomic(types, operand)
+	if !type_is_arithmetic(types, value) && !type_is_pointer(types, value) {
+		sema_error(s, node, "this must be a number or a pointer, not %s", type_string(s, operand))
+		return TYPE_INT
 	}
 	return operand
 }
@@ -361,42 +399,67 @@ sema_cast_expr :: proc(s: ^Sema, node: NodeId, expression: CastExpr) -> TypeId {
 sema_binary_expr :: proc(s: ^Sema, node: NodeId, expression: BinaryExpr) -> TypeId {
 	left := sema_value(s, expression.left)
 	right := sema_value(s, expression.right)
-	types := &s.pool.types
 	#partial switch expression.op {
 	case .ShiftLeft, .ShiftRight:
-		if !type_is_integer(types, sema_promote(s, expression.left, left)) || !type_is_integer(types, sema_promote(s, expression.right, right)) {
-			sema_error(s, node, "the operands of a shift must be integers")
-			return TYPE_INT
-		}
-		return sema_promote(s, expression.left, left)
+		return sema_shift(s, node, expression, left, right)
 	case .LogicalAnd, .LogicalOr:
-		if !type_is_scalar(types, left) || !type_is_scalar(types, right) {
-			sema_error(s, node, "the operands of a logical operator must be scalars")
-		}
-		return TYPE_INT
+		return sema_logical(s, node, left, right)
 	case .Less, .Greater, .LessEqual, .GreaterEqual, .Equal, .NotEqual:
-		sema_check_comparison(s, node, expression.left, expression.right, left, right)
-		return TYPE_INT
+		return sema_comparison(s, node, expression, left, right)
 	case .Add, .Sub:
 		return sema_additive(s, node, expression.op, left, right)
+	}
+	return sema_binary_number(s, node, expression.op, left, right)
+}
+
+@(private = "file")
+sema_shift :: proc(s: ^Sema, node: NodeId, expression: BinaryExpr, left, right: TypeId) -> TypeId {
+	types := &s.pool.types
+	if !type_is_integer(types, sema_promote(s, expression.left, left)) || !type_is_integer(types, sema_promote(s, expression.right, right)) {
+		sema_error(s, node, "the operands of a shift must be integers")
+		return TYPE_INT
+	}
+	return sema_promote(s, expression.left, left)
+}
+
+@(private = "file")
+sema_logical :: proc(s: ^Sema, node: NodeId, left, right: TypeId) -> TypeId {
+	types := &s.pool.types
+	if !type_is_scalar(types, left) || !type_is_scalar(types, right) {
+		sema_error(s, node, "the operands of a logical operator must be scalars")
+	}
+	return TYPE_INT
+}
+
+@(private = "file")
+sema_comparison :: proc(s: ^Sema, node: NodeId, expression: BinaryExpr, left, right: TypeId) -> TypeId {
+	sema_check_comparison(s, node, expression.left, expression.right, left, right)
+	return TYPE_INT
+}
+
+// sema_binary_number checks the binary operators that take two numbers.
+@(private = "file")
+sema_binary_number :: proc(s: ^Sema, node: NodeId, op: BinaryOp, left, right: TypeId) -> TypeId {
+	#partial switch op {
 	case .Mul, .Div:
 		return sema_arithmetic(s, node, left, right)
 	case .Mod:
-		value := sema_arithmetic(s, node, left, right)
-		if !type_is_integer(types, value) {
-			sema_error(s, node, "the operands of '%' must be integers, not %s", type_string(s, value))
-			return TYPE_INT
-		}
-		return value
+		return sema_integer_operator(s, node, left, right, "'%'")
 	case .BitAnd, .BitOr, .BitXor:
-		value := sema_arithmetic(s, node, left, right)
-		if !type_is_integer(types, value) {
-			sema_error(s, node, "the operands of a bit operator must be integers, not %s", type_string(s, value))
-			return TYPE_INT
-		}
-		return value
+		return sema_integer_operator(s, node, left, right, "a bit operator")
 	}
 	return TYPE_INT
+}
+
+// sema_integer_operator checks an operator that needs two integers.
+@(private = "file")
+sema_integer_operator :: proc(s: ^Sema, node: NodeId, left, right: TypeId, what: string) -> TypeId {
+	value := sema_arithmetic(s, node, left, right)
+	if !type_is_integer(&s.pool.types, value) {
+		sema_error(s, node, "the operands of %s must be integers, not %s", what, type_string(s, value))
+		return TYPE_INT
+	}
+	return value
 }
 
 // sema_arithmetic applies the usual arithmetic conversions to two operands and

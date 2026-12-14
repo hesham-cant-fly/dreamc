@@ -238,33 +238,62 @@ sema_constant_binary :: proc(s: ^Sema, expression: BinaryExpr) -> (i64, bool) {
 	if !right_ok {
 		return 0, false
 	}
-	#partial switch expression.op {
+	return constant_apply(expression.op, left, right)
+}
+
+// constant_apply applies one binary operator to two constant operands.
+@(private = "file")
+constant_apply :: proc(op: BinaryOp, left, right: i64) -> (i64, bool) {
+	#partial switch op {
 	case .Add:
 		return left + right, true
 	case .Sub:
 		return left - right, true
 	case .Mul:
 		return left * right, true
-	case .Div:
-		if right == 0 {
-			return 0, false
-		}
-		return left / right, true
-	case .Mod:
-		if right == 0 {
-			return 0, false
-		}
-		return left % right, true
-	case .ShiftLeft:
-		return left << u64(right), true
-	case .ShiftRight:
-		return left >> u64(right), true
 	case .BitAnd:
 		return left & right, true
 	case .BitOr:
 		return left | right, true
 	case .BitXor:
 		return left ~ right, true
+	case .Div, .Mod:
+		return constant_divide(op, left, right)
+	case .ShiftLeft, .ShiftRight:
+		return constant_shift(op, left, right)
+	case .Less, .Greater, .LessEqual, .GreaterEqual, .Equal, .NotEqual:
+		return constant_compare(op, left, right)
+	case .LogicalAnd:
+		return left != 0 && right != 0 ? 1 : 0, true
+	case .LogicalOr:
+		return left != 0 || right != 0 ? 1 : 0, true
+	case:
+		return 0, false
+	}
+}
+
+@(private = "file")
+constant_divide :: proc(op: BinaryOp, left, right: i64) -> (i64, bool) {
+	if right == 0 {
+		return 0, false
+	}
+	if op == .Div {
+		return left / right, true
+	}
+	return left % right, true
+}
+
+@(private = "file")
+constant_shift :: proc(op: BinaryOp, left, right: i64) -> (i64, bool) {
+	if op == .ShiftLeft {
+		return left << u64(right), true
+	}
+	return left >> u64(right), true
+}
+
+@(private = "file")
+constant_compare :: proc(op: BinaryOp, left, right: i64) -> (i64, bool) {
+	#partial switch op {
 	case .Less:
 		return left < right ? 1 : 0, true
 	case .Greater:
@@ -277,10 +306,6 @@ sema_constant_binary :: proc(s: ^Sema, expression: BinaryExpr) -> (i64, bool) {
 		return left == right ? 1 : 0, true
 	case .NotEqual:
 		return left != right ? 1 : 0, true
-	case .LogicalAnd:
-		return left != 0 && right != 0 ? 1 : 0, true
-	case .LogicalOr:
-		return left != 0 || right != 0 ? 1 : 0, true
 	}
 	return 0, false
 }

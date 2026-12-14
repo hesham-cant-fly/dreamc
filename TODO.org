@@ -12,15 +12,27 @@
 ** DONE Types, globals with their starting values, functions, statements,
    expressions, initializers, bit-fields, calls, switch with fallthrough, complex
    numbers, atomics.
-** NEXT Of the integration programs, 39 of 40 pass under --target llvm. The one
-   left is complex.c's last check, which reads the first eight bytes of a
-   _Complex long double as a double: this backend keeps a long double in 80 bits,
-   while the other backend has always done its arithmetic in double precision and
-   left the object 16 bytes wide, so the two disagree about what those bytes are.
-   Making them agree is the next decision: either both hold a real 80 bit value,
-   or the type system says a long double is a double and the layout says so too.
-** NEXT Then the integration suite runs both targets, and --target llvm becomes
-   the default with x86_64-linux as the other choice.
+** NEXT Long double: the decision is that both backends keep a real 80 bit value.
+   C99 says a long double has at least the precision of a double, and the x86-64
+   ABI's long double is 80 bit extended, so computing in double precision is a
+   deviation and not a choice. The LLVM backend already holds the 80 bit value;
+   x86_64-linux is the one to fix, since it has always done every floating point
+   operation in double precision.
+** NEXT The x86_64 work, in this order: keep the stored value 80 bits wide (load
+   and store through fld and fstp), then the arithmetic on long double through the
+   x87 instructions (faddp, fsubp, fmulp, fdivp), then comparisons (fucomip) and
+   conversions (fildq, fisttpq for integers, and the fld/fstp pair for the other
+   floating point widths). If the arithmetic turns out to be bigger than the rest
+   of the list, the line to stop at is "stored and moved as 80 bits, arithmetic in
+   double", recorded as a deviation in CONFORMANCE.org rather than left implicit.
+** NEXT Then test/integration/programs/complex.c and long_double_ops.c stop
+   reading the bytes of a long double as a double and assert what the standard
+   promises instead: that a long double carries more precision than a double (a
+   value that differs at the nineteenth digit) and that sizeof agrees in both
+   backends. Those two tests change in the same commit as the x86_64 fix, since
+   the suite has to stay green.
+** NEXT Then the integration suite runs every program under both targets, and
+   --target llvm becomes the default with x86_64-linux as the other choice.
 ** NEXT A thread-local object is a plain object in this backend, since the
    program has one thread; the other backend gives it a real thread pointer.
 

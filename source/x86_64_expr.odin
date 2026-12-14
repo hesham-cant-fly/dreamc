@@ -156,6 +156,12 @@ x86_tls_address :: proc(f: ^X86, offset: int) {
 
 x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 	symbol := f.c.ast.nodes[node].symbol
+	// __func__ is the name of the function, which is a string in the module rather
+	// than an object in the frame (6.4.2.2).
+	if symbol != NO_SYMBOL && f.c.sema.symbols[symbol].function_name {
+		x86_emit(f, "leaq %s(%%rip), %%rax", codegen_string_label(f.c, pool_string(f.c.pool, f.c.sema.symbols[symbol].link_name)))
+		return
+	}
 	// A VLA's slot holds where it is, not the object itself.
 	if _, is_vla := f.vla_sizes[symbol]; is_vla {
 		x86_emit(f, "movq -%d(%%rbp), %%rax", f.frame[symbol])

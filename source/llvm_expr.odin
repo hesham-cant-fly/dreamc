@@ -164,6 +164,11 @@ llvm_store :: proc(l: ^Llvm, address: llvm.LLVMValueRef, value: llvm.LLVMValueRe
 llvm_ident_address :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> llvm.LLVMValueRef {
 	symbol := l.c.ast.nodes[node].symbol
 	if symbol != NO_SYMBOL {
+		if l.c.sema.symbols[symbol].function_name {
+			// __func__ is the name of the function as a string in the module, with no
+			// object of its own (6.4.2.2).
+			return llvm_string_address(l, StringLiteral{value = pool_string(l.c.pool, l.c.sema.symbols[symbol].link_name)})
+		}
 		if slot, ok := l.values[symbol]; ok {
 			return slot
 		}
@@ -184,6 +189,11 @@ llvm_ident_address :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> llv
 llvm_ident_value :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> llvm.LLVMValueRef {
 	type_id := l.c.ast.nodes[node].type
 	if symbol := l.c.ast.nodes[node].symbol; symbol != NO_SYMBOL {
+		if l.c.sema.symbols[symbol].function_name {
+			// __func__ is the name of the function as a string in the module
+			// (6.4.2.2).
+			return llvm_string_address(l, StringLiteral{value = pool_string(l.c.pool, l.c.sema.symbols[symbol].link_name)})
+		}
 		if l.c.sema.symbols[symbol].kind == .Enumerator {
 			return llvm.LLVMConstInt(llvm_type(l, type_id), u64(l.c.sema.symbols[symbol].value), 1)
 		}

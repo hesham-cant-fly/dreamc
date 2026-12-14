@@ -202,7 +202,15 @@ sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
 	case SizeofTypeExpr:
 		return i64(type_size(&s.pool.types, sema_type_name_type(s, data.type))), true
 	case SizeofExpr:
-		return i64(type_size(&s.pool.types, s.ast.nodes[data.operand].type)), true
+		// The operand is checked here, since a constant expression is worked out
+		// before the statement around it is: "sizeof(x)" of an object has to know
+		// the type of x (6.5.3.4). The type is the one the operand has on its own,
+		// not the pointer an array would become.
+		type_id := sema_expr(s, data.operand)
+		if type_id == TYPE_NONE {
+			return 0, false
+		}
+		return i64(type_size(&s.pool.types, type_id)), true
 	case AlignofExpr:
 		return i64(type_align(&s.pool.types, sema_type_name_type(s, data.type))), true
 	}

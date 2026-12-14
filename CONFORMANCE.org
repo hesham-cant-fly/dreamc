@@ -390,9 +390,11 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    second #else and an #elif after #else; an unknown directive; #error; the null
    directive; #line and __LINE__; __FILE__, __DATE__ and __STDC_VERSION__
    (6.10.1, 6.10.4), all against gcc
-** TODO __func__ is not implemented: it is implicitly declared inside every
-   function definition (6.4.2.2), and this compiler reports it as undeclared. Found
-   by the 6.10 pass, which reached for it as a predefined identifier
+** DONE __func__ is declared inside every function definition, as a static array of
+   const char holding the function's name (6.4.2.2): the checker defines the symbol
+   and each backend hands back the address of the string, so the tree keeps only
+   what the source wrote. Writing to it is reported, since it is const.
+   test/integration/programs/function_name.c checks it on both targets
 ** TODO A line splice inside a number or a punctuator is still not joined before
    the token is read, which is the deviation the 6.4 pass recorded
 
@@ -434,6 +436,10 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    pointers and with void arms, assignment as a value, compound assignment with a
    narrowing conversion (char += 257 wraps), the comma operator (6.5.10 to 6.5.14)
 ** DONE _Generic selects the association the checker chose (6.5.1.1)
+** DONE "sizeof(x)" of an object is an integer constant expression, so it stands in
+   a _Static_assert and in an array bound: the constant evaluator used to read the
+   operand's type before the operand had been checked, and got nothing (6.5.3.4,
+   6.6)
 ** DONE The address of an object declared register, and of a member of one, is
    reported, which the rule forbids (6.5.3.2p1), and so is the pointer a register
    array decays to when its value is taken. Indexing a register array needs no

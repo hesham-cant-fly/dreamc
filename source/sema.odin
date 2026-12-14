@@ -48,6 +48,10 @@ Symbol :: struct {
 	// The alignment the object was asked for with _Alignas, or 0 for the one its
 	// type gives it (6.7.5).
 	alignment: u64,
+	// True when this symbol is __func__, which holds the name of the function in
+	// link_name: it has no place in the frame and no declaration of its own, and
+	// each backend hands back the address of the string (6.4.2.2).
+	function_name: bool,
 	// An object with static storage duration declared inside a block: it is
 	// emitted under a name of its own, and it is not a local.
 	block_static: bool,
@@ -542,6 +546,7 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 	s.symbols[id].defined = true
 	s.function = id
 	sema_push_scope(s)
+	sema_define_function_name(s, function, name)
 	if !sema_declare_old_parameters(s, function) {
 		sema_declare_parameters(s, function.declarator, type_id)
 		// The type of a parameter is built in the scope of the parameter list, so a
@@ -588,6 +593,24 @@ sema_declare_function :: proc(s: ^Sema, name: StringId, type_id: TypeId, declara
 		kind = .Function,
 		type = type_id,
 		decl = declarator,
+	})
+}
+
+// sema_define_function_name declares __func__ in the body of a definition, where C
+// declares it as a static array of const char holding the function's name
+// (6.4.2.2). It is a symbol and nothing else: no declaration is built for it, so
+// the tree keeps only what the source wrote, and the backends hand back the
+// address of the string when the name is used.
+sema_define_function_name :: proc(s: ^Sema, function: FunctionDef, name: StringId) {
+	text := pool_string(s.pool, name)
+	element := types_qualified(&s.pool.types, TYPE_CHAR, TypeQualifiers{.Const})
+	sema_define(s, Symbol{
+		name = pool_intern_string(s.pool, "__func__"),
+		kind = .Variable,
+		type = types_add_array(&s.pool.types, element, u64(len(text)) + 1),
+		decl = function.declarator,
+		link_name = name,
+		function_name = true,
 	})
 }
 

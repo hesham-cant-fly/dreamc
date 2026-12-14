@@ -635,3 +635,44 @@ sema_reports_subtracting_incompatible_pointers :: proc(t: ^testing.T) {
 	defer delete(report2)
 	testing.expectf(t, ok2, "%s", report2)
 }
+
+@(test)
+sema_declares_the_function_name :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// __func__ is declared inside every function definition, as a static array of
+	// const char holding the function's name (6.4.2.2), so writing to it is an
+	// error and its size is the name plus the null.
+	report, ok := check_source(&f, `int main(void) {
+	_Static_assert(sizeof(__func__) == 5, "main is four characters and a null");
+	return 0;
+}
+`)
+	defer delete(report)
+	testing.expectf(t, ok, "%s", report)
+	parse_fixture_destroy(&f)
+	report2, ok2 := check_source(&f, "int main(void) { __func__[0] = 'x'; return 0; }\n")
+	defer delete(report2)
+	testing.expect(t, !ok2)
+	testing.expect(t, strings.contains(report2, "const"))
+}
+
+@(test)
+sema_sizeof_is_a_constant_expression :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// "sizeof(x)" of an object is an integer constant expression, so it stands in a
+	// static assertion and in an array bound, where the operand has not been checked
+	// as part of a statement yet (6.5.3.4, 6.6).
+	report, ok := check_source(&f, `int counter;
+int table[sizeof(counter)];
+int main(void) {
+	int local;
+	_Static_assert(sizeof(local) == 4, "an int is four bytes");
+	_Static_assert(sizeof(table) == 16, "four ints are sixteen bytes");
+	return 0;
+}
+`)
+	defer delete(report)
+	testing.expectf(t, ok, "%s", report)
+}

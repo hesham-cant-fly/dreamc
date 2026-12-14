@@ -17,6 +17,13 @@
    to be worked out at run time, the stack lowered by it at the declaration, and
    the base pointer and the byte size kept in frame slots so indexing and sizeof
    can use them. Restoring the stack at the end of the block is the other half.
+   A first attempt at this crashed in the frame path with the types_get assertion
+   (TYPE_NONE) even for "int a[n]; a[0] = 1;" in main, before any VLA code ran, so
+   the next attempt should first check what type sema gives the symbol of a VLA
+   declarator at allocation time: x86_is_vla asks for an ArrayType of kind
+   Variable, and if the symbol is not typed that way the slot is allocated as a
+   normal object and the assertion comes from somewhere else. That attempt was
+   thrown away rather than committed, so the tree is green at 49edb67.
 ** DONE Braced initializers of global objects (x86_global_list).
 ** NEXT After that, in the order main gave: long double and _Complex, hex float
    values, K&R definitions, then #line, _Pragma, #pragma, -isystem. After C99 is

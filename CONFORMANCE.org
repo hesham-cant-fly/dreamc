@@ -157,11 +157,14 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** PART The target has no standard library, and C99 4p6 lets a freestanding
    implementation stop there, but not at nothing: it must still accept a program
    that uses <float.h>, <iso646.h>, <limits.h>, <stdarg.h>, <stdbool.h>,
-   <stddef.h> and <stdint.h>. None of the seven is there yet, so a strictly
-   conforming freestanding program does not compile. <stdarg.h> is the hard one:
-   it needs __builtin_va_list, __builtin_va_start, __builtin_va_arg and
-   __builtin_va_end over the System V va_list, which is a backend job; the other
-   six are headers the compiler can carry itself
+   <stddef.h> and <stdint.h>. The compiler carries five of the seven as text
+   (source/freestanding.odin), found when no file on the search path has the name,
+   and a file of that name on the path still wins: <iso646.h>, <limits.h>,
+   <stdbool.h>, <stddef.h> and <stdint.h>. Two are missing: <float.h> (its values
+   have to be written and checked against the target's three floating types) and
+   <stdarg.h>, which is the hard one: it needs __builtin_va_list,
+   __builtin_va_start, __builtin_va_arg and __builtin_va_end over the System V
+   va_list, a backend job. <stddef.h> has no offsetof yet (TODO.org)
 
 * Tests
 ** DONE test/integration/programs: every program is compiled, linked and run,

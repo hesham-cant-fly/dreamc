@@ -12,10 +12,15 @@
 ** DONE Types, globals with their starting values, functions, statements,
    expressions, initializers, bit-fields, calls, switch with fallthrough, complex
    numbers, atomics.
-** NEXT Of the integration programs, 36 of 40 pass under --target llvm. Still
-   wrong: brace elision, compound literals, a variable length array and one
-   complex number case return the wrong value. Those come first, then --target
-   llvm becomes the default and x86_64-linux the other choice.
+** NEXT Of the integration programs, 39 of 40 pass under --target llvm. The one
+   left is complex.c's last check, which reads the first eight bytes of a
+   _Complex long double as a double: this backend keeps a long double in 80 bits,
+   while the other backend has always done its arithmetic in double precision and
+   left the object 16 bytes wide, so the two disagree about what those bytes are.
+   Making them agree is the next decision: either both hold a real 80 bit value,
+   or the type system says a long double is a double and the layout says so too.
+** NEXT Then the integration suite runs both targets, and --target llvm becomes
+   the default with x86_64-linux as the other choice.
 ** NEXT A thread-local object is a plain object in this backend, since the
    program has one thread; the other backend gives it a real thread pointer.
 

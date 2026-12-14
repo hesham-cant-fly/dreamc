@@ -43,7 +43,10 @@ llvm_declare_vla :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, bound: Nod
 // llvm_compound_literal makes a compound literal an object of its own, in a slot
 // of the function, filled from its initializer.
 llvm_compound_literal :: proc(l: ^Llvm, node: NodeId, literal: CompoundLiteral) -> LLVMValueRef {
-	type_id := sema_type_name_type(l.c.sema, literal.type)
+	type_id := l.c.ast.nodes[node].type
+	if type_id == TYPE_NONE {
+		type_id = sema_type_name_type(l.c.sema, literal.type)
+	}
 	slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "literal")
 	llvm_initialize(l, slot, type_id, literal.init)
 	return slot
@@ -242,12 +245,27 @@ llvm_init_aggregate :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, in
 llvm_init_element :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, init: InitList, cursor: ^int) {
 	items := ast_list(l.c.ast, init.items)
 	value := l.c.ast.nodes[items[cursor^]].data.(InitItem).value
-	cursor^ += 1
 	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
+		cursor^ += 1
 		llvm_init_list(l, address, type_id, list)
 		return
 	}
+	// Braces left out of a nested aggregate: the items of the list fill it in
+	// order, so it takes as many as it needs from where the cursor is (6.7.8p20).
+	if llvm_is_aggregate_type(l, type_id) {
+		llvm_init_aggregate(l, address, type_id, init, cursor)
+		return
+	}
+	cursor^ += 1
 	llvm_init_item(l, address, type_id, value)
+}
+
+// llvm_is_aggregate_type reports whether a type is an aggregate: an array, a
+// struct or a union.
+llvm_is_aggregate_type :: proc(l: ^Llvm, type_id: TypeId) -> bool {
+	types := &l.c.pool.types
+	_, is_array := types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data.(ArrayType)
+	return is_array || llvm_is_record(types, type_id)
 }
 
 // llvm_init_item stores one value at its place in the object.
@@ -261,7 +279,11 @@ llvm_init_item :: proc(l: ^Llvm, address: LLVMValueRef, type_id: TypeId, value: 
 		return
 	}
 	made := llvm_value(l, value)
-	llvm_store(l, address, llvm_convert(l, made, l.c.ast.nodes[value].type, type_id), type_id)
+	value_type := l.c.ast.nodes[value].type
+	if value_type == TYPE_NONE {
+		value_type = type_id
+	}
+	llvm_store(l, address, llvm_convert(l, made, value_type, type_id), type_id)
 }
 
 // llvm_init_string writes the characters of a string literal and the zero after

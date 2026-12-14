@@ -301,9 +301,12 @@ llvm_do_while :: proc(l: ^Llvm, statement: DoWhileStmt) {
 // body, the step, and back to the condition.
 llvm_for :: proc(l: ^Llvm, statement: ForStmt) {
 	if statement.init != NULL_NODE {
-		if declaration, is_declaration := l.c.ast.nodes[statement.init].data.(Declaration); is_declaration {
-			llvm_local_declaration(l, declaration)
-		} else {
+		#partial switch data in l.c.ast.nodes[statement.init].data {
+		case Declaration:
+			llvm_local_declaration(l, data)
+		case ExprStmt:
+			llvm_statement(l, statement.init)
+		case:
 			llvm_value(l, statement.init)
 		}
 	}

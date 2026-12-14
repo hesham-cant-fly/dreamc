@@ -144,6 +144,17 @@ llvm_image_aggregate :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u
 llvm_image_element :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, init: InitList, cursor: ^int) {
 	items := ast_list(l.c.ast, init.items)
 	value := l.c.ast.nodes[items[cursor^]].data.(InitItem).value
+	if list, is_list := l.c.ast.nodes[value].data.(InitList); is_list {
+		cursor^ += 1
+		llvm_image_list(l, image, type_id, offset, list)
+		return
+	}
+	// Braces left out of a nested aggregate: it takes the items it needs from
+	// where the cursor is (6.7.8p20).
+	if llvm_is_aggregate_type(l, type_id) {
+		llvm_image_aggregate(l, image, type_id, offset, init, cursor)
+		return
+	}
 	cursor^ += 1
 	llvm_image_item(l, image, type_id, offset, value)
 }

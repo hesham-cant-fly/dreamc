@@ -18,9 +18,11 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 	case IdentExpr:
 		return llvm_ident_value(l, node, data)
 	case IntLiteral:
-		return LLVMConstInt(llvm_type(l, l.c.ast.nodes[node].type), u64(data.value), 1)
+		// A constant inside an initializer of a compound literal carries no type of
+		// its own, so an int is what it is.
+		return LLVMConstInt(llvm_type(l, llvm_literal_type(l, node)), u64(data.value), 1)
 	case CharLiteral:
-		return LLVMConstInt(llvm_type(l, l.c.ast.nodes[node].type), u64(data.value), 1)
+		return LLVMConstInt(llvm_type(l, llvm_literal_type(l, node)), u64(data.value), 1)
 	case FloatLiteral:
 		return llvm_float_literal(l, node, data)
 	case StringLiteral:
@@ -71,6 +73,16 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> LLVMValueRef {
 	}
 	codegen_error(l.c, node, "this expression is not supported by the LLVM backend yet")
 	return nil
+}
+
+// llvm_literal_type is the type of a constant expression, which is an int when
+// the checker left it untyped.
+llvm_literal_type :: proc(l: ^Llvm, node: NodeId) -> TypeId {
+	type_id := l.c.ast.nodes[node].type
+	if type_id == TYPE_NONE {
+		return TYPE_INT
+	}
+	return type_id
 }
 
 // llvm_address builds the address of an object. The result points at the object
@@ -234,7 +246,7 @@ llvm_float_literal :: proc(l: ^Llvm, node: NodeId, literal: FloatLiteral) -> LLV
 		codegen_error(l.c, node, "cannot read the floating point constant %s", literal.text)
 		return nil
 	}
-	type_id := l.c.ast.nodes[node].type
+	type_id := llvm_literal_type(l, node)
 	if type_size(&l.c.pool.types, type_id) == 4 {
 		value = f64(f32(value))
 	}

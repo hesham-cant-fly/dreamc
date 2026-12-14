@@ -134,6 +134,7 @@ typedef __va_list_tag va_list[1];
 #define __STDNORETURN_H
 
 #define noreturn _Noreturn
+#define __noreturn_is_defined 1
 
 #endif
 `},
@@ -143,6 +144,13 @@ typedef __va_list_tag va_list[1];
 typedef unsigned long size_t;
 typedef long ptrdiff_t;
 typedef int wchar_t;
+
+// The type with the strictest alignment of any: a long long and a long double,
+// which on this target is the widest thing the stack holds (7.19p3).
+typedef struct {
+	long long __max_align_ll;
+	long double __max_align_ld;
+} max_align_t;
 
 #define NULL ((void *)0)
 #define offsetof(type, member) ((size_t)&((type *)0)->member)

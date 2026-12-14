@@ -145,6 +145,54 @@ union_layout :: proc(types: ^Types, fields: []RecordField) -> Layout {
 	return Layout{size = align_up(size, align), align = align}
 }
 
+// BitField is where a bit-field sits: the byte offset of the storage unit it is
+// kept in, and the bit it starts at inside that unit.
+BitField :: struct {
+	byte_offset: u64,
+	bit_offset:  u64,
+	width:       u64,
+}
+
+// bit_field_layout finds the storage unit of a bit-field member and the bit it
+// starts at. Fields that share a unit share its bytes and are told apart by the
+// bit offset, which is what reading or writing one of them needs.
+bit_field_layout :: proc(types: ^Types, record: RecordType, index: int) -> BitField {
+	fields := types_fields(types, record)
+	// Every bit-field of a union starts at bit 0 of the union (6.7.2.1).
+	if types_record(types, record).kind == .Union {
+		if index < len(fields) {
+			return BitField{width = u64(max(fields[index].bit_width, 0))}
+		}
+		return {}
+	}
+	offset: u64 = 0
+	unit_offset: u64 = 0
+	unit_size: u64 = 0
+	unit_used: u64 = 0
+	for field, i in fields {
+		member := type_layout(types, field.type)
+		if field.bit_width >= 0 {
+			width := u64(field.bit_width)
+			if unit_size == 0 || unit_used + width > unit_size * 8 {
+				offset = align_up(offset, member.align)
+				unit_offset = offset
+				unit_size = member.size
+				unit_used = 0
+				offset += member.size
+			}
+			if i == index {
+				return BitField{byte_offset = unit_offset, bit_offset = unit_used, width = width}
+			}
+			unit_used += width
+			continue
+		}
+		unit_size = 0
+		offset = align_up(offset, member.align)
+		offset += member.size
+	}
+	return {}
+}
+
 // field_offset is where a member of a struct starts, in bytes.
 field_offset :: proc(types: ^Types, record: RecordType, index: int) -> u64 {
 	fields := types_fields(types, record)

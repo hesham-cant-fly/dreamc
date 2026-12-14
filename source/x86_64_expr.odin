@@ -225,8 +225,14 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 		x86_string_literal(f, data)
 	case ParenExpr:
 		x86_expr(f, data.inner)
-	case IndexExpr, MemberExpr:
+	case IndexExpr:
 		x86_load_object(f, node)
+	case MemberExpr:
+		if x86_is_bit_field(f, node) {
+			x86_load_bit_field(f, node, data)
+		} else {
+			x86_load_object(f, node)
+		}
 	case UnaryExpr:
 		x86_unary(f, node, data)
 	case CastExpr:
@@ -545,6 +551,10 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		return
 	}
 	target_type := f.c.ast.nodes[expression.target].type
+	if x86_is_bit_field(f, expression.target) {
+		x86_store_bit_field(f, expression.target, f.c.ast.nodes[expression.target].data.(MemberExpr), expression.value)
+		return
+	}
 	if x86_is_record(&f.c.pool.types, target_type) {
 		x86_copy_record(f, expression)
 		return
@@ -1051,6 +1061,156 @@ strings_write_line :: proc(b: ^strings.Builder, line: string) {
 x86_is_record :: proc(types: ^Types, type_id: TypeId) -> bool {
 	_, ok := types_get(types, type_strip_atomic(types, type_id)).data.(RecordType)
 	return ok
+}
+
+// x86_member_object leaves the address of the object a member belongs to in %rax,
+// and returns the type of that object.
+@(private = "file")
+x86_member_object :: proc(f: ^X86, expression: MemberExpr) -> TypeId {
+	types := &f.c.pool.types
+	if expression.is_arrow {
+		x86_expr(f, expression.object)
+		return x86_element_type(types, f.c.ast.nodes[expression.object].type)
+	}
+	x86_addr(f, expression.object)
+	return f.c.ast.nodes[expression.object].type
+}
+
+// x86_member_field finds the member a member expression names.
+@(private = "file")
+x86_member_field :: proc(f: ^X86, expression: MemberExpr, object_type: TypeId) -> (record: RecordType, index: int, field: RecordField, ok: bool) {
+	types := &f.c.pool.types
+	found, is_record := types_get(types, object_type).data.(RecordType)
+	if !is_record {
+		return {}, 0, {}, false
+	}
+	name := pool_intern_string(f.c.pool, expression.name)
+	for member, i in types_fields(types, found) {
+		if member.name == name {
+			return found, i, member, true
+		}
+	}
+	return {}, 0, {}, false
+}
+
+// x86_is_bit_field reports whether a node names a bit-field member.
+@(private = "file")
+x86_is_bit_field :: proc(f: ^X86, node: NodeId) -> bool {
+	data, is_member := f.c.ast.nodes[node].data.(MemberExpr)
+	if !is_member {
+		return false
+	}
+	types := &f.c.pool.types
+	object_type := f.c.ast.nodes[data.object].type
+	if data.is_arrow {
+		object_type = x86_element_type(types, object_type)
+	}
+	_, _, field, ok := x86_member_field(f, data, object_type)
+	return ok && field.bit_width >= 0
+}
+
+// x86_load_unit loads the storage unit of a bit-field into %rax from the address
+// in %rcx, zero extended.
+@(private = "file")
+x86_load_unit :: proc(f: ^X86, size: u64) {
+	switch size {
+	case 1:
+		x86_emit(f, "movzbl (%%rcx), %%eax")
+	case 2:
+		x86_emit(f, "movzwl (%%rcx), %%eax")
+	case 4:
+		x86_emit(f, "movl (%%rcx), %%eax")
+	case:
+		x86_emit(f, "movq (%%rcx), %%rax")
+	}
+}
+
+// x86_store_unit writes %rax back into the storage unit of a bit-field, at the
+// address in %rcx, as wide as the unit is.
+@(private = "file")
+x86_store_unit :: proc(f: ^X86, size: u64) {
+	switch size {
+	case 1:
+		x86_emit(f, "movb %%al, (%%rcx)")
+	case 2:
+		x86_emit(f, "movw %%ax, (%%rcx)")
+	case 4:
+		x86_emit(f, "movl %%eax, (%%rcx)")
+	case:
+		x86_emit(f, "movq %%rax, (%%rcx)")
+	}
+}
+
+// x86_load_bit_field reads a bit-field: the storage unit is loaded whole, the
+// field's bits are shifted down and masked, and a signed field is sign extended
+// from its width, which is how C says its value is read (6.7.2.1).
+@(private = "file")
+x86_load_bit_field :: proc(f: ^X86, node: NodeId, expression: MemberExpr) {
+	types := &f.c.pool.types
+	object_type := x86_member_object(f, expression)
+	record, index, field, ok := x86_member_field(f, expression, object_type)
+	if !ok {
+		codegen_error(f.c, node, "there is no member named '%s'", expression.name)
+		return
+	}
+	bits := bit_field_layout(types, record, index)
+	if bits.byte_offset > 0 {
+		x86_emit(f, "addq $%d, %%rax", bits.byte_offset)
+	}
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_load_unit(f, type_size(types, field.type))
+	if bits.bit_offset > 0 {
+		x86_emit(f, "shrq $%d, %%rax", bits.bit_offset)
+	}
+	x86_emit(f, "andq $%d, %%rax", bit_field_mask(bits.width))
+	if x86_is_signed(types, field.type) && bits.width < 64 {
+		x86_emit(f, "shlq $%d, %%rax", 64 - bits.width)
+		x86_emit(f, "sarq $%d, %%rax", 64 - bits.width)
+	}
+}
+
+// x86_store_bit_field writes a bit-field with a read-modify-write of its storage
+// unit, because the other fields that share the unit must keep their bits. The
+// value of the assignment is the value stored, truncated to the field's width.
+@(private = "file")
+x86_store_bit_field :: proc(f: ^X86, node: NodeId, expression: MemberExpr, value: NodeId) {
+	types := &f.c.pool.types
+	object_type := x86_member_object(f, expression)
+	record, index, field, ok := x86_member_field(f, expression, object_type)
+	if !ok {
+		codegen_error(f.c, node, "there is no member named '%s'", expression.name)
+		return
+	}
+	bits := bit_field_layout(types, record, index)
+	if bits.byte_offset > 0 {
+		x86_emit(f, "addq $%d, %%rax", bits.byte_offset)
+	}
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, value)
+	x86_emit(f, "movq %%rax, %%r8")
+	x86_emit(f, "popq %%rcx")
+	x86_load_unit(f, type_size(types, field.type))
+	// The bits of the field, where it sits in the unit: they are cleared in the
+	// unit and taken from the value, so the fields that share it keep theirs.
+	field_mask := bit_field_mask(bits.width) << bits.bit_offset
+	x86_emit(f, "andq $%d, %%rax", i64(~field_mask))
+	x86_emit(f, "movq %%r8, %%r9")
+	if bits.bit_offset > 0 {
+		x86_emit(f, "shlq $%d, %%r9", bits.bit_offset)
+	}
+	x86_emit(f, "andq $%d, %%r9", i64(field_mask))
+	x86_emit(f, "orq %%r9, %%rax")
+	x86_store_unit(f, type_size(types, field.type))
+	x86_emit(f, "movq %%r8, %%rax")
+}
+
+// bit_field_mask is the bits a field of this width covers.
+@(private = "file")
+bit_field_mask :: proc(width: u64) -> u64 {
+	if width >= 64 {
+		return ~u64(0)
+	}
+	return (u64(1) << width) - 1
 }
 
 // x86_copy_record writes "a = b" for a struct or a union: the bytes of b are

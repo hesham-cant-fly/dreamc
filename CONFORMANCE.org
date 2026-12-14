@@ -100,7 +100,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    in %rdi). The ABI would put a float-only struct in the SSE registers; this
    backend moves every eightbyte in an integer register instead, which both
    sides of a call built here agree on
-** TODO Bit-field access (reported as an error)
+** DONE Bit-fields: read with a shift and a sign extension from the field's width,
+   written with a read-modify-write of the storage unit the fields share
 ** DONE Function pointers: a pointer to a function, &f, and a call through one
 ** DONE Compound literals: a struct literal as an argument, its address taken,
    and a scalar literal as a value

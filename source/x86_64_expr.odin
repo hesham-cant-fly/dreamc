@@ -418,6 +418,10 @@ x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 // its old value (postfix) or its new one (prefix).
 x86_inc_dec :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 	type_id := f.c.ast.nodes[node].type
+	if x86_is_atomic(&f.c.pool.types, type_id) && type_is_integer(&f.c.pool.types, type_id) {
+		x86_atomic_inc_dec(f, node, expression, type_id)
+		return
+	}
 	// A pointer steps by whole elements, anything else by one.
 	step: u64 = 1
 	if type_is_pointer(&f.c.pool.types, type_id) {
@@ -625,6 +629,10 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 // x86_compound_assign writes "a += b" and its relatives: the value of the
 // target is read, combined with the right side and stored back.
 x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_id: TypeId) {
+	if x86_is_atomic(&f.c.pool.types, type_id) && type_is_integer(&f.c.pool.types, type_id) {
+		x86_atomic_compound(f, node, expression, type_id)
+		return
+	}
 	if x86_is_complex(&f.c.pool.types, type_id) {
 		x86_complex_compound(f, node, expression, type_id)
 		return
@@ -647,7 +655,6 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 
 // x86_compound_apply combines %rax with the right side in %rcx, for one of the
 // compound assignment operators.
-@(private = "file")
 x86_compound_apply :: proc(f: ^X86, op: AssignOp, type_id: TypeId) {
 	if opcode := x86_compound_opcode(op); opcode != "" {
 		x86_emit(f, "%s %%rcx, %%rax", opcode)

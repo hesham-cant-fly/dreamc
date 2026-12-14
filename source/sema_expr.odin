@@ -481,11 +481,15 @@ sema_integer_operator :: proc(s: ^Sema, node: NodeId, left, right: TypeId, what:
 // reports operands that are not arithmetic.
 sema_arithmetic :: proc(s: ^Sema, node: NodeId, left, right: TypeId) -> TypeId {
 	types := &s.pool.types
-	if !type_is_arithmetic(types, left) || !type_is_arithmetic(types, right) {
+	// An _Atomic object takes part in arithmetic as its own type: the atomic part
+	// is about how it is accessed, not about what it holds.
+	plain_left := type_strip_atomic(types, left)
+	plain_right := type_strip_atomic(types, right)
+	if !type_is_arithmetic(types, plain_left) || !type_is_arithmetic(types, plain_right) {
 		sema_error(s, node, "both operands must be numbers, not %s and %s", type_string(s, left), type_string(s, right))
 		return TYPE_INT
 	}
-	return sema_usual_arithmetic(s, left, right)
+	return sema_usual_arithmetic(s, plain_left, plain_right)
 }
 
 // sema_additive is the type of a '+' or a '-', which may also be pointer
@@ -551,17 +555,20 @@ sema_assign_expr :: proc(s: ^Sema, node: NodeId, expression: AssignExpr) -> Type
 // sema_compound_assign checks "a op= b", where op applies to both operands.
 sema_compound_assign :: proc(s: ^Sema, node: NodeId, expression: AssignExpr, target, value: TypeId) -> TypeId {
 	types := &s.pool.types
+	// An _Atomic object is combined as its own type: what is atomic about it is
+	// how it is accessed, not what it holds.
+	inner := type_strip_atomic(types, target)
 	#partial switch expression.op {
 	case .ShiftLeftAssign, .ShiftRightAssign:
-		if !type_is_integer(types, target) || !type_is_integer(types, value) {
+		if !type_is_integer(types, inner) || !type_is_integer(types, value) {
 			sema_error(s, node, "the operands of a shift must be integers")
 		}
 	case .AddAssign, .SubAssign:
-		if !type_is_arithmetic(types, target) && !type_is_pointer(types, target) {
+		if !type_is_arithmetic(types, inner) && !type_is_pointer(types, inner) {
 			sema_error(s, node, "this operator needs a number or a pointer, not %s", type_string(s, target))
 		}
 	case:
-		if !type_is_arithmetic(types, target) || !type_is_arithmetic(types, value) {
+		if !type_is_arithmetic(types, inner) || !type_is_arithmetic(types, value) {
 			sema_error(s, node, "both operands must be numbers, not %s and %s", type_string(s, target), type_string(s, value))
 		}
 	}

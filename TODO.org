@@ -8,9 +8,7 @@
    C11 added refused in c99 mode, and a C11 section at the end of CONFORMANCE.org
    with _Static_assert, _Alignas, _Alignof, _Noreturn, _Generic, anonymous
    members of both kinds and the freestanding library DONE.
-** NEXT The two PART lines left are _Atomic and _Thread_local, and both need work
-   in the backend rather than in the checker.
-   _Thread_local first, because it is the smaller of the two: a thread-local
+** NEXT The one PART line left is _Thread_local: a thread-local
    object needs its own section (.tdata for one with an initial value, .tbss for
    one without), an offset within the block the thread pointer points at, and
    access through %fs. A static executable starts with no thread pointer, so
@@ -23,13 +21,10 @@
    looked right, but the program segfaulted even for one int, which points at the
    arch_prctl call being refused (a sandbox may deny it). Check that call's
    result before trusting %fs.
-   _Atomic after it: the object is already typed and laid out, so what is missing
-   is the access. A load and a store of an _Atomic object want a plain move (x86
-   already orders them), and the compound assignments, ++ and -- want a
-   read-modify-write, which is "lock xadd" or a "lock cmpxchg" loop for the
-   compare-exchange that <stdatomic.h> would name. There is no <stdatomic.h> to
-   provide, so the work is in x86_assign and x86_inc_dec for a target whose type
-   is atomic.
+   ** DONE _Atomic: x86_64_atomic.odin does a compound assignment and ++ or -- as a
+   locked compare-and-exchange retried until nothing changed the object, at the
+   object's own width, and sema strips an atomic type where it takes part in
+   arithmetic so both spellings work.
 ** NEXT After those two, nothing is left in CONFORMANCE.org for either standard.
 * Lexer
 ** TODO Preprocessor support

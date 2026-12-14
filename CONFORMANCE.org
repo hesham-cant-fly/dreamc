@@ -152,9 +152,14 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE _Static_assert, at file scope and in a block
 ** DONE _Alignas and _Alignof, on an object and on a type
 ** DONE _Noreturn, which is a promise about control flow and changes no code
-** PART _Atomic: the qualifier and the type specifier are parsed and typed, but
-   the object is an ordinary object, so an access to it is not atomic and there
-   is no <stdatomic.h>
+** DONE _Atomic: an object of an atomic type is read and written as one
+   operation. A compound assignment and ++ or -- are a locked compare-and-exchange
+   retried when another thread got there first, at the object's own width, and a
+   plain load or store of an aligned object of one slot is a single move. Both
+   spellings work, the qualifier and _Atomic(type-name), and an atomic object
+   takes part in arithmetic as its own type. There is no <stdatomic.h>, so a
+   fence or an explicit memory order is not available beyond what the locked
+   instruction gives
 ** PART _Thread_local: parsed and laid out, but the object is an ordinary one, so
    every thread would share it; there is no <threads.h>
 ** DONE _Generic: the checker picks the association and types only that one, and

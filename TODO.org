@@ -194,6 +194,9 @@
    the object lands on the boundary it asked for; the slot names the address, the
    way a variable length array's does (a1c573f, 6.7.5). test/integration/programs/
    alignas_automatic.c checks 32, 64 and 128 byte objects on both targets.
-** TODO two _Alignas specifiers in one declaration keep the last one, where C asks
-   for the strictest. DeclSpecs holds one node, so the fix is a list of them and a
-   maximum over it in the checker.
+** DONE Two _Alignas specifiers in one declaration: DeclSpecs keeps every one of
+   them and the object, member or parameter list takes the strictest, as C asks
+   (6.7.5p5, c757718). The --ast JSON prints them as a list under "alignments",
+   like the other specifier lists, and the golden file for alignas.c was
+   regenerated for it. test/integration/programs/alignas_strictest.c checks a
+   global, a local and a member, against gcc.

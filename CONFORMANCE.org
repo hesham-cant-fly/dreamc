@@ -441,6 +441,8 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    share a spelling; a struct tag and a union tag may not (6.2.3)
 ** DONE Storage durations: static objects start zeroed, a static object declared in
    a block keeps its value between calls, and an automatic object has none (6.2.4)
+** DONE More than one _Alignas specifier in one declaration, and the strictest is
+   the one the object, member or parameter list gets (6.7.5p5)
 ** DONE Type specifiers in every legal combination, and "int double", "long long
    long", "short short", a repeated "char", "int", "signed", "unsigned", "float",
    "double", "void" or "_Bool", "long float", "long short" and "long long double"

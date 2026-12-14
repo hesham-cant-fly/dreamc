@@ -355,6 +355,9 @@ sema_declare_old_parameters :: proc(s: ^Sema, function: FunctionDef) -> bool {
 	}
 	for name_node in names {
 		name := s.ast.nodes[name_node].data.(Name).name
+		// A K&R parameter may be declared narrower than the type its argument
+		// arrives as (a char, or a float): the value is converted on entry, which
+		// is what the parameter's own type says.
 		sema_define(s, Symbol{
 			name = pool_intern_string(s.pool, name),
 			kind = .Parameter,
@@ -398,6 +401,29 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 		sema_error(s, function.declarator, "'%s' is defined as a function but has type %s", sema_name(s, name), type_string(s, type_id))
 		return
 	}
+	// A definition may only be extern or static (6.9.1p2).
+	if function.specs.storage == .Typedef || function.specs.storage == .Auto || function.specs.storage == .Register {
+		sema_error(s, function.declarator, "a function definition may only be 'extern' or 'static'")
+	}
+	// The return type has to be void or a complete object type, and so has every
+	// parameter, which the definition is where C asks about (6.9.1p3, 6.7.5.3p4).
+	function_type := s.pool.types.types[type_id].data.(FunctionType)
+	if result := type_strip_atomic(&s.pool.types, function_type.result); !type_is_complete(&s.pool.types, result) && !type_is_void(&s.pool.types, result) {
+		sema_error(s, function.declarator, "the return type of a definition must be complete, and %s is not", type_string(s, function_type.result))
+	}
+	for param in types_params(&s.pool.types, function_type) {
+		if !type_is_complete(&s.pool.types, param) {
+			sema_error(s, function.declarator, "a parameter of a definition must be complete, and %s is not", type_string(s, param))
+		}
+	}
+	// An old style parameter arrives as the type it is promoted to (6.5.2.2), so
+	// the type of the definition says that even though the parameter itself keeps
+	// the type it was declared with.
+	if declarator := sema_function_declarator(s, function.declarator); declarator != NULL_NODE {
+		if old := s.ast.nodes[declarator].data.(FuncDeclarator); len(ast_list(s.ast, old.old_names)) > 0 {
+			type_id = sema_promote_old_parameters(s, function_type)
+		}
+	}
 	id := sema_declare_function(s, name, type_id, function.declarator)
 	if id == NO_SYMBOL {
 		return
@@ -416,6 +442,22 @@ sema_function_definition :: proc(s: ^Sema, node: NodeId, function: FunctionDef) 
 	sema_check_gotos(s)
 	sema_pop_scope(s)
 	s.function = NO_SYMBOL
+}
+
+// sema_promote_old_parameters is the type of an old style definition, whose
+// parameters arrive as the types they are promoted to: a char or a short as an
+// int, and a float as a double (6.5.2.2, 6.9.1).
+sema_promote_old_parameters :: proc(s: ^Sema, function: FunctionType) -> TypeId {
+	params := types_params(&s.pool.types, function)
+	promoted := make([]TypeId, len(params), context.temp_allocator)
+	for param, index in params {
+		promoted[index] = sema_promote(s, NULL_NODE, param)
+		// A float parameter arrives as a double (6.5.2.2).
+		if float, is_float := types_get(&s.pool.types, type_strip_atomic(&s.pool.types, promoted[index])).data.(FloatType); is_float && float.kind == .Float {
+			promoted[index] = TYPE_DOUBLE
+		}
+	}
+	return types_add_function(&s.pool.types, function.result, promoted, function.is_variadic, function.has_prototype)
 }
 
 // sema_declare_function defines a function name, or checks that a redeclaration

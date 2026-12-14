@@ -56,7 +56,7 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 			append(&named, declarator)
 		}
 	}
-	llvm_parameters(l, named[:])
+	llvm_parameters(l, named[:], llvm_definition_is_old_style(l, function))
 	llvm_statement(l, function.body)
 	llvm_terminate(l, l.return_block)
 	LLVMPositionBuilderAtEnd(l.builder, l.return_block)
@@ -82,12 +82,24 @@ function_result_type :: proc(types: ^Types, type_id: TypeId) -> TypeId {
 // llvm_function_type is the LLVM type of a function definition, built from the
 // parameters the definition declares rather than from its type, since an old
 // style definition says nothing about them in its type.
+// llvm_definition_is_old_style says whether a definition names its parameters
+// without types, which are then given by the declarations before the body.
+llvm_definition_is_old_style :: proc(l: ^Llvm, function: FunctionDef) -> bool {
+	node := sema_function_declarator(l.c.sema, function.declarator)
+	if node == NULL_NODE {
+		return false
+	}
+	old, is_declarator := l.c.ast.nodes[node].data.(FuncDeclarator)
+	return is_declarator && len(ast_list(l.c.ast, old.old_names)) > 0
+}
+
 llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> LLVMTypeRef {
 	types := &l.c.pool.types
 	symbol := llvm_symbol_of(l, function.declarator)
 	declarators: [dynamic]NodeId
 	defer delete(declarators)
 	llvm_parameter_declarators(l, function.declarator, &declarators)
+	old_style := llvm_definition_is_old_style(l, function)
 	param_types := make([dynamic]LLVMTypeRef, context.temp_allocator)
 	for declarator in declarators {
 		param_symbol := llvm_parameter_symbol(l, declarator)
@@ -95,7 +107,17 @@ llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> LLVMTypeRef {
 			// The "void" of "int f(void)" declares no parameter at all (6.7.6.3).
 			continue
 		}
-		append(&param_types, llvm_type(l, l.c.sema.symbols[param_symbol].type))
+		type_id := l.c.sema.symbols[param_symbol].type
+		// An old style parameter arrives as the type it is promoted to, so that is
+		// the type the definition is built with; the parameter itself keeps the
+		// type it was declared with and the body converts the value (6.5.2.2).
+		if old_style {
+			type_id = sema_promote(l.c.sema, NULL_NODE, type_id)
+			if float, is_float := types_get(types, type_strip_atomic(types, type_id)).data.(FloatType); is_float && float.kind == .Float {
+				type_id = TYPE_DOUBLE
+			}
+		}
+		append(&param_types, llvm_type(l, type_id))
 	}
 	result := function_result_type(types, l.c.sema.symbols[symbol].type)
 	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
@@ -131,7 +153,7 @@ llvm_declare_functions :: proc(l: ^Llvm) {
 // llvm_parameters gives each parameter a slot and stores the value it arrived
 // in. The value is the one LLVM's own calling convention hands the function,
 // so the ABI is LLVM's business, not this backend's.
-llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId) {
+llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
 	for declarator, index in declarators {
 		symbol := llvm_parameter_symbol(l, declarator)
 		if symbol == NO_SYMBOL {
@@ -139,9 +161,29 @@ llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId) {
 		}
 		type_id := l.c.sema.symbols[symbol].type
 		slot := LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
-		LLVMBuildStore(l.builder, LLVMGetParam(l.function, u32(index)), slot)
+		// An old style parameter arrives as the type its argument was promoted to,
+		// and is converted to the type the parameter was declared with (6.5.2.2).
+		value := LLVMGetParam(l.function, u32(index))
+		if old_style {
+			arrived := llvm_promoted_type(l, type_id)
+			if arrived != type_id {
+				value = llvm_convert(l, value, arrived, type_id)
+			}
+		}
+		LLVMBuildStore(l.builder, value, slot)
 		l.values[symbol] = slot
 	}
+}
+
+// llvm_promoted_type is the type an old style argument arrives as: a char, a
+// short, a _Bool or an enumeration as an int, and a float as a double (6.5.2.2).
+llvm_promoted_type :: proc(l: ^Llvm, type_id: TypeId) -> TypeId {
+	promoted := sema_promote(l.c.sema, NULL_NODE, type_id)
+	types := &l.c.pool.types
+	if float, is_float := types_get(types, type_strip_atomic(types, promoted)).data.(FloatType); is_float && float.kind == .Float {
+		return TYPE_DOUBLE
+	}
+	return promoted
 }
 
 // llvm_parameter_declarators lists where each parameter of a function is

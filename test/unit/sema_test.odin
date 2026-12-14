@@ -331,3 +331,33 @@ int main(void) {
 	defer delete(report)
 	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
 }
+
+@(test)
+sema_reports_a_definition_that_is_a_typedef :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "typedef int f(void) { return 0; }\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "may only be 'extern' or 'static'"))
+}
+
+@(test)
+sema_reports_an_incomplete_return_type :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "struct s f(void) { }\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "the return type of a definition must be complete"))
+}
+
+@(test)
+sema_reports_an_incomplete_parameter :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	report, ok := check_source(&f, "struct s;\nint f(struct s a) { return 0; }\nint main(void) { return 0; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "a parameter of a definition must be complete"))
+}

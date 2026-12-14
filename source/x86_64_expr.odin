@@ -1414,8 +1414,24 @@ x86_init_item :: proc(f: ^X86, value: NodeId, type_id: TypeId, offset: u64) {
 
 // x86_global_declaration writes a global variable with its initial value, or
 // reserves it in .bss when it has none.
+// x86_declaration_initializes says whether any declarator of a declaration has an
+// initial value.
+x86_declaration_initializes :: proc(f: ^X86, declaration: Declaration) -> bool {
+	for item in ast_list(f.c.ast, declaration.items) {
+		if init_declarator, ok := f.c.ast.nodes[item].data.(InitDeclarator); ok && init_declarator.init != NULL_NODE {
+			return true
+		}
+	}
+	return false
+}
+
 x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
-	if declaration.specs.storage == .Typedef || declaration.specs.storage == .Extern || declaration.specs.storage == .ThreadLocal {
+	if declaration.specs.storage == .Typedef || declaration.specs.storage == .ThreadLocal {
+		return
+	}
+	// An extern declaration with an initializer is a definition (6.9.2p2), and one
+	// without is only a promise that another file has the object.
+	if declaration.specs.storage == .Extern && !x86_declaration_initializes(f, declaration) {
 		return
 	}
 	for item in ast_list(f.c.ast, declaration.items) {

@@ -892,10 +892,37 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.temp_slots[node])
 		x86_emit(f, "pushq %%rax")
 	}
-	x86_load_arguments(f, args, popped, node, first_integer)
-	x86_emit(f, "call %s", x86_call_target(f, expression.callee))
+	floats_used := x86_load_arguments(f, args, popped, node, first_integer)
+	// A variadic callee is told how many vector registers carried arguments, so that
+	// it knows whether it has to save them; the count goes in %al (3.5.7). An
+	// indirect call takes its target in %r11 here, since %al is part of %rax.
+	target := x86_call_target(f, expression.callee)
+	if x86_call_is_variadic(f, expression.callee) {
+		if target == "*%rax" {
+			x86_emit(f, "movq %%rax, %%r11")
+			target = "*%r11"
+		}
+		x86_emit(f, "movb $%d, %%al", min(floats_used, len(X86_FLOAT_ARG_REGS)))
+	}
+	x86_emit(f, "call %s", target)
 	x86_emit(f, "movq -%d(%%rbp), %%rsp", f.stack_slots[node])
 	x86_call_result(f, node, result)
+}
+
+// x86_call_is_variadic says whether the function a call names takes more arguments
+// than its parameter list says.
+@(private = "file")
+x86_call_is_variadic :: proc(f: ^X86, callee: NodeId) -> bool {
+	types := &f.c.pool.types
+	inner := f.c.ast.nodes[callee].type
+	if inner == TYPE_NONE {
+		return false
+	}
+	#partial switch data in types_get(types, type_decay(types, inner)).data {
+	case FunctionType:
+		return data.is_variadic
+	}
+	return false
 }
 
 // x86_call_layout works out where the arguments that go on the stack sit,
@@ -1093,11 +1120,24 @@ x86_call_register_count :: proc(f: ^X86, args: []NodeId, first_integer: int) -> 
 			return i
 		}
 		if size := x86_by_value_size(f, type_id); size > 0 {
-			count, in_registers := x86_by_value_registers(size)
-			if !in_registers || integers + count > len(X86_ARG_REGS) {
+			// An aggregate takes a register of its own class for each of its
+			// eightbytes, and none at all when it does not fit (3.5.7).
+			floating: [2]bool
+			count := va_arg_eightbytes(&f.c.pool.types, type_id, &floating)
+			if count < 0 {
 				return i
 			}
-			integers += count
+			sse := 0
+			for k in 0 ..< count {
+				if floating[k] {
+					sse += 1
+				}
+			}
+			if integers + count - sse > len(X86_ARG_REGS) || floats + sse > len(X86_FLOAT_ARG_REGS) {
+				return i
+			}
+			integers += count - sse
+			floats += sse
 			continue
 		}
 		if x86_is_float(&f.c.pool.types, type_id) {
@@ -1118,7 +1158,7 @@ x86_call_register_count :: proc(f: ^X86, args: []NodeId, first_integer: int) -> 
 // x86_load_arguments pops the arguments that fit in registers, in order, into
 // the registers of their class. first_integer is 1 when the hidden pointer of a
 // big aggregate result took %rdi.
-x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, first_integer: int) {
+x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, first_integer: int) -> (floats_used: int) {
 	integers := first_integer
 	floats := 0
 	if first_integer == 1 {
@@ -1127,8 +1167,17 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, fi
 	for arg in args[:count] {
 		type_id := type_decay(&f.c.pool.types, f.c.ast.nodes[arg].type)
 		if size := x86_by_value_size(f, type_id); size > 0 {
-			eightbytes, _ := x86_by_value_registers(size)
-			for _ in 0 ..< eightbytes {
+			// Each eightbyte goes into the next register of its own class, and they
+			// were pushed in reverse, so they come off the stack in order (3.5.7).
+			floating: [2]bool
+			eightbytes := va_arg_eightbytes(&f.c.pool.types, type_id, &floating)
+			for k in 0 ..< eightbytes {
+				if floating[k] {
+					x86_emit(f, "movsd (%%rsp), %s", X86_FLOAT_ARG_REGS[floats])
+					x86_emit(f, "addq $8, %%rsp")
+					floats += 1
+					continue
+				}
 				x86_emit(f, "popq %s", X86_ARG_REGS[integers])
 				integers += 1
 			}
@@ -1144,6 +1193,7 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, fi
 		integers += 1
 	}
 	_ = node
+	return floats
 }
 
 

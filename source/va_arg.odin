@@ -12,17 +12,27 @@ VaArgClass :: enum {
 	Memory,
 }
 
-// va_arg_class is how an aggregate of this type is handed over.
-va_arg_class :: proc(types: ^Types, type_id: TypeId) -> VaArgClass {
+// va_arg_eightbytes is how many eightbytes an aggregate takes, and which of them
+// hold floating point values. It is -1 when the aggregate is not passed in
+// registers at all, which is what a size past two eightbytes means (3.5.7).
+va_arg_eightbytes :: proc(types: ^Types, type_id: TypeId, floats: ^[2]bool) -> int {
 	size := int(type_size(types, type_id))
 	if size > X86_BY_VALUE_MAX {
-		return .Memory
+		return -1
 	}
+	if !va_arg_marks(types, type_id, 0, floats) {
+		return -1
+	}
+	return (max(size, 1) + 7) / 8
+}
+
+// va_arg_class is how an aggregate of this type is handed over.
+va_arg_class :: proc(types: ^Types, type_id: TypeId) -> VaArgClass {
 	floats: [2]bool
-	if !va_arg_marks(types, type_id, 0, &floats) {
+	eightbytes := va_arg_eightbytes(types, type_id, &floats)
+	if eightbytes < 0 {
 		return .Memory
 	}
-	eightbytes := (max(size, 1) + 7) / 8
 	floating := 0
 	for i in 0 ..< eightbytes {
 		if floats[i] {
@@ -65,6 +75,12 @@ va_arg_marks :: proc(types: ^Types, type_id: TypeId, offset: int, floats: ^[2]bo
 		if eightbyte := offset / 8; eightbyte < 2 {
 			floats[eightbyte] = true
 		}
+		return true
+	case ComplexType:
+		// A complex value is two reals of its own kind, so the ABI hands it over in
+		// the SSE registers. This compiler still carries one as the address of the
+		// object that holds it, so it keeps the integer registers until that
+		// convention is reworked, and marking it here would split the two halves.
 		return true
 	}
 	return true

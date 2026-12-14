@@ -127,18 +127,12 @@
    --ast dump free of a declaration the source never wrote. Reaching for it also
    turned up "sizeof(x)" of an object not being a constant expression, which is
    fixed with it.
-** TODO An aggregate argument whose eightbytes hold floating point values is passed
-   in the SSE registers, and one that holds an integer eightbyte and an SSE one
-   takes a register of each (3.5.7). The caller side treats every by-value
-   aggregate as integer eightbytes, in x86_push_by_value, x86_call_register_count
-   and x86_load_arguments, and the callee side in x86_spill_parameters. The plan
-   that keeps the push and pop order right: classify each eightbyte with
-   va_arg_class and va_arg_marks (source/va_arg.odin), push the eightbytes in
-   reverse order as the call does now, and let the loader take each one into the
-   next register of its own class, an integer one with popq and an SSE one with
-   movsd (%rsp) and addq $8. The complex case comes with it, since a complex value
-   travels as an address today. Then the SSE class read in x86_va_arg_aggregate can
-   be tested, and the saved programs at /tmp/va-tests/ belong in the suite.
+** DONE Aggregates with floating point eightbytes now go in the SSE registers on the
+   sending side and are read back by the callee, and a variadic call sets %al to the
+   number of vector registers used. What is left of that family: complex values
+   still travel as an address in the integer registers, and va_arg of a struct whose
+   members are floating point needs a copy into a frame slot first, since the save
+   area keeps each SSE register sixteen bytes apart.
 ** NEXT What CONFORMANCE.org still marks open after that: nothing else in the
    initialization rules. ("3[arr]" works now, and so do the two headers C11 4p6
    adds to the freestanding set.)

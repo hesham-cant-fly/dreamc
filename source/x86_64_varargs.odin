@@ -148,22 +148,12 @@ x86_va_arg_aggregate :: proc(f: ^X86, type_id: TypeId, value: TypeId) {
 		x86_label_line(f, done_label)
 		x86_emit(f, "movq %%rdx, %%rax")
 	case .Sse:
-		eightbytes := rounded / 8
-		stack_label := codegen_label(f.c, "va_stack")
-		done_label := codegen_label(f.c, "va_done")
-		x86_emit(f, "movl 4(%%rax), %%ecx")
-		x86_emit(f, "cmpl $%d, %%ecx", X86_VARARG_SAVE - 16 * eightbytes)
-		x86_emit(f, "ja %s", stack_label)
-		x86_emit(f, "movq 16(%%rax), %%rdx")
-		x86_emit(f, "addq %%rcx, %%rdx")
-		x86_emit(f, "addl $%d, 4(%%rax)", 16 * eightbytes)
-		x86_emit(f, "jmp %s", done_label)
-		x86_label_line(f, stack_label)
-		x86_emit(f, "movq 8(%%rax), %%rdx")
-		x86_emit(f, "leaq %d(%%rdx), %%rcx", rounded)
-		x86_emit(f, "movq %%rcx, 8(%%rax)")
-		x86_label_line(f, done_label)
-		x86_emit(f, "movq %%rdx, %%rax")
+		// The save area holds each SSE register in a slot of sixteen bytes, so the
+		// eightbytes of an aggregate are not next to each other there: reading one
+		// needs a copy into a slot of the frame, which is not built yet. Reporting it
+		// is better than reading the padding after the first register.
+		codegen_error(f.c, 0, "va_arg of a struct whose members are floating point is not supported yet")
+		return
 	case .Memory:
 		// It was always in the caller's area, so the pointer moves on by its size.
 		x86_emit(f, "movq 8(%%rax), %%rdx")

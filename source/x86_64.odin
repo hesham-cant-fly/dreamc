@@ -842,10 +842,20 @@ x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
 // register it came in, or its bytes copied down from the stack of the caller.
 @(private = "file")
 x86_spill_aggregate :: proc(f: ^X86, symbol: SymbolId, size: int, state: ^ParameterState) {
-	count, in_registers := x86_by_value_registers(size)
 	slot := int(f.frame[symbol])
-	if !state.spilled && in_registers && state.integers + count <= len(X86_ARG_REGS) {
+	type_id := f.c.sema.symbols[symbol].type
+	// Each eightbyte comes in the next register of its own class, so the members
+	// that hold floating point values come from the SSE registers and the rest from
+	// the integer ones (3.5.7).
+	floating: [2]bool
+	count := va_arg_eightbytes(&f.c.pool.types, type_id, &floating)
+	if !state.spilled && count >= 0 && state.integers + count <= len(X86_ARG_REGS) && state.floats + count <= len(X86_FLOAT_ARG_REGS) {
 		for k in 0 ..< count {
+			if floating[k] {
+				x86_emit(f, "movsd %s, -%d(%%rbp)", X86_FLOAT_ARG_REGS[state.floats], slot - k * 8)
+				state.floats += 1
+				continue
+			}
 			x86_emit(f, "movq %s, -%d(%%rbp)", X86_ARG_REGS[state.integers], slot - k * 8)
 			state.integers += 1
 		}

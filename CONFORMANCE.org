@@ -362,3 +362,26 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Address constants: &object, &array[index], &struct.member, a function
    name, a string literal, and a pointer initializer built from one, at file scope
    (6.6p9)
+
+* Audit of 6.2.5 to 6.4 types, conversions and lexical elements, against the text
+** DONE The sizes of the basic types (char 1, short 2, int 4, long and long long
+   8, float 4, double 8, long double 16), char, signed char and unsigned char as
+   three types, _Bool turning any non-zero value into 1, void pointers to and from
+   any object pointer, and the qualifiers const and volatile (6.2.5)
+** DONE An enumerated type used as its own type, and a struct that may not hold an
+   incomplete one
+** DONE Conversions: a narrowing integer conversion wraps, a negative value
+   converted to unsigned is its two's complement, a float converted to an integer
+   truncates toward zero, an integer converted to a float rounds, an array decays
+   to a pointer and a function to a pointer to it, and a pointer converts to and
+   from an integer with a cast (6.3)
+** DONE Integer constants in decimal, octal and hexadecimal with every suffix, and
+   the type each one takes (6.4.4.1); floating constants with the f and l suffixes
+   and a hexadecimal one (6.4.4.2)
+** DONE Character constants, wide character constants (L'a'), every escape
+   sequence including octal and hexadecimal, and string literals with adjacent
+   concatenation and an embedded null (6.4.4.4, 6.4.5)
+** DONE The punctuators, the compound assignment operators, and a conditional
+   operator nested in another (6.4.6, 6.5.15)
+** DONE "restrict" on anything but a pointer is reported (6.7.3p2), and so is an
+   array of void and a function that returns an array

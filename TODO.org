@@ -1,35 +1,31 @@
 #+TITLE: dreamc TODO
 
 * Where the work stands (restart note)
-** DONE Predefined macros, structs passed and returned by value, function
-   pointers, compound literals, bit-fields, nested designators, casts, address
-   constants, global braced initializers, hex floats, #line/_Pragma/#pragma,
-   -isystem, K&R definitions, long double, variable length arrays
-** DONE _Complex, all three kinds: source/x86_64_complex.odin holds the two
-   halves of a value in memory and does + - * / (Annex G), == !=, the casts,
-   unary minus, compound assignment and a condition's truth value. A complex
-   value travels as the address of its halves, like a record, so arguments and
-   results go through the existing aggregate paths, and the distance between the
-   halves is the size of one real of the value's kind.
-** DONE The C11 pass is started: --std=c99 and --std=c11 with C11 the default,
-   every keyword C11 added rejected in c99 mode with a diagnostic that names it,
-   and a C11 section at the end of CONFORMANCE.org. _Static_assert, _Alignas,
-   _Alignof and _Noreturn are DONE there.
-** DONE _Generic: the checker types only the chosen association, and code
-   generation generates the association whose value has a type.
-** DONE Anonymous struct members: a member with no name gives its members to the
-   enclosing struct, which is how the flat field list lays them out.
-** DONE Anonymous members of both kinds: record_field_path in types_layout.odin
-   walks into a member with no name, and member lookup in sema and in code
-   generation both use it, so an anonymous union's members share one offset and
-   are still reachable by name.
-** NEXT Then _Atomic and _Thread_local, which need real work in the backend (lock
-   instructions, and a thread pointer) and are the only two PART lines left.
-** NEXT Small thing noticed: a _Thread_local global emits ".space 0" and the
-   assembler warns about it. The object works; the warning should not be there.
-** NEXT After C99 is all DONE, C11 behind --std=c99 and --std=c11 with a second
-   section in CONFORMANCE.org.
-
+** DONE C99 is complete: every line in the C99 part of CONFORMANCE.org is DONE,
+   from predefined macros and structs by value to bit-fields, VLAs and _Complex
+   of all three kinds.
+** DONE The C11 pass: --std=c99 and --std=c11 with C11 the default, every keyword
+   C11 added refused in c99 mode, and a C11 section at the end of CONFORMANCE.org
+   with _Static_assert, _Alignas, _Alignof, _Noreturn, _Generic, anonymous
+   members of both kinds and the freestanding library DONE.
+** NEXT The two PART lines left are _Atomic and _Thread_local, and both need work
+   in the backend rather than in the checker.
+   _Thread_local first, because it is the smaller of the two: a thread-local
+   object needs its own section (.tdata for one with an initial value, .tbss for
+   one without), an offset within the block the thread pointer points at, and
+   access through %fs. A static executable starts with no thread pointer, so
+   _start has to set one: reserve the block, put its address in %fs with
+   arch_prctl(ARCH_SET_FS), and then an access is "%fs:<offset>" in place of the
+   %rip-relative one. x86_ident_addr and x86_global_declaration are the two
+   places that change.
+   _Atomic after it: the object is already typed and laid out, so what is missing
+   is the access. A load and a store of an _Atomic object want a plain move (x86
+   already orders them), and the compound assignments, ++ and -- want a
+   read-modify-write, which is "lock xadd" or a "lock cmpxchg" loop for the
+   compare-exchange that <stdatomic.h> would name. There is no <stdatomic.h> to
+   provide, so the work is in x86_assign and x86_inc_dec for a target whose type
+   is atomic.
+** NEXT After those two, nothing is left in CONFORMANCE.org for either standard.
 * Lexer
 ** TODO Preprocessor support
 *** TODO -isystem (not added: only -I was wanted for now)

@@ -143,8 +143,11 @@
    parameter is declared (6.7.5.2).
 ** TODO "int double x;", "long long long x;" and "short short x;" are accepted; each
    is a constraint violation (6.7.2p2).
-** TODO A two dimensional variable length array parameter, "int grid[rows][cols]",
-   is typed "int (*)[]" and an argument of type "int (*)[3]" is rejected as
-   incompatible, although the size expressions of a variable length array
-   parameter are ignored for compatibility (6.7.6.3p5). A one dimensional one
-   works.
+** TODO A two dimensional variable length array parameter, "int grid[rows][cols]".
+   Two things are missing and they must be done together: the type comparison
+   rejects "int (*)[3]" for "int (*)[]" although the size expressions of a
+   variable length array parameter are ignored for compatibility (6.7.6.3p5), and
+   the code generation steps a row by the wrong amount, because the stride has to
+   come from the parameter "cols" at run time. Making the types compatible alone
+   turns a clear error into wrong code, which is why the error is still there. A
+   one dimensional parameter works.

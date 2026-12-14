@@ -244,3 +244,14 @@ test_compiled_programs :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+test_unreadable_float_constant_is_reported :: proc(t: ^testing.T) {
+	// A floating point constant too large for a double is reported, and the
+	// comparison around it still gets an operand: this used to crash the compiler
+	// in the LLVM backend, which handed a nil value to the builder.
+	report, ok := compile_object("big.c", "int main(void) { return 1e400 > 0; }\n", ".build/programs/big.o")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "cannot read the floating point constant"), report)
+}

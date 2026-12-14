@@ -243,8 +243,10 @@ llvm_string_address :: proc(l: ^Llvm, expression: StringLiteral) -> LLVMValueRef
 llvm_float_literal :: proc(l: ^Llvm, node: NodeId, literal: FloatLiteral) -> LLVMValueRef {
 	value, ok := number_parse_float(literal.text)
 	if !ok {
+		// The error is recorded; the value carries on as zero so that the rest of
+		// the expression still has an operand to build with.
 		codegen_error(l.c, node, "cannot read the floating point constant %s", literal.text)
-		return nil
+		value = 0
 	}
 	type_id := llvm_literal_type(l, node)
 	if type_size(&l.c.pool.types, type_id) == 4 {

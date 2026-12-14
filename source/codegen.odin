@@ -147,7 +147,7 @@ codegen_run_assembly :: proc(
 	c.out = out
 	defer codegen_destroy(&c)
 	codegen_collect_symbols(&c)
-	return target.emit_assembly(&c, out)
+	return target.emit_assembly(&c, out) && diags.error_count == 0
 }
 
 // codegen_make is the code generation of one file, with its maps ready.
@@ -186,7 +186,9 @@ codegen_run_object :: proc(
 	c := codegen_make(ast, pool, diags, sema, target)
 	defer codegen_destroy(&c)
 	codegen_collect_symbols(&c)
-	return target.emit_object(&c, path)
+	// A backend that reported an error did not write the program it was asked for,
+	// even when it wrote a file.
+	return target.emit_object(&c, path) && diags.error_count == 0
 }
 
 // codegen_collect_symbols records the functions and the global variables of the

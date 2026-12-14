@@ -77,6 +77,9 @@ expand_list :: proc(pp: ^Preprocessor, tokens: []Token) -> [dynamic]Token {
 // macro name that no ( follows is not a use. An empty expansion leaves its
 // spacing behind.
 expand_one :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
+	if builtin_expand(pp, ex, token) {
+		return true
+	}
 	macro, key, ok := macro_lookup(pp, token)
 	if !ok {
 		return false
@@ -91,6 +94,69 @@ expand_one :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
 	defer delete(result)
 	substitute(pp, macro, macro.body, args[:], &result)
 	return expand_result(pp, ex, token, &result, hide)
+}
+
+// pp_define_predefined defines the macros every implementation provides and
+// that do not change from one place to the next (6.10.8). __FILE__, __LINE__,
+// __DATE__ and __TIME__ are made where they are used, by builtin_expand.
+pp_define_predefined :: proc(pp: ^Preprocessor) {
+	pp_define_builtin(pp, "__STDC__", "1")
+	pp_define_builtin(pp, "__STDC_VERSION__", "199901L")
+	pp_define_builtin(pp, "__STDC_HOSTED__", "0") // freestanding: there is no library
+}
+
+// pp_define_builtin defines an object-like macro whose body is one token.
+@(private = "file")
+pp_define_builtin :: proc(pp: ^Preprocessor, name, text: string) {
+	token, ok := lex_scratch(pp, text)
+	if !ok {
+		return
+	}
+	key := pool_intern_string(pp.pool, name)
+	body := make([]Token, 1)
+	body[0] = token
+	body[0].space_before = false
+	body[0].at_line_start = false
+	body[0].hide = 0
+	pp.macros[key] = Macro{name = key, body = body}
+}
+
+// builtin_expand pushes the expansion of one of the macros that are made where
+// they are used: __FILE__, __LINE__, __DATE__ and __TIME__ (6.10.8). It says
+// whether the token was one of them.
+@(private = "file")
+builtin_expand :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
+	if token.kind != .Identifier {
+		return false
+	}
+	name := pp_text(pp, token)
+	if len(name) < 7 || name[0] != '_' || name[1] != '_' {
+		return false
+	}
+	text: string
+	switch name {
+	case "__FILE__":
+		text = fmt.tprintf("\"%s\"", source_path(pp.diags.manager, pp_location(token).source))
+	case "__LINE__":
+		text = fmt.tprintf("%d", span_start_line(pp.diags.manager, pp_location(token)))
+	case "__DATE__":
+		text = fmt.tprintf("\"%s\"", pp.date)
+	case "__TIME__":
+		text = fmt.tprintf("\"%s\"", pp.clock)
+	case:
+		return false
+	}
+	expanded, ok := lex_scratch(pp, text)
+	if !ok {
+		return false
+	}
+	expanded.expanded = true
+	expanded.use = token.expanded ? token.use : token.span
+	expanded.space_before = false
+	expanded.at_line_start = false
+	one := [1]Token{expanded}
+	ex_push_list(ex, one[:])
+	return true
 }
 
 // UseState says how a use of a function-like macro ended.

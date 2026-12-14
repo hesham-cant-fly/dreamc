@@ -73,7 +73,9 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE #include with "..." and <...>, -I search, #pragma once, include guards
 ** DONE #if, #ifdef, #ifndef, #elif, #else, #endif with the full constant expression
 ** DONE #error, #warning
-** TODO Predefined macros: __FILE__, __LINE__, __STDC__, __STDC_VERSION__, __DATE__, __TIME__
+** DONE Predefined macros: __STDC__ and __STDC_VERSION__ (199901L) and
+   __STDC_HOSTED__ (0, freestanding), and __FILE__, __LINE__, __DATE__ and
+   __TIME__, which are made where they are used
 ** TODO #line, _Pragma, and #pragma other than once
 ** TODO -isystem
 

@@ -1,7 +1,9 @@
 package main
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:time"
 
 // C11 preprocessor (ISO/IEC 9899:2011 6.10), the part between the lexer and the
 // parser. It has the same shape as the lexer: a ring buffer of tokens that the
@@ -102,6 +104,10 @@ Preprocessor :: struct {
 	// 0 is the empty set.
 	hide_sets:          [dynamic][]StringId,
 	hide_index:         map[string]u32,
+	// The date and the time of this translation, which __DATE__ and __TIME__
+	// expand to (6.10.8).
+	date:               string,
+	clock:              string,
 	buffer:             [PP_BUFFER_SIZE]Token,
 	head:               int,
 	count:              int,
@@ -117,11 +123,25 @@ pp_init :: proc(pp: ^Preprocessor, diags: ^Diagnostics, id: SourceId, pool: ^Poo
 	pp.main = id
 	pp.ex.from_files = true
 	append(&pp.hide_sets, nil)
+	pp_set_date_time(pp)
+	pp_define_predefined(pp)
 	push_file(pp, id)
 	if absolute, error := os.get_absolute_path(source_path(diags.manager, id), context.temp_allocator); error == nil {
 		pp.loaded[strings.clone(absolute)] = id
 	}
 }
+
+// pp_set_date_time records the date and the time of this translation.
+@(private = "file")
+pp_set_date_time :: proc(pp: ^Preprocessor) {
+	now := time.now()
+	year, month, day := time.date(now)
+	hour, minute, second := time.clock(now)
+	pp.date = fmt.tprintf("%s %2d %d", MONTH_NAMES[int(month) - 1], day, year)
+	pp.clock = fmt.tprintf("%02d:%02d:%02d", hour, minute, second)
+}
+
+MONTH_NAMES := [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
 
 // push_file starts reading the file `id`.
 @(private = "file")

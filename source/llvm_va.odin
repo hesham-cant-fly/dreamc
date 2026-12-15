@@ -67,10 +67,14 @@ llvm_va_arg_long_double :: proc(l: ^Llvm, list: llvm.LLVMValueRef, type_id: Type
 	offset := [1]llvm.LLVMValueRef{llvm.LLVMConstInt(llvm.LLVMInt64TypeInContext(l.ctx), 8, 0)}
 	slot := llvm.LLVMBuildGEP2(l.builder, byte, list, raw_data(offset[:]), 1, clone_cstring(""))
 	area := llvm.LLVMBuildLoad2(l.builder, llvm.LLVMPointerTypeInContext(l.ctx, 0), slot, clone_cstring(""))
-	// Sixteen byte alignment, which is what the ABI gives a long double.
+	// Sixteen byte alignment, which is what the ABI gives a long double: the
+	// pointer is moved up to the next boundary, not down to the last one, which
+	// would read the end of the argument before it.
 	raw := llvm.LLVMBuildPtrToInt(l.builder, area, llvm.LLVMInt64TypeInContext(l.ctx), clone_cstring(""))
-	mask := llvm.LLVMConstInt(llvm.LLVMInt64TypeInContext(l.ctx), ~u64(15), 0)
-	aligned := llvm.LLVMBuildAnd(l.builder, raw, mask, clone_cstring(""))
+	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
+	up := llvm.LLVMBuildAdd(l.builder, raw, llvm.LLVMConstInt(i64, 15, 0), clone_cstring(""))
+	mask := llvm.LLVMConstInt(i64, ~u64(15), 0)
+	aligned := llvm.LLVMBuildAnd(l.builder, up, mask, clone_cstring(""))
 	at := llvm.LLVMBuildIntToPtr(l.builder, aligned, llvm.LLVMPointerTypeInContext(l.ctx, 0), clone_cstring(""))
 	value := llvm.LLVMBuildLoad2(l.builder, llvm_type(l, type_id), at, clone_cstring(""))
 	next := llvm.LLVMBuildAdd(l.builder, aligned, llvm.LLVMConstInt(llvm.LLVMInt64TypeInContext(l.ctx), 16, 0), clone_cstring(""))

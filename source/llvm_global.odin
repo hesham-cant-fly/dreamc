@@ -21,11 +21,6 @@ llvm_global :: proc(l: ^Llvm, symbol: SymbolId, specs: DeclSpecs, init: NodeId) 
 	if symbol_data.kind == .Function || specs.storage == .Typedef {
 		return
 	}
-	// An extern declaration without an initializer only promises that another file
-	// has the object, so this one writes nothing for it (6.9.2p2).
-	if specs.storage == .Extern && init == NULL_NODE {
-		return
-	}
 	name := llvm_name(l, symbol)
 	type_id := symbol_data.type
 	if existing, ok := l.globals[name]; ok {
@@ -33,12 +28,34 @@ llvm_global :: proc(l: ^Llvm, symbol: SymbolId, specs: DeclSpecs, init: NodeId) 
 		// its value is the one that writes it (6.9.2).
 		if init != NULL_NODE {
 			llvm.LLVMSetInitializer(existing, llvm_constant_initializer(l, type_id, init))
+			llvm.LLVMSetAlignment(existing, u32(max(llvm_alignment(l, symbol, type_id), 1)))
+		} else if specs.storage != .Extern && llvm.LLVMIsDeclaration(existing) != 0 {
+			// A tentative definition writes the object here, zeroed, unless another
+			// declaration already gave it a value (6.9.2p2).
+			llvm.LLVMSetInitializer(existing, llvm.LLVMConstNull(llvm_type(l, type_id)))
+			llvm.LLVMSetAlignment(existing, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 		}
+		return
+	}
+	// An extern declaration without an initializer only promises that another file
+	// has the object, so this one writes nothing for it (6.9.2p2). The module still
+	// declares the name, because a use of it is a reference, and a thread-local
+	// object is reached through the thread pointer while a plain one is not.
+	if specs.storage == .Extern && init == NULL_NODE {
+		global := llvm.LLVMAddGlobal(l.module, llvm_type(l, type_id), clone_cstring(name))
+		if declaration_is_thread_local(specs) {
+			llvm.LLVMSetThreadLocal(global, 1)
+			llvm.LLVMSetThreadLocalMode(global, .LocalExec)
+		}
+		l.globals[name] = global
 		return
 	}
 	c_name := clone_cstring(name)
 	global := llvm.LLVMAddGlobal(l.module, llvm_type(l, type_id), c_name)
-	llvm.LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
+	// The object is registered before its value is worked out, because the value
+	// may name the object itself: "static void *self = &self;" is an address
+	// constant of the object it starts (6.6p9).
+	l.globals[name] = global
 	if specs.storage == .Static {
 		llvm.LLVMSetLinkage(global, .Internal)
 	}
@@ -50,7 +67,7 @@ llvm_global :: proc(l: ^Llvm, symbol: SymbolId, specs: DeclSpecs, init: NodeId) 
 		llvm.LLVMSetThreadLocalMode(global, .LocalExec)
 	}
 	llvm.LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
-	l.globals[name] = global
+	llvm.LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
 }
 
 // llvm_image_value writes one value into an image: the bytes of an integer or a
@@ -177,6 +194,11 @@ llvm_named_constant :: proc(l: ^Llvm, node: NodeId, expression: IdentExpr) -> (l
 	}
 	if symbol == NO_SYMBOL {
 		return nil, false
+	}
+	// An object with static storage duration declared in a block is written under a
+	// name of its own, which is the name its own initializer has to find it by.
+	if made, ok := l.globals[pool_string(l.c.pool, l.c.sema.symbols[symbol].link_name)]; ok {
+		return made, true
 	}
 	return nil, false
 }

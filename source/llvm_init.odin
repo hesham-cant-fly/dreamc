@@ -55,9 +55,11 @@ llvm_block_static :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId, init: Nod
 	name := pool_string(l.c.pool, l.c.sema.symbols[symbol].link_name)
 	global := llvm.LLVMAddGlobal(l.module, llvm_type(l, type_id), clone_cstring(name))
 	llvm.LLVMSetLinkage(global, .Internal)
-	llvm.LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
 	llvm.LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
+	// The object is registered before its value is worked out, so that a value
+	// naming the object itself, like "static void *self = &self;", finds it.
 	l.globals[name] = global
+	llvm.LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
 	return global
 }
 

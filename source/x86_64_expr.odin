@@ -2212,9 +2212,21 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 			}
 		}
 	case IdentExpr:
+		if symbol := f.c.ast.nodes[init].symbol; symbol != NO_SYMBOL {
+			return x86_symbol_label(f, symbol), true
+		}
 		return data.name, true
 	case StringLiteral:
 		return codegen_string_label(f.c, data.value), true
+	case ParenExpr:
+		return x86_global_address(f, data.inner)
+	case CastExpr:
+		// A cast of an address constant to a pointer type is an address constant
+		// too (6.6p9); a cast to an integer type is not one (6.6p6).
+		if !type_is_pointer(&f.c.pool.types, type_strip_atomic(&f.c.pool.types, f.c.ast.nodes[init].type)) {
+			return "", false
+		}
+		return x86_global_address(f, data.operand)
 	}
 	return "", false
 }
@@ -2235,6 +2247,11 @@ x86_global_address_of :: proc(f: ^X86, node: NodeId) -> (label: string, offset: 
 	types := &f.c.pool.types
 	#partial switch data in f.c.ast.nodes[node].data {
 	case IdentExpr:
+		// An object declared static in a block is written under a name of its own,
+		// which is the name an address constant of it has to use.
+		if symbol := f.c.ast.nodes[node].symbol; symbol != NO_SYMBOL {
+			return x86_symbol_label(f, symbol), 0, true
+		}
 		return data.name, 0, true
 	case StringLiteral:
 		return codegen_string_label(f.c, data.value), 0, true

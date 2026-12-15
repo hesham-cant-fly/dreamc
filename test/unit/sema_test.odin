@@ -334,7 +334,22 @@ layout_packs_bit_fields :: proc(t: ^testing.T) {
 		{name = dreamc.NULL_STRING, type = dreamc.TYPE_UINT, bit_width = 4},
 	}
 	dreamc.types_complete_record(types, record, fields)
-	testing.expect_value(t, dreamc.type_size(types, record), u64(4))
+	// An object of unnamed bit-fields is as long as the bits it uses and no longer:
+	// the fields share one byte and neither raises the alignment, which is what gcc
+	// gives the same declaration (6.7.2.1).
+	testing.expect_value(t, dreamc.type_size(types, record), u64(1))
+	testing.expect_value(t, dreamc.type_align(types, record), u64(1))
+	// A member after a run of bit-fields starts at the byte that follows the bits
+	// used, so a char after four bits lands at offset one.
+	after := dreamc.types_add_record(types, .Struct, dreamc.NULL_STRING)
+	after_fields := []dreamc.RecordField{
+		{name = dreamc.NULL_STRING, type = dreamc.TYPE_UINT, bit_width = 4},
+		{name = dreamc.NULL_STRING, type = dreamc.TYPE_CHAR, bit_width = -1},
+	}
+	dreamc.types_complete_record(types, after, after_fields)
+	testing.expect_value(t, dreamc.type_size(types, after), u64(2))
+	after_record := dreamc.types_get(types, after).data.(dreamc.RecordType)
+	testing.expect_value(t, dreamc.field_offset(types, after_record, 1), u64(1))
 }
 
 @(test)

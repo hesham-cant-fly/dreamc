@@ -121,9 +121,27 @@ struct_layout :: proc(types: ^Types, fields: []RecordField) -> Layout {
 	for field in fields {
 		member := type_layout(types, field.type)
 		member_align := member_alignment(types, field)
-		align = max(align, member_align)
+		// An unnamed bit-field takes room for its bits but does not raise the
+		// alignment of the object, which is what the ABI does (6.7.2.1).
+		if field.bit_width < 0 || field.name != NULL_STRING {
+			align = max(align, member_align)
+		}
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
+			if unit_size == 0 {
+				// A run of bit-fields starts in the storage unit that already holds the
+				// bytes used, when the bits still fit in it, which is what the ABI does
+				// (6.7.2.1).
+				start := offset - offset % member.size
+				if used := (offset - start) * 8; used + width <= member.size * 8 {
+					unit_offset = start
+					unit_size = member.size
+					unit_used = used
+					offset = start + member.size
+					unit_used += width
+					continue
+				}
+			}
 			if unit_size == 0 || unit_used + width > unit_size * 8 {
 				offset = align_up(offset, member_align)
 				unit_offset = offset
@@ -134,9 +152,19 @@ struct_layout :: proc(types: ^Types, fields: []RecordField) -> Layout {
 			unit_used += width
 			continue
 		}
+		// A member after a run of bit-fields starts at the byte that follows the last
+		// bit used, not after the whole storage unit (6.7.2.1).
+		if unit_size != 0 {
+			offset = unit_offset + (unit_used + 7) / 8
+		}
 		unit_size = 0
 		offset = align_up(offset, member_align)
 		offset += member.size
+	}
+	// An object that ends in bit-fields is as long as the bits it uses, rounded up to
+	// its alignment, not as long as the storage unit they sit in (6.7.2.1).
+	if unit_size != 0 {
+		offset = unit_offset + (unit_used + 7) / 8
 	}
 	return Layout{size = align_up(offset, align), align = align}
 }
@@ -189,6 +217,20 @@ bit_field_layout :: proc(types: ^Types, record: RecordType, index: int) -> BitFi
 		member_align := member_alignment(types, field)
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
+			if unit_size == 0 {
+				start := offset - offset % member.size
+				if used := (offset - start) * 8; used + width <= member.size * 8 {
+					unit_offset = start
+					unit_size = member.size
+					unit_used = used
+					offset = start + member.size
+					if i == index {
+						return BitField{byte_offset = unit_offset, bit_offset = unit_used, width = width}
+					}
+					unit_used += width
+					continue
+				}
+			}
 			if unit_size == 0 || unit_used + width > unit_size * 8 {
 				offset = align_up(offset, member_align)
 				unit_offset = offset
@@ -201,6 +243,9 @@ bit_field_layout :: proc(types: ^Types, record: RecordType, index: int) -> BitFi
 			}
 			unit_used += width
 			continue
+		}
+		if unit_size != 0 {
+			offset = unit_offset + (unit_used + 7) / 8
 		}
 		unit_size = 0
 		offset = align_up(offset, member_align)
@@ -216,6 +261,7 @@ field_offset :: proc(types: ^Types, record: RecordType, index: int) -> u64 {
 		return 0
 	}
 	offset: u64 = 0
+	unit_offset: u64 = 0
 	unit_size: u64 = 0
 	unit_used: u64 = 0
 	for field, i in fields {
@@ -223,19 +269,37 @@ field_offset :: proc(types: ^Types, record: RecordType, index: int) -> u64 {
 		member_align := member_alignment(types, field)
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
+			if unit_size == 0 {
+				start := offset - offset % member.size
+				if used := (offset - start) * 8; used + width <= member.size * 8 {
+					unit_offset = start
+					unit_size = member.size
+					unit_used = used
+					offset = start + member.size
+					if i == index {
+						return unit_offset
+					}
+					unit_used += width
+					continue
+				}
+			}
 			if unit_size == 0 || unit_used + width > unit_size * 8 {
 				offset = align_up(offset, member_align)
 				if i == index {
 					return offset
 				}
+				unit_offset = offset
 				unit_size = member.size
 				unit_used = 0
 				offset += member.size
 			} else if i == index {
-				return offset - unit_size
+				return unit_offset
 			}
 			unit_used += width
 			continue
+		}
+		if unit_size != 0 {
+			offset = unit_offset + (unit_used + 7) / 8
 		}
 		unit_size = 0
 		offset = align_up(offset, member_align)

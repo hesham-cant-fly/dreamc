@@ -301,7 +301,11 @@ x86_collect_tls :: proc(f: ^X86) {
 	unit := f.c.ast.nodes[f.c.ast.root].data.(TranslationUnit)
 	for decl in ast_list(f.c.ast, unit.decls) {
 		data, is_declaration := f.c.ast.nodes[decl].data.(Declaration)
-		if is_declaration && declaration_is_thread_local(data.specs) {
+		// An extern declaration without an initializer only promises that another file
+		// has the object, so no thread-local object of that name is written here
+		// (6.9.2p2).
+		if is_declaration && declaration_is_thread_local(data.specs) &&
+		   (data.specs.storage != .Extern || x86_declaration_initializes(f, data)) {
 			x86_collect_tls_declaration(f, data)
 		}
 	}

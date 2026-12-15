@@ -103,7 +103,14 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    truth value, unary minus, compound assignment, and a complex argument and
    result. A half is computed as a double whatever its own type is,
    the way this backend holds long double, so the distance between the halves is
-   the size of one real of the value's kind
+   the size of one real of the value's kind. The sides of an operator are read as
+   the kind each one holds and the result is built as the kind the checker gives
+   the expression, and a cast from one complex kind to another converts both
+   halves, so "1.0 + 2.0 * I", whose right side is a float complex, is a double
+   complex with the right value. A complex argument goes in the SSE registers and
+   a complex result comes back in them, which a gcc-built callee and caller agree
+   with in both directions on both targets, for _Complex double and _Complex
+   float
 ** DONE Structures, unions, enumerations, pointers, arrays, function types
 ** DONE An array of char initialized from a string literal, with or without a size
    written for it (6.7.8p14): the characters fill the array, the null that ends

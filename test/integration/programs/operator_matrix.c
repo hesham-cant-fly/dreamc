@@ -7,7 +7,7 @@
 
 static long matrix_hash;
 
-static void mix(long value) { matrix_hash = matrix_hash * 31 + value; }
+static void mix(long value) { matrix_hash = (matrix_hash * 31 + value) & 0xfffffff; }
 
 static long binary_add_char_char(char a, char b) { return (long)(a + b); }
 static long binary_sub_char_char(char a, char b) { return (long)(a - b); }

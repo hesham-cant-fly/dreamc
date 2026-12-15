@@ -11,7 +11,7 @@ static int matrix_object;
 
 static long matrix_hash;
 
-static void mix(long value) { matrix_hash = matrix_hash * 31 + value; }
+static void mix(long value) { matrix_hash = (matrix_hash * 31 + value) & 0xfffffff; }
 
 static long hash_char(char v) { return (long)(v * 1000); }
 static long hash_short(short v) { return (long)(v * 1000); }

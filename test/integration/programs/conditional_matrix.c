@@ -9,7 +9,7 @@
 static long matrix_hash;
 static int evaluations;
 
-static void mix(long value) { matrix_hash = matrix_hash * 31 + value; }
+static void mix(long value) { matrix_hash = (matrix_hash * 31 + value) & 0xfffffff; }
 
 // bump counts the times a side of an operator is worked out.
 static int bump(int value) {

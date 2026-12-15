@@ -149,7 +149,7 @@ def main():
         "",
         "static long matrix_hash;",
         "",
-        "static void mix(long value) { matrix_hash = matrix_hash * 31 + value; }",
+        "static void mix(long value) { matrix_hash = (matrix_hash * 31 + value) & 0xfffffff; }",
         "",
     ]
     for function, _ in functions:

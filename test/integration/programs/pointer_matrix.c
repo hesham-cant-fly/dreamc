@@ -18,7 +18,7 @@ struct wide {
 static unsigned char pool[512];
 static long matrix_hash;
 
-static void mix(long value) { matrix_hash = matrix_hash * 31 + value; }
+static void mix(long value) { matrix_hash = (matrix_hash * 31 + value) & 0xfffffff; }
 
 static long pointer_add_char_1(unsigned char *base) {
 	char *p = (char *)base;

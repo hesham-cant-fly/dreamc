@@ -107,7 +107,7 @@ def main():
         "static unsigned char pool[512];",
         "static long matrix_hash;",
         "",
-        "static void mix(long value) { matrix_hash = matrix_hash * 31 + value; }",
+        "static void mix(long value) { matrix_hash = (matrix_hash * 31 + value) & 0xfffffff; }",
         "",
     ]
     out.extend(functions)

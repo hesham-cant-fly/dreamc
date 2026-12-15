@@ -40,8 +40,21 @@
    the suite has to stay green.
 ** NEXT Then the integration suite runs every program under both targets, and
    --target llvm becomes the default with x86_64-linux as the other choice.
-** NEXT A thread-local object is a plain object in this backend, since the
-   program has one thread; the other backend gives it a real thread pointer.
+** TODO Thread-local storage: the x86-64 backend gives a thread-local object a real
+   thread pointer (%fs, set by _start through arch_prctl, with each variable at its
+   distance from the end of the block), and the LLVM backend makes it a plain
+   object, since the program has one thread. The two disagree, and the x86-64 one
+   breaks against gcc: a gcc-built object addresses a __thread variable as
+   "%fs:name@tpoff", an offset the linker works out from the end of the whole TLS
+   segment, while _start sets %fs to dreamc's own __tls_end marker. A dreamc-built
+   main calling a gcc-built function that reads its own __thread variable reads the
+   wrong address (measured with a counter defined by the gcc object: returns 1,
+   while the other direction passes because the only variable in the block sits at
+   distance zero either way). What the fix needs is %fs set to the end of the
+   segment the linker built - the marker after every object's TLS rather than at
+   the end of dreamc's own, or the linker's segment copied into a buffer with %fs
+   at the same distance from its end - and then the LLVM backend giving a
+   thread-local object a real thread pointer as well, so the two agree.
 
 * Variable length arrays
 ** DONE sizeof of a VLA of five ints said thirty two on the x86-64 backend: the size

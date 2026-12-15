@@ -267,7 +267,33 @@ sema_constant_binary :: proc(s: ^Sema, expression: BinaryExpr) -> (i64, bool) {
 			}
 		}
 	}
+	if expression.op == .ShiftLeft || expression.op == .ShiftRight {
+		return sema_constant_shift(s, expression, left, right)
+	}
 	return constant_apply(expression.op, left, right)
+}
+
+// sema_constant_shift applies a shift in the type of its left operand, which is
+// the type the result has: a right shift of an unsigned value brings zeros in
+// where a signed one brings copies of its sign bit, and the value keeps only the
+// bits its type has room for (6.5.7).
+@(private = "file")
+sema_constant_shift :: proc(s: ^Sema, expression: BinaryExpr, left, right: i64) -> (i64, bool) {
+	types := &s.pool.types
+	left_type := s.ast.nodes[expression.left].type
+	if left_type == TYPE_NONE || right < 0 {
+		return constant_shift(expression.op, left, right)
+	}
+	value := type_strip_atomic(types, left_type)
+	bits := type_size(types, value) * 8
+	if expression.op == .ShiftLeft {
+		return truncate_to_type(s, left << u64(right), left_type), true
+	}
+	if x86_is_signed(types, value) {
+		return truncate_to_type(s, left >> u64(right), left_type), true
+	}
+	mask := bits >= 64 ? ~u64(0) : (u64(1) << u64(bits)) - 1
+	return truncate_to_type(s, i64((u64(left) & mask) >> u64(right)), left_type), true
 }
 
 // constant_apply applies one binary operator to two constant operands.

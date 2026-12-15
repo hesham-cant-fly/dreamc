@@ -82,6 +82,15 @@ def compound_check(source, dest, op):
             f"\tmix({name}({value(source, False)}, {value(dest, True)}));")
 
 
+def shift_check(kind, op, left, right):
+    """One shift or bit operation, its result brought back to the width of the
+    type it started in, which is where the width of the type shows (6.5.7)."""
+    name = f"shift_{op_name(op)}_{make_name(kind)}_{left}_{right}"
+    result = hash_expr(kind, f"({kind})(a {op} b)")
+    return (f"static long {name}({kind} a, {kind} b) {{ return {result}; }}",
+            f"\tmix({name}({left}, {right}));")
+
+
 def unary_check(kind, op):
     """One unary operation, worked out at run time and mixed into the hash."""
     name = f"unary_{op_name(op)}_{make_name(kind)}"
@@ -104,6 +113,14 @@ def main():
         for dest, _ in COMPLEX:
             for op in COMPLEX_BINARY + ["==", "!="]:
                 functions.append(binary_check(source, dest, op, op in ["==", "!="]))
+    # A shift or a bit operation whose result is brought back to the width of the
+    # type it started in: 64 << 1 is 128 in an unsigned char and -128 in a signed
+    # one, and 200 >> 1 is 100 either way because the value is read as unsigned
+    # only when the type is.
+    for kind in INTEGERS:
+        for op in ["<<", ">>", "&", "|", "^"]:
+            for left, right in [(7, 3), (64, 1)]:
+                functions.append(shift_check(kind, op, left, right))
     for source in INTEGERS:
         for dest in INTEGERS:
             for op in COMPOUND:

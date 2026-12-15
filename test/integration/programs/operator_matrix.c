@@ -907,6 +907,76 @@ static long binary_mul_double__Complex_double__Complex(double _Complex a, double
 static long binary_div_double__Complex_double__Complex(double _Complex a, double _Complex b) { return ((long)((double)(a / b) * 1000) * 7 + (long)(-(double)((a / b) * CMPLX(0.0, 1.0)) * 1000)); }
 static long binary_eq_double__Complex_double__Complex(double _Complex a, double _Complex b) { return (long)(a == b); }
 static long binary_ne_double__Complex_double__Complex(double _Complex a, double _Complex b) { return (long)(a != b); }
+static long shift_shl_char_7_3(char a, char b) { return (long)((char)(a << b)); }
+static long shift_shl_char_64_1(char a, char b) { return (long)((char)(a << b)); }
+static long shift_shr_char_7_3(char a, char b) { return (long)((char)(a >> b)); }
+static long shift_shr_char_64_1(char a, char b) { return (long)((char)(a >> b)); }
+static long shift_and_char_7_3(char a, char b) { return (long)((char)(a & b)); }
+static long shift_and_char_64_1(char a, char b) { return (long)((char)(a & b)); }
+static long shift_or_char_7_3(char a, char b) { return (long)((char)(a | b)); }
+static long shift_or_char_64_1(char a, char b) { return (long)((char)(a | b)); }
+static long shift_xor_char_7_3(char a, char b) { return (long)((char)(a ^ b)); }
+static long shift_xor_char_64_1(char a, char b) { return (long)((char)(a ^ b)); }
+static long shift_shl_short_7_3(short a, short b) { return (long)((short)(a << b)); }
+static long shift_shl_short_64_1(short a, short b) { return (long)((short)(a << b)); }
+static long shift_shr_short_7_3(short a, short b) { return (long)((short)(a >> b)); }
+static long shift_shr_short_64_1(short a, short b) { return (long)((short)(a >> b)); }
+static long shift_and_short_7_3(short a, short b) { return (long)((short)(a & b)); }
+static long shift_and_short_64_1(short a, short b) { return (long)((short)(a & b)); }
+static long shift_or_short_7_3(short a, short b) { return (long)((short)(a | b)); }
+static long shift_or_short_64_1(short a, short b) { return (long)((short)(a | b)); }
+static long shift_xor_short_7_3(short a, short b) { return (long)((short)(a ^ b)); }
+static long shift_xor_short_64_1(short a, short b) { return (long)((short)(a ^ b)); }
+static long shift_shl_int_7_3(int a, int b) { return (long)((int)(a << b)); }
+static long shift_shl_int_64_1(int a, int b) { return (long)((int)(a << b)); }
+static long shift_shr_int_7_3(int a, int b) { return (long)((int)(a >> b)); }
+static long shift_shr_int_64_1(int a, int b) { return (long)((int)(a >> b)); }
+static long shift_and_int_7_3(int a, int b) { return (long)((int)(a & b)); }
+static long shift_and_int_64_1(int a, int b) { return (long)((int)(a & b)); }
+static long shift_or_int_7_3(int a, int b) { return (long)((int)(a | b)); }
+static long shift_or_int_64_1(int a, int b) { return (long)((int)(a | b)); }
+static long shift_xor_int_7_3(int a, int b) { return (long)((int)(a ^ b)); }
+static long shift_xor_int_64_1(int a, int b) { return (long)((int)(a ^ b)); }
+static long shift_shl_long_7_3(long a, long b) { return (long)((long)(a << b)); }
+static long shift_shl_long_64_1(long a, long b) { return (long)((long)(a << b)); }
+static long shift_shr_long_7_3(long a, long b) { return (long)((long)(a >> b)); }
+static long shift_shr_long_64_1(long a, long b) { return (long)((long)(a >> b)); }
+static long shift_and_long_7_3(long a, long b) { return (long)((long)(a & b)); }
+static long shift_and_long_64_1(long a, long b) { return (long)((long)(a & b)); }
+static long shift_or_long_7_3(long a, long b) { return (long)((long)(a | b)); }
+static long shift_or_long_64_1(long a, long b) { return (long)((long)(a | b)); }
+static long shift_xor_long_7_3(long a, long b) { return (long)((long)(a ^ b)); }
+static long shift_xor_long_64_1(long a, long b) { return (long)((long)(a ^ b)); }
+static long shift_shl_unsigned_char_7_3(unsigned char a, unsigned char b) { return (long)((unsigned char)(a << b)); }
+static long shift_shl_unsigned_char_64_1(unsigned char a, unsigned char b) { return (long)((unsigned char)(a << b)); }
+static long shift_shr_unsigned_char_7_3(unsigned char a, unsigned char b) { return (long)((unsigned char)(a >> b)); }
+static long shift_shr_unsigned_char_64_1(unsigned char a, unsigned char b) { return (long)((unsigned char)(a >> b)); }
+static long shift_and_unsigned_char_7_3(unsigned char a, unsigned char b) { return (long)((unsigned char)(a & b)); }
+static long shift_and_unsigned_char_64_1(unsigned char a, unsigned char b) { return (long)((unsigned char)(a & b)); }
+static long shift_or_unsigned_char_7_3(unsigned char a, unsigned char b) { return (long)((unsigned char)(a | b)); }
+static long shift_or_unsigned_char_64_1(unsigned char a, unsigned char b) { return (long)((unsigned char)(a | b)); }
+static long shift_xor_unsigned_char_7_3(unsigned char a, unsigned char b) { return (long)((unsigned char)(a ^ b)); }
+static long shift_xor_unsigned_char_64_1(unsigned char a, unsigned char b) { return (long)((unsigned char)(a ^ b)); }
+static long shift_shl_unsigned_int_7_3(unsigned int a, unsigned int b) { return (long)((unsigned int)(a << b)); }
+static long shift_shl_unsigned_int_64_1(unsigned int a, unsigned int b) { return (long)((unsigned int)(a << b)); }
+static long shift_shr_unsigned_int_7_3(unsigned int a, unsigned int b) { return (long)((unsigned int)(a >> b)); }
+static long shift_shr_unsigned_int_64_1(unsigned int a, unsigned int b) { return (long)((unsigned int)(a >> b)); }
+static long shift_and_unsigned_int_7_3(unsigned int a, unsigned int b) { return (long)((unsigned int)(a & b)); }
+static long shift_and_unsigned_int_64_1(unsigned int a, unsigned int b) { return (long)((unsigned int)(a & b)); }
+static long shift_or_unsigned_int_7_3(unsigned int a, unsigned int b) { return (long)((unsigned int)(a | b)); }
+static long shift_or_unsigned_int_64_1(unsigned int a, unsigned int b) { return (long)((unsigned int)(a | b)); }
+static long shift_xor_unsigned_int_7_3(unsigned int a, unsigned int b) { return (long)((unsigned int)(a ^ b)); }
+static long shift_xor_unsigned_int_64_1(unsigned int a, unsigned int b) { return (long)((unsigned int)(a ^ b)); }
+static long shift_shl_unsigned_long_7_3(unsigned long a, unsigned long b) { return (long)((unsigned long)(a << b)); }
+static long shift_shl_unsigned_long_64_1(unsigned long a, unsigned long b) { return (long)((unsigned long)(a << b)); }
+static long shift_shr_unsigned_long_7_3(unsigned long a, unsigned long b) { return (long)((unsigned long)(a >> b)); }
+static long shift_shr_unsigned_long_64_1(unsigned long a, unsigned long b) { return (long)((unsigned long)(a >> b)); }
+static long shift_and_unsigned_long_7_3(unsigned long a, unsigned long b) { return (long)((unsigned long)(a & b)); }
+static long shift_and_unsigned_long_64_1(unsigned long a, unsigned long b) { return (long)((unsigned long)(a & b)); }
+static long shift_or_unsigned_long_7_3(unsigned long a, unsigned long b) { return (long)((unsigned long)(a | b)); }
+static long shift_or_unsigned_long_64_1(unsigned long a, unsigned long b) { return (long)((unsigned long)(a | b)); }
+static long shift_xor_unsigned_long_7_3(unsigned long a, unsigned long b) { return (long)((unsigned long)(a ^ b)); }
+static long shift_xor_unsigned_long_64_1(unsigned long a, unsigned long b) { return (long)((unsigned long)(a ^ b)); }
 static long compound_add_char_char(char a, char b) { a += b; return (long)(a); }
 static long compound_sub_char_char(char a, char b) { a -= b; return (long)(a); }
 static long compound_mul_char_char(char a, char b) { a *= b; return (long)(a); }
@@ -2392,6 +2462,76 @@ int main(void) {
 	mix(binary_div_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
 	mix(binary_eq_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
 	mix(binary_ne_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(shift_shl_char_7_3(7, 3));
+	mix(shift_shl_char_64_1(64, 1));
+	mix(shift_shr_char_7_3(7, 3));
+	mix(shift_shr_char_64_1(64, 1));
+	mix(shift_and_char_7_3(7, 3));
+	mix(shift_and_char_64_1(64, 1));
+	mix(shift_or_char_7_3(7, 3));
+	mix(shift_or_char_64_1(64, 1));
+	mix(shift_xor_char_7_3(7, 3));
+	mix(shift_xor_char_64_1(64, 1));
+	mix(shift_shl_short_7_3(7, 3));
+	mix(shift_shl_short_64_1(64, 1));
+	mix(shift_shr_short_7_3(7, 3));
+	mix(shift_shr_short_64_1(64, 1));
+	mix(shift_and_short_7_3(7, 3));
+	mix(shift_and_short_64_1(64, 1));
+	mix(shift_or_short_7_3(7, 3));
+	mix(shift_or_short_64_1(64, 1));
+	mix(shift_xor_short_7_3(7, 3));
+	mix(shift_xor_short_64_1(64, 1));
+	mix(shift_shl_int_7_3(7, 3));
+	mix(shift_shl_int_64_1(64, 1));
+	mix(shift_shr_int_7_3(7, 3));
+	mix(shift_shr_int_64_1(64, 1));
+	mix(shift_and_int_7_3(7, 3));
+	mix(shift_and_int_64_1(64, 1));
+	mix(shift_or_int_7_3(7, 3));
+	mix(shift_or_int_64_1(64, 1));
+	mix(shift_xor_int_7_3(7, 3));
+	mix(shift_xor_int_64_1(64, 1));
+	mix(shift_shl_long_7_3(7, 3));
+	mix(shift_shl_long_64_1(64, 1));
+	mix(shift_shr_long_7_3(7, 3));
+	mix(shift_shr_long_64_1(64, 1));
+	mix(shift_and_long_7_3(7, 3));
+	mix(shift_and_long_64_1(64, 1));
+	mix(shift_or_long_7_3(7, 3));
+	mix(shift_or_long_64_1(64, 1));
+	mix(shift_xor_long_7_3(7, 3));
+	mix(shift_xor_long_64_1(64, 1));
+	mix(shift_shl_unsigned_char_7_3(7, 3));
+	mix(shift_shl_unsigned_char_64_1(64, 1));
+	mix(shift_shr_unsigned_char_7_3(7, 3));
+	mix(shift_shr_unsigned_char_64_1(64, 1));
+	mix(shift_and_unsigned_char_7_3(7, 3));
+	mix(shift_and_unsigned_char_64_1(64, 1));
+	mix(shift_or_unsigned_char_7_3(7, 3));
+	mix(shift_or_unsigned_char_64_1(64, 1));
+	mix(shift_xor_unsigned_char_7_3(7, 3));
+	mix(shift_xor_unsigned_char_64_1(64, 1));
+	mix(shift_shl_unsigned_int_7_3(7, 3));
+	mix(shift_shl_unsigned_int_64_1(64, 1));
+	mix(shift_shr_unsigned_int_7_3(7, 3));
+	mix(shift_shr_unsigned_int_64_1(64, 1));
+	mix(shift_and_unsigned_int_7_3(7, 3));
+	mix(shift_and_unsigned_int_64_1(64, 1));
+	mix(shift_or_unsigned_int_7_3(7, 3));
+	mix(shift_or_unsigned_int_64_1(64, 1));
+	mix(shift_xor_unsigned_int_7_3(7, 3));
+	mix(shift_xor_unsigned_int_64_1(64, 1));
+	mix(shift_shl_unsigned_long_7_3(7, 3));
+	mix(shift_shl_unsigned_long_64_1(64, 1));
+	mix(shift_shr_unsigned_long_7_3(7, 3));
+	mix(shift_shr_unsigned_long_64_1(64, 1));
+	mix(shift_and_unsigned_long_7_3(7, 3));
+	mix(shift_and_unsigned_long_64_1(64, 1));
+	mix(shift_or_unsigned_long_7_3(7, 3));
+	mix(shift_or_unsigned_long_64_1(64, 1));
+	mix(shift_xor_unsigned_long_7_3(7, 3));
+	mix(shift_xor_unsigned_long_64_1(64, 1));
 	mix(compound_add_char_char(7, 3));
 	mix(compound_sub_char_char(7, 3));
 	mix(compound_mul_char_char(7, 3));

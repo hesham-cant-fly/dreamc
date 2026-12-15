@@ -110,7 +110,10 @@ def main():
             print(result)
             failures += 1
             continue
-        if arguments.record and seed not in known:
+        if arguments.record:
+            # The answer is written down again every time: the generator's output
+            # changes when it is widened, and the code from the old program would
+            # then describe a program that no longer exists.
             known[seed] = result
     if arguments.record:
         write_seeds(known)

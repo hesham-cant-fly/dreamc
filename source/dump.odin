@@ -155,6 +155,21 @@ would_paste :: proc(a, b: string) -> bool {
 	if is_ident_char(x) && is_ident_char(y) {
 		return true
 	}
+	// A preprocessing number takes digits, letters and points after it, and a sign
+	// after the letter of an exponent, so "1e" and "+5" would read as one number
+	// where the two tokens are what the program means (6.4.8).
+	if is_number_part(x) && (is_ident_char(y) || y == '.') {
+		return true
+	}
+	if (x == 'e' || x == 'E' || x == 'p' || x == 'P') && (y == '+' || y == '-') {
+		return true
+	}
 	PUNCT :: "+-<>&|=!*/%^.:#"
 	return strings.contains_rune(PUNCT, rune(x)) && strings.contains_rune(PUNCT, rune(y))
+}
+
+// is_number_part says whether a character may continue a preprocessing number.
+@(private = "file")
+is_number_part :: proc(c: u8) -> bool {
+	return (c >= '0' && c <= '9') || c == '.'
 }

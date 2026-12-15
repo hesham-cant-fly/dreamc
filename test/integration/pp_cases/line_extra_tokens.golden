@@ -1,0 +1,19 @@
+int main(void) { return 0; }
+# tokens
+1:1	KwInt	int
+1:5	Identifier	main
+1:9	LParen	(
+1:10	KwVoid	void
+1:14	RParen	)
+1:16	LBrace	{
+1:18	KwReturn	return
+1:25	Integer	0
+1:26	Semicolon	;
+1:28	RBrace	}
+# diagnostics
+test/integration/pp_cases/line_extra_tokens.c:1:21: Error: extra tokens at the end of the directive
+  |
+1 | #line 1 "renamed.c" junk
+  |                     ^^^^
+
+Error: aborting due to 1 error

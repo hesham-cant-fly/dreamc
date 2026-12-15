@@ -630,17 +630,31 @@ directive_line :: proc(pp: ^Preprocessor, span: Span) {
 		skip_line_rest(pp)
 		return
 	}
-	// The next line is the one the directive names.
-	raw := source_position(pp.diags.manager, file.lexer.id, span.start).line
-	source := source_get(pp.diags.manager, file.lexer.id)
-	source.line_delta = int(number) - raw - 1
+	// The file name, when there is one, comes next, and nothing after it (6.10.4p3).
+	// The rest of the line is read before the line numbering changes, so that a
+	// report about it names the place the program wrote.
+	display: string
+	renamed := false
 	if !lexer_line_ends(pp.lexer) {
 		if token := lexer_next(pp.lexer); token.kind == .String {
 			// The spelling of a string literal keeps its quotes, and the name of the
 			// file is what is between them.
 			name := pp_text(pp, token)
-			source.display = strings.clone(strings.trim(name, "\""))
+			display = strings.clone(strings.trim(name, "\""))
+			renamed = true
 		}
+	}
+	if !lexer_line_ends(pp.lexer) {
+		// The token that follows is read to point at it, and the rest of the line
+		// goes with it.
+		diag_error(pp.diags, pp_location(lexer_next(pp.lexer)), "extra tokens at the end of the directive")
+	}
+	// The next line is the one the directive names.
+	raw := source_position(pp.diags.manager, file.lexer.id, span.start).line
+	source := source_get(pp.diags.manager, file.lexer.id)
+	source.line_delta = int(number) - raw - 1
+	if renamed {
+		source.display = display
 	}
 	skip_line_rest(pp)
 }

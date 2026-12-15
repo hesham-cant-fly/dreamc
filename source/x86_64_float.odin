@@ -53,10 +53,26 @@ x86_int_to_double :: proc(f: ^X86, type_id: TypeId) {
 		x86_emit(f, "movl %%eax, %%eax")
 	}
 	if !x86_is_signed(&f.c.pool.types, type_id) && type_size(&f.c.pool.types, type_id) == 8 {
-		// cvtsi2sd takes a signed 64 bit integer, so an unsigned one that does
-		// not fit goes through the same path as a signed one and is exact for
-		// every value below 2^63.
+		// cvtsi2sd takes a signed 64 bit integer, so an unsigned long long above
+		// 2^63 would convert as a negative number. Halving it first brings it
+		// under 2^63, and the halved value doubled is the original, so the answer
+		// is exact to the last bit (6.3.1.4p2).
+		small := codegen_label(f.c, "u64_small")
+		done := codegen_label(f.c, "u64_done")
+		x86_emit(f, "pushq %%rcx")
+		x86_emit(f, "testq %%rax, %%rax")
+		x86_emit(f, "jns %s", small)
+		x86_emit(f, "movq %%rax, %%rcx")
+		x86_emit(f, "andl $1, %%eax")
+		x86_emit(f, "shrq $1, %%rcx")
+		x86_emit(f, "orq %%rax, %%rcx")
+		x86_emit(f, "cvtsi2sdq %%rcx, %%xmm0")
+		x86_emit(f, "addsd %%xmm0, %%xmm0")
+		x86_emit(f, "jmp %s", done)
+		x86_label_line(f, small)
 		x86_emit(f, "cvtsi2sdq %%rax, %%xmm0")
+		x86_label_line(f, done)
+		x86_emit(f, "popq %%rcx")
 		return
 	}
 	x86_emit(f, "cvtsi2sdq %%rax, %%xmm0")

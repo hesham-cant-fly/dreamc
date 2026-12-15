@@ -11,6 +11,7 @@ Usage:
   random_check.py --record --seeds 1-80 check and write the results to the list
   random_check.py --recorded            check only the seeds in the list
   random_check.py --recorded --seeds 1-1000   the recorded seeds inside a range
+  random_check.py --record --jobs 8 --seeds 1-800   eight seeds at a time
 """
 
 import argparse
@@ -98,6 +99,7 @@ def main():
     parser.add_argument("--seeds")
     parser.add_argument("--recorded", action="store_true")
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1, help="how many seeds to check at once")
     arguments = parser.parse_args()
     known = read_seeds()
     if arguments.recorded:
@@ -110,8 +112,15 @@ def main():
     else:
         seeds = parse_range(arguments.seeds or "1-20")
     failures = 0
-    for seed in seeds:
-        result = check(seed)
+    # Each seed has its own files, so several can be checked at once; only the
+    # writing of the list has to wait for all of them.
+    if arguments.jobs > 1 and len(seeds) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=arguments.jobs) as pool:
+            results = list(pool.map(check, seeds))
+    else:
+        results = [check(seed) for seed in seeds]
+    for seed, result in zip(seeds, results):
         if isinstance(result, str):
             print(result)
             failures += 1

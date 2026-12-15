@@ -14,13 +14,13 @@ All four answers must agree. The middle two are the ones that matter: an argumen
 that one compiler places differently from the other changes the answer only when
 the caller and the callee come from different compilers.
 
-Known open, found by this script on its first run: thirteen of two hundred shapes
-disagree, all of them eight parameters or more, in both directions. The shortest
-is int-complex-double-two-ints-long-double-long-two-doubles-int, where the dreamc
-callee reads what the gcc caller wrote and gets 177 where the answer is 59, so a
-complex double or a long double argument after the registers run out is placed or
-read differently. The shapes that pass are the short ones and the ones that use a
-single kind.
+Known open: four of two hundred shapes still disagree, all of them in the
+dreamc-caller direction, so dreamc writes the argument area somewhere gcc's callee
+does not look. The shortest is
+complex-double-two-doubles-long-two-doubles-int-double-int-complex-double-double.
+The thirteen that failed the first run, including every one in the dreamc-callee
+direction, were a long double parameter spilling through %rcx, which still held
+the fourth integer argument.
 
 Usage:
   abi_shapes.py --count 100          check a hundred shapes from the seed

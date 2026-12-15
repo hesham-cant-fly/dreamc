@@ -998,10 +998,12 @@ x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
 		// A long double arrives on the stack, on a sixteen byte boundary.
 		state.stack = int(align_up(u64(state.stack), 16))
 		slot := int(f.frame[symbol])
-		x86_emit(f, "movq %d(%%rbp), %%rcx", state.stack)
-		x86_emit(f, "movq %%rcx, -%d(%%rbp)", slot)
-		x86_emit(f, "movq %d(%%rbp), %%rcx", state.stack + 8)
-		x86_emit(f, "movq %%rcx, -%d(%%rbp)", slot - 8)
+		// The bytes go through %r10, which carries no argument: %rcx holds the
+		// fourth integer argument and is still needed by a later parameter.
+		x86_emit(f, "movq %d(%%rbp), %%r10", state.stack)
+		x86_emit(f, "movq %%r10, -%d(%%rbp)", slot)
+		x86_emit(f, "movq %d(%%rbp), %%r10", state.stack + 8)
+		x86_emit(f, "movq %%r10, -%d(%%rbp)", slot - 8)
 		state.stack += 16
 		return
 	}

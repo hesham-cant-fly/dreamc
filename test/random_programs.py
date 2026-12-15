@@ -145,6 +145,18 @@ def function(name, rnd):
         t = rnd.choice(TYPES)
         op, value = compound_expr(rnd, t)
         lines.append("\t{ %s v = %d; v %s %s; mix(%s); }" % (t, rnd.randint(-4, 4), op, value, long_of("v", t)))
+    # The statements a code generator gets wrong: a switch with fallthrough, a
+    # do-while, a while with a continue, a forward goto, and a variable length array.
+    lines.append("\tswitch ((int)(a & 3)) {")
+    lines.append("\tcase 0: mix(1);")
+    lines.append("\tcase 1: mix(2); break;")
+    lines.append("\tcase 2: mix(3); break;")
+    lines.append("\tdefault: mix(4);")
+    lines.append("\t}")
+    lines.append("\t{ int k = 0; do { mix(k); k++; } while (k < 3); }")
+    lines.append("\t{ int k = 0; while (k < 4) { k++; if (k == 2) continue; mix(k); } }")
+    lines.append("\t{ int k = 0; goto halfway; halfway: k = k + 5; mix(k); }")
+    lines.append("\t{ int n = (int)(b & 3) + 1; int vla[n]; int k; for (k = 0; k < n; k++) vla[k] = k; mix(vla[n - 1]); }")
     lines.append("\tfor (i = 0; i < 8; i++) { mix(table[i]); table[i] += (int)(a - b); }")
     lines.append("\tfor (i = 0; i < 4; i++) { mix((long)table[i * 2] * (long)table[i * 2 + 1]); }")
     lines.append("\tmix(%s + %s);" % (long_of("c", types["c"]), long_of("d", types["d"])))

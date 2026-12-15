@@ -907,6 +907,548 @@ static long binary_mul_double__Complex_double__Complex(double _Complex a, double
 static long binary_div_double__Complex_double__Complex(double _Complex a, double _Complex b) { return ((long)((double)(a / b) * 1000) * 7 + (long)(-(double)((a / b) * CMPLX(0.0, 1.0)) * 1000)); }
 static long binary_eq_double__Complex_double__Complex(double _Complex a, double _Complex b) { return (long)(a == b); }
 static long binary_ne_double__Complex_double__Complex(double _Complex a, double _Complex b) { return (long)(a != b); }
+static long compound_add_char_char(char a, char b) { a += b; return (long)(a); }
+static long compound_sub_char_char(char a, char b) { a -= b; return (long)(a); }
+static long compound_mul_char_char(char a, char b) { a *= b; return (long)(a); }
+static long compound_div_char_char(char a, char b) { a /= b; return (long)(a); }
+static long compound_mod_char_char(char a, char b) { a %= b; return (long)(a); }
+static long compound_shl_char_char(char a, char b) { a <<= b; return (long)(a); }
+static long compound_shr_char_char(char a, char b) { a >>= b; return (long)(a); }
+static long compound_and_char_char(char a, char b) { a &= b; return (long)(a); }
+static long compound_or_char_char(char a, char b) { a |= b; return (long)(a); }
+static long compound_xor_char_char(char a, char b) { a ^= b; return (long)(a); }
+static long compound_add_char_short(char a, short b) { a += b; return (long)(a); }
+static long compound_sub_char_short(char a, short b) { a -= b; return (long)(a); }
+static long compound_mul_char_short(char a, short b) { a *= b; return (long)(a); }
+static long compound_div_char_short(char a, short b) { a /= b; return (long)(a); }
+static long compound_mod_char_short(char a, short b) { a %= b; return (long)(a); }
+static long compound_shl_char_short(char a, short b) { a <<= b; return (long)(a); }
+static long compound_shr_char_short(char a, short b) { a >>= b; return (long)(a); }
+static long compound_and_char_short(char a, short b) { a &= b; return (long)(a); }
+static long compound_or_char_short(char a, short b) { a |= b; return (long)(a); }
+static long compound_xor_char_short(char a, short b) { a ^= b; return (long)(a); }
+static long compound_add_char_int(char a, int b) { a += b; return (long)(a); }
+static long compound_sub_char_int(char a, int b) { a -= b; return (long)(a); }
+static long compound_mul_char_int(char a, int b) { a *= b; return (long)(a); }
+static long compound_div_char_int(char a, int b) { a /= b; return (long)(a); }
+static long compound_mod_char_int(char a, int b) { a %= b; return (long)(a); }
+static long compound_shl_char_int(char a, int b) { a <<= b; return (long)(a); }
+static long compound_shr_char_int(char a, int b) { a >>= b; return (long)(a); }
+static long compound_and_char_int(char a, int b) { a &= b; return (long)(a); }
+static long compound_or_char_int(char a, int b) { a |= b; return (long)(a); }
+static long compound_xor_char_int(char a, int b) { a ^= b; return (long)(a); }
+static long compound_add_char_long(char a, long b) { a += b; return (long)(a); }
+static long compound_sub_char_long(char a, long b) { a -= b; return (long)(a); }
+static long compound_mul_char_long(char a, long b) { a *= b; return (long)(a); }
+static long compound_div_char_long(char a, long b) { a /= b; return (long)(a); }
+static long compound_mod_char_long(char a, long b) { a %= b; return (long)(a); }
+static long compound_shl_char_long(char a, long b) { a <<= b; return (long)(a); }
+static long compound_shr_char_long(char a, long b) { a >>= b; return (long)(a); }
+static long compound_and_char_long(char a, long b) { a &= b; return (long)(a); }
+static long compound_or_char_long(char a, long b) { a |= b; return (long)(a); }
+static long compound_xor_char_long(char a, long b) { a ^= b; return (long)(a); }
+static long compound_add_char_unsigned_char(char a, unsigned char b) { a += b; return (long)(a); }
+static long compound_sub_char_unsigned_char(char a, unsigned char b) { a -= b; return (long)(a); }
+static long compound_mul_char_unsigned_char(char a, unsigned char b) { a *= b; return (long)(a); }
+static long compound_div_char_unsigned_char(char a, unsigned char b) { a /= b; return (long)(a); }
+static long compound_mod_char_unsigned_char(char a, unsigned char b) { a %= b; return (long)(a); }
+static long compound_shl_char_unsigned_char(char a, unsigned char b) { a <<= b; return (long)(a); }
+static long compound_shr_char_unsigned_char(char a, unsigned char b) { a >>= b; return (long)(a); }
+static long compound_and_char_unsigned_char(char a, unsigned char b) { a &= b; return (long)(a); }
+static long compound_or_char_unsigned_char(char a, unsigned char b) { a |= b; return (long)(a); }
+static long compound_xor_char_unsigned_char(char a, unsigned char b) { a ^= b; return (long)(a); }
+static long compound_add_char_unsigned_int(char a, unsigned int b) { a += b; return (long)(a); }
+static long compound_sub_char_unsigned_int(char a, unsigned int b) { a -= b; return (long)(a); }
+static long compound_mul_char_unsigned_int(char a, unsigned int b) { a *= b; return (long)(a); }
+static long compound_div_char_unsigned_int(char a, unsigned int b) { a /= b; return (long)(a); }
+static long compound_mod_char_unsigned_int(char a, unsigned int b) { a %= b; return (long)(a); }
+static long compound_shl_char_unsigned_int(char a, unsigned int b) { a <<= b; return (long)(a); }
+static long compound_shr_char_unsigned_int(char a, unsigned int b) { a >>= b; return (long)(a); }
+static long compound_and_char_unsigned_int(char a, unsigned int b) { a &= b; return (long)(a); }
+static long compound_or_char_unsigned_int(char a, unsigned int b) { a |= b; return (long)(a); }
+static long compound_xor_char_unsigned_int(char a, unsigned int b) { a ^= b; return (long)(a); }
+static long compound_add_char_unsigned_long(char a, unsigned long b) { a += b; return (long)(a); }
+static long compound_sub_char_unsigned_long(char a, unsigned long b) { a -= b; return (long)(a); }
+static long compound_mul_char_unsigned_long(char a, unsigned long b) { a *= b; return (long)(a); }
+static long compound_div_char_unsigned_long(char a, unsigned long b) { a /= b; return (long)(a); }
+static long compound_mod_char_unsigned_long(char a, unsigned long b) { a %= b; return (long)(a); }
+static long compound_shl_char_unsigned_long(char a, unsigned long b) { a <<= b; return (long)(a); }
+static long compound_shr_char_unsigned_long(char a, unsigned long b) { a >>= b; return (long)(a); }
+static long compound_and_char_unsigned_long(char a, unsigned long b) { a &= b; return (long)(a); }
+static long compound_or_char_unsigned_long(char a, unsigned long b) { a |= b; return (long)(a); }
+static long compound_xor_char_unsigned_long(char a, unsigned long b) { a ^= b; return (long)(a); }
+static long compound_add_short_char(short a, char b) { a += b; return (long)(a); }
+static long compound_sub_short_char(short a, char b) { a -= b; return (long)(a); }
+static long compound_mul_short_char(short a, char b) { a *= b; return (long)(a); }
+static long compound_div_short_char(short a, char b) { a /= b; return (long)(a); }
+static long compound_mod_short_char(short a, char b) { a %= b; return (long)(a); }
+static long compound_shl_short_char(short a, char b) { a <<= b; return (long)(a); }
+static long compound_shr_short_char(short a, char b) { a >>= b; return (long)(a); }
+static long compound_and_short_char(short a, char b) { a &= b; return (long)(a); }
+static long compound_or_short_char(short a, char b) { a |= b; return (long)(a); }
+static long compound_xor_short_char(short a, char b) { a ^= b; return (long)(a); }
+static long compound_add_short_short(short a, short b) { a += b; return (long)(a); }
+static long compound_sub_short_short(short a, short b) { a -= b; return (long)(a); }
+static long compound_mul_short_short(short a, short b) { a *= b; return (long)(a); }
+static long compound_div_short_short(short a, short b) { a /= b; return (long)(a); }
+static long compound_mod_short_short(short a, short b) { a %= b; return (long)(a); }
+static long compound_shl_short_short(short a, short b) { a <<= b; return (long)(a); }
+static long compound_shr_short_short(short a, short b) { a >>= b; return (long)(a); }
+static long compound_and_short_short(short a, short b) { a &= b; return (long)(a); }
+static long compound_or_short_short(short a, short b) { a |= b; return (long)(a); }
+static long compound_xor_short_short(short a, short b) { a ^= b; return (long)(a); }
+static long compound_add_short_int(short a, int b) { a += b; return (long)(a); }
+static long compound_sub_short_int(short a, int b) { a -= b; return (long)(a); }
+static long compound_mul_short_int(short a, int b) { a *= b; return (long)(a); }
+static long compound_div_short_int(short a, int b) { a /= b; return (long)(a); }
+static long compound_mod_short_int(short a, int b) { a %= b; return (long)(a); }
+static long compound_shl_short_int(short a, int b) { a <<= b; return (long)(a); }
+static long compound_shr_short_int(short a, int b) { a >>= b; return (long)(a); }
+static long compound_and_short_int(short a, int b) { a &= b; return (long)(a); }
+static long compound_or_short_int(short a, int b) { a |= b; return (long)(a); }
+static long compound_xor_short_int(short a, int b) { a ^= b; return (long)(a); }
+static long compound_add_short_long(short a, long b) { a += b; return (long)(a); }
+static long compound_sub_short_long(short a, long b) { a -= b; return (long)(a); }
+static long compound_mul_short_long(short a, long b) { a *= b; return (long)(a); }
+static long compound_div_short_long(short a, long b) { a /= b; return (long)(a); }
+static long compound_mod_short_long(short a, long b) { a %= b; return (long)(a); }
+static long compound_shl_short_long(short a, long b) { a <<= b; return (long)(a); }
+static long compound_shr_short_long(short a, long b) { a >>= b; return (long)(a); }
+static long compound_and_short_long(short a, long b) { a &= b; return (long)(a); }
+static long compound_or_short_long(short a, long b) { a |= b; return (long)(a); }
+static long compound_xor_short_long(short a, long b) { a ^= b; return (long)(a); }
+static long compound_add_short_unsigned_char(short a, unsigned char b) { a += b; return (long)(a); }
+static long compound_sub_short_unsigned_char(short a, unsigned char b) { a -= b; return (long)(a); }
+static long compound_mul_short_unsigned_char(short a, unsigned char b) { a *= b; return (long)(a); }
+static long compound_div_short_unsigned_char(short a, unsigned char b) { a /= b; return (long)(a); }
+static long compound_mod_short_unsigned_char(short a, unsigned char b) { a %= b; return (long)(a); }
+static long compound_shl_short_unsigned_char(short a, unsigned char b) { a <<= b; return (long)(a); }
+static long compound_shr_short_unsigned_char(short a, unsigned char b) { a >>= b; return (long)(a); }
+static long compound_and_short_unsigned_char(short a, unsigned char b) { a &= b; return (long)(a); }
+static long compound_or_short_unsigned_char(short a, unsigned char b) { a |= b; return (long)(a); }
+static long compound_xor_short_unsigned_char(short a, unsigned char b) { a ^= b; return (long)(a); }
+static long compound_add_short_unsigned_int(short a, unsigned int b) { a += b; return (long)(a); }
+static long compound_sub_short_unsigned_int(short a, unsigned int b) { a -= b; return (long)(a); }
+static long compound_mul_short_unsigned_int(short a, unsigned int b) { a *= b; return (long)(a); }
+static long compound_div_short_unsigned_int(short a, unsigned int b) { a /= b; return (long)(a); }
+static long compound_mod_short_unsigned_int(short a, unsigned int b) { a %= b; return (long)(a); }
+static long compound_shl_short_unsigned_int(short a, unsigned int b) { a <<= b; return (long)(a); }
+static long compound_shr_short_unsigned_int(short a, unsigned int b) { a >>= b; return (long)(a); }
+static long compound_and_short_unsigned_int(short a, unsigned int b) { a &= b; return (long)(a); }
+static long compound_or_short_unsigned_int(short a, unsigned int b) { a |= b; return (long)(a); }
+static long compound_xor_short_unsigned_int(short a, unsigned int b) { a ^= b; return (long)(a); }
+static long compound_add_short_unsigned_long(short a, unsigned long b) { a += b; return (long)(a); }
+static long compound_sub_short_unsigned_long(short a, unsigned long b) { a -= b; return (long)(a); }
+static long compound_mul_short_unsigned_long(short a, unsigned long b) { a *= b; return (long)(a); }
+static long compound_div_short_unsigned_long(short a, unsigned long b) { a /= b; return (long)(a); }
+static long compound_mod_short_unsigned_long(short a, unsigned long b) { a %= b; return (long)(a); }
+static long compound_shl_short_unsigned_long(short a, unsigned long b) { a <<= b; return (long)(a); }
+static long compound_shr_short_unsigned_long(short a, unsigned long b) { a >>= b; return (long)(a); }
+static long compound_and_short_unsigned_long(short a, unsigned long b) { a &= b; return (long)(a); }
+static long compound_or_short_unsigned_long(short a, unsigned long b) { a |= b; return (long)(a); }
+static long compound_xor_short_unsigned_long(short a, unsigned long b) { a ^= b; return (long)(a); }
+static long compound_add_int_char(int a, char b) { a += b; return (long)(a); }
+static long compound_sub_int_char(int a, char b) { a -= b; return (long)(a); }
+static long compound_mul_int_char(int a, char b) { a *= b; return (long)(a); }
+static long compound_div_int_char(int a, char b) { a /= b; return (long)(a); }
+static long compound_mod_int_char(int a, char b) { a %= b; return (long)(a); }
+static long compound_shl_int_char(int a, char b) { a <<= b; return (long)(a); }
+static long compound_shr_int_char(int a, char b) { a >>= b; return (long)(a); }
+static long compound_and_int_char(int a, char b) { a &= b; return (long)(a); }
+static long compound_or_int_char(int a, char b) { a |= b; return (long)(a); }
+static long compound_xor_int_char(int a, char b) { a ^= b; return (long)(a); }
+static long compound_add_int_short(int a, short b) { a += b; return (long)(a); }
+static long compound_sub_int_short(int a, short b) { a -= b; return (long)(a); }
+static long compound_mul_int_short(int a, short b) { a *= b; return (long)(a); }
+static long compound_div_int_short(int a, short b) { a /= b; return (long)(a); }
+static long compound_mod_int_short(int a, short b) { a %= b; return (long)(a); }
+static long compound_shl_int_short(int a, short b) { a <<= b; return (long)(a); }
+static long compound_shr_int_short(int a, short b) { a >>= b; return (long)(a); }
+static long compound_and_int_short(int a, short b) { a &= b; return (long)(a); }
+static long compound_or_int_short(int a, short b) { a |= b; return (long)(a); }
+static long compound_xor_int_short(int a, short b) { a ^= b; return (long)(a); }
+static long compound_add_int_int(int a, int b) { a += b; return (long)(a); }
+static long compound_sub_int_int(int a, int b) { a -= b; return (long)(a); }
+static long compound_mul_int_int(int a, int b) { a *= b; return (long)(a); }
+static long compound_div_int_int(int a, int b) { a /= b; return (long)(a); }
+static long compound_mod_int_int(int a, int b) { a %= b; return (long)(a); }
+static long compound_shl_int_int(int a, int b) { a <<= b; return (long)(a); }
+static long compound_shr_int_int(int a, int b) { a >>= b; return (long)(a); }
+static long compound_and_int_int(int a, int b) { a &= b; return (long)(a); }
+static long compound_or_int_int(int a, int b) { a |= b; return (long)(a); }
+static long compound_xor_int_int(int a, int b) { a ^= b; return (long)(a); }
+static long compound_add_int_long(int a, long b) { a += b; return (long)(a); }
+static long compound_sub_int_long(int a, long b) { a -= b; return (long)(a); }
+static long compound_mul_int_long(int a, long b) { a *= b; return (long)(a); }
+static long compound_div_int_long(int a, long b) { a /= b; return (long)(a); }
+static long compound_mod_int_long(int a, long b) { a %= b; return (long)(a); }
+static long compound_shl_int_long(int a, long b) { a <<= b; return (long)(a); }
+static long compound_shr_int_long(int a, long b) { a >>= b; return (long)(a); }
+static long compound_and_int_long(int a, long b) { a &= b; return (long)(a); }
+static long compound_or_int_long(int a, long b) { a |= b; return (long)(a); }
+static long compound_xor_int_long(int a, long b) { a ^= b; return (long)(a); }
+static long compound_add_int_unsigned_char(int a, unsigned char b) { a += b; return (long)(a); }
+static long compound_sub_int_unsigned_char(int a, unsigned char b) { a -= b; return (long)(a); }
+static long compound_mul_int_unsigned_char(int a, unsigned char b) { a *= b; return (long)(a); }
+static long compound_div_int_unsigned_char(int a, unsigned char b) { a /= b; return (long)(a); }
+static long compound_mod_int_unsigned_char(int a, unsigned char b) { a %= b; return (long)(a); }
+static long compound_shl_int_unsigned_char(int a, unsigned char b) { a <<= b; return (long)(a); }
+static long compound_shr_int_unsigned_char(int a, unsigned char b) { a >>= b; return (long)(a); }
+static long compound_and_int_unsigned_char(int a, unsigned char b) { a &= b; return (long)(a); }
+static long compound_or_int_unsigned_char(int a, unsigned char b) { a |= b; return (long)(a); }
+static long compound_xor_int_unsigned_char(int a, unsigned char b) { a ^= b; return (long)(a); }
+static long compound_add_int_unsigned_int(int a, unsigned int b) { a += b; return (long)(a); }
+static long compound_sub_int_unsigned_int(int a, unsigned int b) { a -= b; return (long)(a); }
+static long compound_mul_int_unsigned_int(int a, unsigned int b) { a *= b; return (long)(a); }
+static long compound_div_int_unsigned_int(int a, unsigned int b) { a /= b; return (long)(a); }
+static long compound_mod_int_unsigned_int(int a, unsigned int b) { a %= b; return (long)(a); }
+static long compound_shl_int_unsigned_int(int a, unsigned int b) { a <<= b; return (long)(a); }
+static long compound_shr_int_unsigned_int(int a, unsigned int b) { a >>= b; return (long)(a); }
+static long compound_and_int_unsigned_int(int a, unsigned int b) { a &= b; return (long)(a); }
+static long compound_or_int_unsigned_int(int a, unsigned int b) { a |= b; return (long)(a); }
+static long compound_xor_int_unsigned_int(int a, unsigned int b) { a ^= b; return (long)(a); }
+static long compound_add_int_unsigned_long(int a, unsigned long b) { a += b; return (long)(a); }
+static long compound_sub_int_unsigned_long(int a, unsigned long b) { a -= b; return (long)(a); }
+static long compound_mul_int_unsigned_long(int a, unsigned long b) { a *= b; return (long)(a); }
+static long compound_div_int_unsigned_long(int a, unsigned long b) { a /= b; return (long)(a); }
+static long compound_mod_int_unsigned_long(int a, unsigned long b) { a %= b; return (long)(a); }
+static long compound_shl_int_unsigned_long(int a, unsigned long b) { a <<= b; return (long)(a); }
+static long compound_shr_int_unsigned_long(int a, unsigned long b) { a >>= b; return (long)(a); }
+static long compound_and_int_unsigned_long(int a, unsigned long b) { a &= b; return (long)(a); }
+static long compound_or_int_unsigned_long(int a, unsigned long b) { a |= b; return (long)(a); }
+static long compound_xor_int_unsigned_long(int a, unsigned long b) { a ^= b; return (long)(a); }
+static long compound_add_long_char(long a, char b) { a += b; return (long)(a); }
+static long compound_sub_long_char(long a, char b) { a -= b; return (long)(a); }
+static long compound_mul_long_char(long a, char b) { a *= b; return (long)(a); }
+static long compound_div_long_char(long a, char b) { a /= b; return (long)(a); }
+static long compound_mod_long_char(long a, char b) { a %= b; return (long)(a); }
+static long compound_shl_long_char(long a, char b) { a <<= b; return (long)(a); }
+static long compound_shr_long_char(long a, char b) { a >>= b; return (long)(a); }
+static long compound_and_long_char(long a, char b) { a &= b; return (long)(a); }
+static long compound_or_long_char(long a, char b) { a |= b; return (long)(a); }
+static long compound_xor_long_char(long a, char b) { a ^= b; return (long)(a); }
+static long compound_add_long_short(long a, short b) { a += b; return (long)(a); }
+static long compound_sub_long_short(long a, short b) { a -= b; return (long)(a); }
+static long compound_mul_long_short(long a, short b) { a *= b; return (long)(a); }
+static long compound_div_long_short(long a, short b) { a /= b; return (long)(a); }
+static long compound_mod_long_short(long a, short b) { a %= b; return (long)(a); }
+static long compound_shl_long_short(long a, short b) { a <<= b; return (long)(a); }
+static long compound_shr_long_short(long a, short b) { a >>= b; return (long)(a); }
+static long compound_and_long_short(long a, short b) { a &= b; return (long)(a); }
+static long compound_or_long_short(long a, short b) { a |= b; return (long)(a); }
+static long compound_xor_long_short(long a, short b) { a ^= b; return (long)(a); }
+static long compound_add_long_int(long a, int b) { a += b; return (long)(a); }
+static long compound_sub_long_int(long a, int b) { a -= b; return (long)(a); }
+static long compound_mul_long_int(long a, int b) { a *= b; return (long)(a); }
+static long compound_div_long_int(long a, int b) { a /= b; return (long)(a); }
+static long compound_mod_long_int(long a, int b) { a %= b; return (long)(a); }
+static long compound_shl_long_int(long a, int b) { a <<= b; return (long)(a); }
+static long compound_shr_long_int(long a, int b) { a >>= b; return (long)(a); }
+static long compound_and_long_int(long a, int b) { a &= b; return (long)(a); }
+static long compound_or_long_int(long a, int b) { a |= b; return (long)(a); }
+static long compound_xor_long_int(long a, int b) { a ^= b; return (long)(a); }
+static long compound_add_long_long(long a, long b) { a += b; return (long)(a); }
+static long compound_sub_long_long(long a, long b) { a -= b; return (long)(a); }
+static long compound_mul_long_long(long a, long b) { a *= b; return (long)(a); }
+static long compound_div_long_long(long a, long b) { a /= b; return (long)(a); }
+static long compound_mod_long_long(long a, long b) { a %= b; return (long)(a); }
+static long compound_shl_long_long(long a, long b) { a <<= b; return (long)(a); }
+static long compound_shr_long_long(long a, long b) { a >>= b; return (long)(a); }
+static long compound_and_long_long(long a, long b) { a &= b; return (long)(a); }
+static long compound_or_long_long(long a, long b) { a |= b; return (long)(a); }
+static long compound_xor_long_long(long a, long b) { a ^= b; return (long)(a); }
+static long compound_add_long_unsigned_char(long a, unsigned char b) { a += b; return (long)(a); }
+static long compound_sub_long_unsigned_char(long a, unsigned char b) { a -= b; return (long)(a); }
+static long compound_mul_long_unsigned_char(long a, unsigned char b) { a *= b; return (long)(a); }
+static long compound_div_long_unsigned_char(long a, unsigned char b) { a /= b; return (long)(a); }
+static long compound_mod_long_unsigned_char(long a, unsigned char b) { a %= b; return (long)(a); }
+static long compound_shl_long_unsigned_char(long a, unsigned char b) { a <<= b; return (long)(a); }
+static long compound_shr_long_unsigned_char(long a, unsigned char b) { a >>= b; return (long)(a); }
+static long compound_and_long_unsigned_char(long a, unsigned char b) { a &= b; return (long)(a); }
+static long compound_or_long_unsigned_char(long a, unsigned char b) { a |= b; return (long)(a); }
+static long compound_xor_long_unsigned_char(long a, unsigned char b) { a ^= b; return (long)(a); }
+static long compound_add_long_unsigned_int(long a, unsigned int b) { a += b; return (long)(a); }
+static long compound_sub_long_unsigned_int(long a, unsigned int b) { a -= b; return (long)(a); }
+static long compound_mul_long_unsigned_int(long a, unsigned int b) { a *= b; return (long)(a); }
+static long compound_div_long_unsigned_int(long a, unsigned int b) { a /= b; return (long)(a); }
+static long compound_mod_long_unsigned_int(long a, unsigned int b) { a %= b; return (long)(a); }
+static long compound_shl_long_unsigned_int(long a, unsigned int b) { a <<= b; return (long)(a); }
+static long compound_shr_long_unsigned_int(long a, unsigned int b) { a >>= b; return (long)(a); }
+static long compound_and_long_unsigned_int(long a, unsigned int b) { a &= b; return (long)(a); }
+static long compound_or_long_unsigned_int(long a, unsigned int b) { a |= b; return (long)(a); }
+static long compound_xor_long_unsigned_int(long a, unsigned int b) { a ^= b; return (long)(a); }
+static long compound_add_long_unsigned_long(long a, unsigned long b) { a += b; return (long)(a); }
+static long compound_sub_long_unsigned_long(long a, unsigned long b) { a -= b; return (long)(a); }
+static long compound_mul_long_unsigned_long(long a, unsigned long b) { a *= b; return (long)(a); }
+static long compound_div_long_unsigned_long(long a, unsigned long b) { a /= b; return (long)(a); }
+static long compound_mod_long_unsigned_long(long a, unsigned long b) { a %= b; return (long)(a); }
+static long compound_shl_long_unsigned_long(long a, unsigned long b) { a <<= b; return (long)(a); }
+static long compound_shr_long_unsigned_long(long a, unsigned long b) { a >>= b; return (long)(a); }
+static long compound_and_long_unsigned_long(long a, unsigned long b) { a &= b; return (long)(a); }
+static long compound_or_long_unsigned_long(long a, unsigned long b) { a |= b; return (long)(a); }
+static long compound_xor_long_unsigned_long(long a, unsigned long b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_char_char(unsigned char a, char b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_char_char(unsigned char a, char b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_char_char(unsigned char a, char b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_char_char(unsigned char a, char b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_char_char(unsigned char a, char b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_char_char(unsigned char a, char b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_char_char(unsigned char a, char b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_char_char(unsigned char a, char b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_char_char(unsigned char a, char b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_char_char(unsigned char a, char b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_char_short(unsigned char a, short b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_char_short(unsigned char a, short b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_char_short(unsigned char a, short b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_char_short(unsigned char a, short b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_char_short(unsigned char a, short b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_char_short(unsigned char a, short b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_char_short(unsigned char a, short b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_char_short(unsigned char a, short b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_char_short(unsigned char a, short b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_char_short(unsigned char a, short b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_char_int(unsigned char a, int b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_char_int(unsigned char a, int b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_char_int(unsigned char a, int b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_char_int(unsigned char a, int b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_char_int(unsigned char a, int b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_char_int(unsigned char a, int b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_char_int(unsigned char a, int b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_char_int(unsigned char a, int b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_char_int(unsigned char a, int b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_char_int(unsigned char a, int b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_char_long(unsigned char a, long b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_char_long(unsigned char a, long b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_char_long(unsigned char a, long b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_char_long(unsigned char a, long b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_char_long(unsigned char a, long b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_char_long(unsigned char a, long b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_char_long(unsigned char a, long b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_char_long(unsigned char a, long b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_char_long(unsigned char a, long b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_char_long(unsigned char a, long b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_char_unsigned_char(unsigned char a, unsigned char b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_char_unsigned_int(unsigned char a, unsigned int b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_char_unsigned_long(unsigned char a, unsigned long b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_int_char(unsigned int a, char b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_int_char(unsigned int a, char b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_int_char(unsigned int a, char b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_int_char(unsigned int a, char b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_int_char(unsigned int a, char b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_int_char(unsigned int a, char b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_int_char(unsigned int a, char b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_int_char(unsigned int a, char b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_int_char(unsigned int a, char b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_int_char(unsigned int a, char b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_int_short(unsigned int a, short b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_int_short(unsigned int a, short b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_int_short(unsigned int a, short b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_int_short(unsigned int a, short b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_int_short(unsigned int a, short b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_int_short(unsigned int a, short b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_int_short(unsigned int a, short b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_int_short(unsigned int a, short b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_int_short(unsigned int a, short b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_int_short(unsigned int a, short b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_int_int(unsigned int a, int b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_int_int(unsigned int a, int b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_int_int(unsigned int a, int b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_int_int(unsigned int a, int b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_int_int(unsigned int a, int b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_int_int(unsigned int a, int b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_int_int(unsigned int a, int b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_int_int(unsigned int a, int b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_int_int(unsigned int a, int b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_int_int(unsigned int a, int b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_int_long(unsigned int a, long b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_int_long(unsigned int a, long b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_int_long(unsigned int a, long b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_int_long(unsigned int a, long b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_int_long(unsigned int a, long b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_int_long(unsigned int a, long b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_int_long(unsigned int a, long b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_int_long(unsigned int a, long b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_int_long(unsigned int a, long b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_int_long(unsigned int a, long b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_int_unsigned_char(unsigned int a, unsigned char b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_int_unsigned_int(unsigned int a, unsigned int b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_int_unsigned_long(unsigned int a, unsigned long b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_long_char(unsigned long a, char b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_long_char(unsigned long a, char b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_long_char(unsigned long a, char b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_long_char(unsigned long a, char b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_long_char(unsigned long a, char b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_long_char(unsigned long a, char b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_long_char(unsigned long a, char b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_long_char(unsigned long a, char b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_long_char(unsigned long a, char b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_long_char(unsigned long a, char b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_long_short(unsigned long a, short b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_long_short(unsigned long a, short b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_long_short(unsigned long a, short b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_long_short(unsigned long a, short b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_long_short(unsigned long a, short b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_long_short(unsigned long a, short b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_long_short(unsigned long a, short b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_long_short(unsigned long a, short b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_long_short(unsigned long a, short b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_long_short(unsigned long a, short b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_long_int(unsigned long a, int b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_long_int(unsigned long a, int b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_long_int(unsigned long a, int b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_long_int(unsigned long a, int b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_long_int(unsigned long a, int b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_long_int(unsigned long a, int b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_long_int(unsigned long a, int b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_long_int(unsigned long a, int b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_long_int(unsigned long a, int b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_long_int(unsigned long a, int b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_long_long(unsigned long a, long b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_long_long(unsigned long a, long b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_long_long(unsigned long a, long b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_long_long(unsigned long a, long b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_long_long(unsigned long a, long b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_long_long(unsigned long a, long b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_long_long(unsigned long a, long b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_long_long(unsigned long a, long b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_long_long(unsigned long a, long b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_long_long(unsigned long a, long b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_long_unsigned_char(unsigned long a, unsigned char b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_long_unsigned_int(unsigned long a, unsigned int b) { a ^= b; return (long)(a); }
+static long compound_add_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a += b; return (long)(a); }
+static long compound_sub_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a -= b; return (long)(a); }
+static long compound_mul_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a *= b; return (long)(a); }
+static long compound_div_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a /= b; return (long)(a); }
+static long compound_mod_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a %= b; return (long)(a); }
+static long compound_shl_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a <<= b; return (long)(a); }
+static long compound_shr_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a >>= b; return (long)(a); }
+static long compound_and_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a &= b; return (long)(a); }
+static long compound_or_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a |= b; return (long)(a); }
+static long compound_xor_unsigned_long_unsigned_long(unsigned long a, unsigned long b) { a ^= b; return (long)(a); }
+static long compound_add_float_float(float a, float b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_float_float(float a, float b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_float_float(float a, float b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_float_float(float a, float b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_float_double(float a, double b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_float_double(float a, double b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_float_double(float a, double b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_float_double(float a, double b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_float_long_double(float a, long double b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_float_long_double(float a, long double b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_float_long_double(float a, long double b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_float_long_double(float a, long double b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_double_float(double a, float b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_double_float(double a, float b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_double_float(double a, float b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_double_float(double a, float b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_double_double(double a, double b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_double_double(double a, double b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_double_double(double a, double b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_double_double(double a, double b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_double_long_double(double a, long double b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_double_long_double(double a, long double b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_double_long_double(double a, long double b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_double_long_double(double a, long double b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_long_double_float(long double a, float b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_long_double_float(long double a, float b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_long_double_float(long double a, float b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_long_double_float(long double a, float b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_long_double_double(long double a, double b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_long_double_double(long double a, double b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_long_double_double(long double a, double b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_long_double_double(long double a, double b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_long_double_long_double(long double a, long double b) { a += b; return (long)((a) * 1000); }
+static long compound_sub_long_double_long_double(long double a, long double b) { a -= b; return (long)((a) * 1000); }
+static long compound_mul_long_double_long_double(long double a, long double b) { a *= b; return (long)((a) * 1000); }
+static long compound_div_long_double_long_double(long double a, long double b) { a /= b; return (long)((a) * 1000); }
+static long compound_add_float__Complex_float__Complex(float _Complex a, float _Complex b) { a += b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_sub_float__Complex_float__Complex(float _Complex a, float _Complex b) { a -= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_mul_float__Complex_float__Complex(float _Complex a, float _Complex b) { a *= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_div_float__Complex_float__Complex(float _Complex a, float _Complex b) { a /= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_add_float__Complex_double__Complex(float _Complex a, double _Complex b) { a += b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_sub_float__Complex_double__Complex(float _Complex a, double _Complex b) { a -= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_mul_float__Complex_double__Complex(float _Complex a, double _Complex b) { a *= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_div_float__Complex_double__Complex(float _Complex a, double _Complex b) { a /= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_add_double__Complex_float__Complex(double _Complex a, float _Complex b) { a += b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_sub_double__Complex_float__Complex(double _Complex a, float _Complex b) { a -= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_mul_double__Complex_float__Complex(double _Complex a, float _Complex b) { a *= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_div_double__Complex_float__Complex(double _Complex a, float _Complex b) { a /= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_add_double__Complex_double__Complex(double _Complex a, double _Complex b) { a += b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_sub_double__Complex_double__Complex(double _Complex a, double _Complex b) { a -= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_mul_double__Complex_double__Complex(double _Complex a, double _Complex b) { a *= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
+static long compound_div_double__Complex_double__Complex(double _Complex a, double _Complex b) { a /= b; return ((long)((double)(a) * 1000) * 7 + (long)(-(double)((a) * CMPLX(0.0, 1.0)) * 1000)); }
 static long unary_sub_char(char a) { return (long)(-a); }
 static long unary_add_char(char a) { return (long)(+a); }
 static long unary_not_char(char a) { return (long)(!a); }
@@ -1850,6 +2392,548 @@ int main(void) {
 	mix(binary_div_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
 	mix(binary_eq_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
 	mix(binary_ne_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_add_char_char(7, 3));
+	mix(compound_sub_char_char(7, 3));
+	mix(compound_mul_char_char(7, 3));
+	mix(compound_div_char_char(7, 3));
+	mix(compound_mod_char_char(7, 3));
+	mix(compound_shl_char_char(7, 3));
+	mix(compound_shr_char_char(7, 3));
+	mix(compound_and_char_char(7, 3));
+	mix(compound_or_char_char(7, 3));
+	mix(compound_xor_char_char(7, 3));
+	mix(compound_add_char_short(7, 3));
+	mix(compound_sub_char_short(7, 3));
+	mix(compound_mul_char_short(7, 3));
+	mix(compound_div_char_short(7, 3));
+	mix(compound_mod_char_short(7, 3));
+	mix(compound_shl_char_short(7, 3));
+	mix(compound_shr_char_short(7, 3));
+	mix(compound_and_char_short(7, 3));
+	mix(compound_or_char_short(7, 3));
+	mix(compound_xor_char_short(7, 3));
+	mix(compound_add_char_int(7, 3));
+	mix(compound_sub_char_int(7, 3));
+	mix(compound_mul_char_int(7, 3));
+	mix(compound_div_char_int(7, 3));
+	mix(compound_mod_char_int(7, 3));
+	mix(compound_shl_char_int(7, 3));
+	mix(compound_shr_char_int(7, 3));
+	mix(compound_and_char_int(7, 3));
+	mix(compound_or_char_int(7, 3));
+	mix(compound_xor_char_int(7, 3));
+	mix(compound_add_char_long(7, 3));
+	mix(compound_sub_char_long(7, 3));
+	mix(compound_mul_char_long(7, 3));
+	mix(compound_div_char_long(7, 3));
+	mix(compound_mod_char_long(7, 3));
+	mix(compound_shl_char_long(7, 3));
+	mix(compound_shr_char_long(7, 3));
+	mix(compound_and_char_long(7, 3));
+	mix(compound_or_char_long(7, 3));
+	mix(compound_xor_char_long(7, 3));
+	mix(compound_add_char_unsigned_char(7, 3));
+	mix(compound_sub_char_unsigned_char(7, 3));
+	mix(compound_mul_char_unsigned_char(7, 3));
+	mix(compound_div_char_unsigned_char(7, 3));
+	mix(compound_mod_char_unsigned_char(7, 3));
+	mix(compound_shl_char_unsigned_char(7, 3));
+	mix(compound_shr_char_unsigned_char(7, 3));
+	mix(compound_and_char_unsigned_char(7, 3));
+	mix(compound_or_char_unsigned_char(7, 3));
+	mix(compound_xor_char_unsigned_char(7, 3));
+	mix(compound_add_char_unsigned_int(7, 3));
+	mix(compound_sub_char_unsigned_int(7, 3));
+	mix(compound_mul_char_unsigned_int(7, 3));
+	mix(compound_div_char_unsigned_int(7, 3));
+	mix(compound_mod_char_unsigned_int(7, 3));
+	mix(compound_shl_char_unsigned_int(7, 3));
+	mix(compound_shr_char_unsigned_int(7, 3));
+	mix(compound_and_char_unsigned_int(7, 3));
+	mix(compound_or_char_unsigned_int(7, 3));
+	mix(compound_xor_char_unsigned_int(7, 3));
+	mix(compound_add_char_unsigned_long(7, 3));
+	mix(compound_sub_char_unsigned_long(7, 3));
+	mix(compound_mul_char_unsigned_long(7, 3));
+	mix(compound_div_char_unsigned_long(7, 3));
+	mix(compound_mod_char_unsigned_long(7, 3));
+	mix(compound_shl_char_unsigned_long(7, 3));
+	mix(compound_shr_char_unsigned_long(7, 3));
+	mix(compound_and_char_unsigned_long(7, 3));
+	mix(compound_or_char_unsigned_long(7, 3));
+	mix(compound_xor_char_unsigned_long(7, 3));
+	mix(compound_add_short_char(7, 3));
+	mix(compound_sub_short_char(7, 3));
+	mix(compound_mul_short_char(7, 3));
+	mix(compound_div_short_char(7, 3));
+	mix(compound_mod_short_char(7, 3));
+	mix(compound_shl_short_char(7, 3));
+	mix(compound_shr_short_char(7, 3));
+	mix(compound_and_short_char(7, 3));
+	mix(compound_or_short_char(7, 3));
+	mix(compound_xor_short_char(7, 3));
+	mix(compound_add_short_short(7, 3));
+	mix(compound_sub_short_short(7, 3));
+	mix(compound_mul_short_short(7, 3));
+	mix(compound_div_short_short(7, 3));
+	mix(compound_mod_short_short(7, 3));
+	mix(compound_shl_short_short(7, 3));
+	mix(compound_shr_short_short(7, 3));
+	mix(compound_and_short_short(7, 3));
+	mix(compound_or_short_short(7, 3));
+	mix(compound_xor_short_short(7, 3));
+	mix(compound_add_short_int(7, 3));
+	mix(compound_sub_short_int(7, 3));
+	mix(compound_mul_short_int(7, 3));
+	mix(compound_div_short_int(7, 3));
+	mix(compound_mod_short_int(7, 3));
+	mix(compound_shl_short_int(7, 3));
+	mix(compound_shr_short_int(7, 3));
+	mix(compound_and_short_int(7, 3));
+	mix(compound_or_short_int(7, 3));
+	mix(compound_xor_short_int(7, 3));
+	mix(compound_add_short_long(7, 3));
+	mix(compound_sub_short_long(7, 3));
+	mix(compound_mul_short_long(7, 3));
+	mix(compound_div_short_long(7, 3));
+	mix(compound_mod_short_long(7, 3));
+	mix(compound_shl_short_long(7, 3));
+	mix(compound_shr_short_long(7, 3));
+	mix(compound_and_short_long(7, 3));
+	mix(compound_or_short_long(7, 3));
+	mix(compound_xor_short_long(7, 3));
+	mix(compound_add_short_unsigned_char(7, 3));
+	mix(compound_sub_short_unsigned_char(7, 3));
+	mix(compound_mul_short_unsigned_char(7, 3));
+	mix(compound_div_short_unsigned_char(7, 3));
+	mix(compound_mod_short_unsigned_char(7, 3));
+	mix(compound_shl_short_unsigned_char(7, 3));
+	mix(compound_shr_short_unsigned_char(7, 3));
+	mix(compound_and_short_unsigned_char(7, 3));
+	mix(compound_or_short_unsigned_char(7, 3));
+	mix(compound_xor_short_unsigned_char(7, 3));
+	mix(compound_add_short_unsigned_int(7, 3));
+	mix(compound_sub_short_unsigned_int(7, 3));
+	mix(compound_mul_short_unsigned_int(7, 3));
+	mix(compound_div_short_unsigned_int(7, 3));
+	mix(compound_mod_short_unsigned_int(7, 3));
+	mix(compound_shl_short_unsigned_int(7, 3));
+	mix(compound_shr_short_unsigned_int(7, 3));
+	mix(compound_and_short_unsigned_int(7, 3));
+	mix(compound_or_short_unsigned_int(7, 3));
+	mix(compound_xor_short_unsigned_int(7, 3));
+	mix(compound_add_short_unsigned_long(7, 3));
+	mix(compound_sub_short_unsigned_long(7, 3));
+	mix(compound_mul_short_unsigned_long(7, 3));
+	mix(compound_div_short_unsigned_long(7, 3));
+	mix(compound_mod_short_unsigned_long(7, 3));
+	mix(compound_shl_short_unsigned_long(7, 3));
+	mix(compound_shr_short_unsigned_long(7, 3));
+	mix(compound_and_short_unsigned_long(7, 3));
+	mix(compound_or_short_unsigned_long(7, 3));
+	mix(compound_xor_short_unsigned_long(7, 3));
+	mix(compound_add_int_char(7, 3));
+	mix(compound_sub_int_char(7, 3));
+	mix(compound_mul_int_char(7, 3));
+	mix(compound_div_int_char(7, 3));
+	mix(compound_mod_int_char(7, 3));
+	mix(compound_shl_int_char(7, 3));
+	mix(compound_shr_int_char(7, 3));
+	mix(compound_and_int_char(7, 3));
+	mix(compound_or_int_char(7, 3));
+	mix(compound_xor_int_char(7, 3));
+	mix(compound_add_int_short(7, 3));
+	mix(compound_sub_int_short(7, 3));
+	mix(compound_mul_int_short(7, 3));
+	mix(compound_div_int_short(7, 3));
+	mix(compound_mod_int_short(7, 3));
+	mix(compound_shl_int_short(7, 3));
+	mix(compound_shr_int_short(7, 3));
+	mix(compound_and_int_short(7, 3));
+	mix(compound_or_int_short(7, 3));
+	mix(compound_xor_int_short(7, 3));
+	mix(compound_add_int_int(7, 3));
+	mix(compound_sub_int_int(7, 3));
+	mix(compound_mul_int_int(7, 3));
+	mix(compound_div_int_int(7, 3));
+	mix(compound_mod_int_int(7, 3));
+	mix(compound_shl_int_int(7, 3));
+	mix(compound_shr_int_int(7, 3));
+	mix(compound_and_int_int(7, 3));
+	mix(compound_or_int_int(7, 3));
+	mix(compound_xor_int_int(7, 3));
+	mix(compound_add_int_long(7, 3));
+	mix(compound_sub_int_long(7, 3));
+	mix(compound_mul_int_long(7, 3));
+	mix(compound_div_int_long(7, 3));
+	mix(compound_mod_int_long(7, 3));
+	mix(compound_shl_int_long(7, 3));
+	mix(compound_shr_int_long(7, 3));
+	mix(compound_and_int_long(7, 3));
+	mix(compound_or_int_long(7, 3));
+	mix(compound_xor_int_long(7, 3));
+	mix(compound_add_int_unsigned_char(7, 3));
+	mix(compound_sub_int_unsigned_char(7, 3));
+	mix(compound_mul_int_unsigned_char(7, 3));
+	mix(compound_div_int_unsigned_char(7, 3));
+	mix(compound_mod_int_unsigned_char(7, 3));
+	mix(compound_shl_int_unsigned_char(7, 3));
+	mix(compound_shr_int_unsigned_char(7, 3));
+	mix(compound_and_int_unsigned_char(7, 3));
+	mix(compound_or_int_unsigned_char(7, 3));
+	mix(compound_xor_int_unsigned_char(7, 3));
+	mix(compound_add_int_unsigned_int(7, 3));
+	mix(compound_sub_int_unsigned_int(7, 3));
+	mix(compound_mul_int_unsigned_int(7, 3));
+	mix(compound_div_int_unsigned_int(7, 3));
+	mix(compound_mod_int_unsigned_int(7, 3));
+	mix(compound_shl_int_unsigned_int(7, 3));
+	mix(compound_shr_int_unsigned_int(7, 3));
+	mix(compound_and_int_unsigned_int(7, 3));
+	mix(compound_or_int_unsigned_int(7, 3));
+	mix(compound_xor_int_unsigned_int(7, 3));
+	mix(compound_add_int_unsigned_long(7, 3));
+	mix(compound_sub_int_unsigned_long(7, 3));
+	mix(compound_mul_int_unsigned_long(7, 3));
+	mix(compound_div_int_unsigned_long(7, 3));
+	mix(compound_mod_int_unsigned_long(7, 3));
+	mix(compound_shl_int_unsigned_long(7, 3));
+	mix(compound_shr_int_unsigned_long(7, 3));
+	mix(compound_and_int_unsigned_long(7, 3));
+	mix(compound_or_int_unsigned_long(7, 3));
+	mix(compound_xor_int_unsigned_long(7, 3));
+	mix(compound_add_long_char(7, 3));
+	mix(compound_sub_long_char(7, 3));
+	mix(compound_mul_long_char(7, 3));
+	mix(compound_div_long_char(7, 3));
+	mix(compound_mod_long_char(7, 3));
+	mix(compound_shl_long_char(7, 3));
+	mix(compound_shr_long_char(7, 3));
+	mix(compound_and_long_char(7, 3));
+	mix(compound_or_long_char(7, 3));
+	mix(compound_xor_long_char(7, 3));
+	mix(compound_add_long_short(7, 3));
+	mix(compound_sub_long_short(7, 3));
+	mix(compound_mul_long_short(7, 3));
+	mix(compound_div_long_short(7, 3));
+	mix(compound_mod_long_short(7, 3));
+	mix(compound_shl_long_short(7, 3));
+	mix(compound_shr_long_short(7, 3));
+	mix(compound_and_long_short(7, 3));
+	mix(compound_or_long_short(7, 3));
+	mix(compound_xor_long_short(7, 3));
+	mix(compound_add_long_int(7, 3));
+	mix(compound_sub_long_int(7, 3));
+	mix(compound_mul_long_int(7, 3));
+	mix(compound_div_long_int(7, 3));
+	mix(compound_mod_long_int(7, 3));
+	mix(compound_shl_long_int(7, 3));
+	mix(compound_shr_long_int(7, 3));
+	mix(compound_and_long_int(7, 3));
+	mix(compound_or_long_int(7, 3));
+	mix(compound_xor_long_int(7, 3));
+	mix(compound_add_long_long(7, 3));
+	mix(compound_sub_long_long(7, 3));
+	mix(compound_mul_long_long(7, 3));
+	mix(compound_div_long_long(7, 3));
+	mix(compound_mod_long_long(7, 3));
+	mix(compound_shl_long_long(7, 3));
+	mix(compound_shr_long_long(7, 3));
+	mix(compound_and_long_long(7, 3));
+	mix(compound_or_long_long(7, 3));
+	mix(compound_xor_long_long(7, 3));
+	mix(compound_add_long_unsigned_char(7, 3));
+	mix(compound_sub_long_unsigned_char(7, 3));
+	mix(compound_mul_long_unsigned_char(7, 3));
+	mix(compound_div_long_unsigned_char(7, 3));
+	mix(compound_mod_long_unsigned_char(7, 3));
+	mix(compound_shl_long_unsigned_char(7, 3));
+	mix(compound_shr_long_unsigned_char(7, 3));
+	mix(compound_and_long_unsigned_char(7, 3));
+	mix(compound_or_long_unsigned_char(7, 3));
+	mix(compound_xor_long_unsigned_char(7, 3));
+	mix(compound_add_long_unsigned_int(7, 3));
+	mix(compound_sub_long_unsigned_int(7, 3));
+	mix(compound_mul_long_unsigned_int(7, 3));
+	mix(compound_div_long_unsigned_int(7, 3));
+	mix(compound_mod_long_unsigned_int(7, 3));
+	mix(compound_shl_long_unsigned_int(7, 3));
+	mix(compound_shr_long_unsigned_int(7, 3));
+	mix(compound_and_long_unsigned_int(7, 3));
+	mix(compound_or_long_unsigned_int(7, 3));
+	mix(compound_xor_long_unsigned_int(7, 3));
+	mix(compound_add_long_unsigned_long(7, 3));
+	mix(compound_sub_long_unsigned_long(7, 3));
+	mix(compound_mul_long_unsigned_long(7, 3));
+	mix(compound_div_long_unsigned_long(7, 3));
+	mix(compound_mod_long_unsigned_long(7, 3));
+	mix(compound_shl_long_unsigned_long(7, 3));
+	mix(compound_shr_long_unsigned_long(7, 3));
+	mix(compound_and_long_unsigned_long(7, 3));
+	mix(compound_or_long_unsigned_long(7, 3));
+	mix(compound_xor_long_unsigned_long(7, 3));
+	mix(compound_add_unsigned_char_char(7, 3));
+	mix(compound_sub_unsigned_char_char(7, 3));
+	mix(compound_mul_unsigned_char_char(7, 3));
+	mix(compound_div_unsigned_char_char(7, 3));
+	mix(compound_mod_unsigned_char_char(7, 3));
+	mix(compound_shl_unsigned_char_char(7, 3));
+	mix(compound_shr_unsigned_char_char(7, 3));
+	mix(compound_and_unsigned_char_char(7, 3));
+	mix(compound_or_unsigned_char_char(7, 3));
+	mix(compound_xor_unsigned_char_char(7, 3));
+	mix(compound_add_unsigned_char_short(7, 3));
+	mix(compound_sub_unsigned_char_short(7, 3));
+	mix(compound_mul_unsigned_char_short(7, 3));
+	mix(compound_div_unsigned_char_short(7, 3));
+	mix(compound_mod_unsigned_char_short(7, 3));
+	mix(compound_shl_unsigned_char_short(7, 3));
+	mix(compound_shr_unsigned_char_short(7, 3));
+	mix(compound_and_unsigned_char_short(7, 3));
+	mix(compound_or_unsigned_char_short(7, 3));
+	mix(compound_xor_unsigned_char_short(7, 3));
+	mix(compound_add_unsigned_char_int(7, 3));
+	mix(compound_sub_unsigned_char_int(7, 3));
+	mix(compound_mul_unsigned_char_int(7, 3));
+	mix(compound_div_unsigned_char_int(7, 3));
+	mix(compound_mod_unsigned_char_int(7, 3));
+	mix(compound_shl_unsigned_char_int(7, 3));
+	mix(compound_shr_unsigned_char_int(7, 3));
+	mix(compound_and_unsigned_char_int(7, 3));
+	mix(compound_or_unsigned_char_int(7, 3));
+	mix(compound_xor_unsigned_char_int(7, 3));
+	mix(compound_add_unsigned_char_long(7, 3));
+	mix(compound_sub_unsigned_char_long(7, 3));
+	mix(compound_mul_unsigned_char_long(7, 3));
+	mix(compound_div_unsigned_char_long(7, 3));
+	mix(compound_mod_unsigned_char_long(7, 3));
+	mix(compound_shl_unsigned_char_long(7, 3));
+	mix(compound_shr_unsigned_char_long(7, 3));
+	mix(compound_and_unsigned_char_long(7, 3));
+	mix(compound_or_unsigned_char_long(7, 3));
+	mix(compound_xor_unsigned_char_long(7, 3));
+	mix(compound_add_unsigned_char_unsigned_char(7, 3));
+	mix(compound_sub_unsigned_char_unsigned_char(7, 3));
+	mix(compound_mul_unsigned_char_unsigned_char(7, 3));
+	mix(compound_div_unsigned_char_unsigned_char(7, 3));
+	mix(compound_mod_unsigned_char_unsigned_char(7, 3));
+	mix(compound_shl_unsigned_char_unsigned_char(7, 3));
+	mix(compound_shr_unsigned_char_unsigned_char(7, 3));
+	mix(compound_and_unsigned_char_unsigned_char(7, 3));
+	mix(compound_or_unsigned_char_unsigned_char(7, 3));
+	mix(compound_xor_unsigned_char_unsigned_char(7, 3));
+	mix(compound_add_unsigned_char_unsigned_int(7, 3));
+	mix(compound_sub_unsigned_char_unsigned_int(7, 3));
+	mix(compound_mul_unsigned_char_unsigned_int(7, 3));
+	mix(compound_div_unsigned_char_unsigned_int(7, 3));
+	mix(compound_mod_unsigned_char_unsigned_int(7, 3));
+	mix(compound_shl_unsigned_char_unsigned_int(7, 3));
+	mix(compound_shr_unsigned_char_unsigned_int(7, 3));
+	mix(compound_and_unsigned_char_unsigned_int(7, 3));
+	mix(compound_or_unsigned_char_unsigned_int(7, 3));
+	mix(compound_xor_unsigned_char_unsigned_int(7, 3));
+	mix(compound_add_unsigned_char_unsigned_long(7, 3));
+	mix(compound_sub_unsigned_char_unsigned_long(7, 3));
+	mix(compound_mul_unsigned_char_unsigned_long(7, 3));
+	mix(compound_div_unsigned_char_unsigned_long(7, 3));
+	mix(compound_mod_unsigned_char_unsigned_long(7, 3));
+	mix(compound_shl_unsigned_char_unsigned_long(7, 3));
+	mix(compound_shr_unsigned_char_unsigned_long(7, 3));
+	mix(compound_and_unsigned_char_unsigned_long(7, 3));
+	mix(compound_or_unsigned_char_unsigned_long(7, 3));
+	mix(compound_xor_unsigned_char_unsigned_long(7, 3));
+	mix(compound_add_unsigned_int_char(7, 3));
+	mix(compound_sub_unsigned_int_char(7, 3));
+	mix(compound_mul_unsigned_int_char(7, 3));
+	mix(compound_div_unsigned_int_char(7, 3));
+	mix(compound_mod_unsigned_int_char(7, 3));
+	mix(compound_shl_unsigned_int_char(7, 3));
+	mix(compound_shr_unsigned_int_char(7, 3));
+	mix(compound_and_unsigned_int_char(7, 3));
+	mix(compound_or_unsigned_int_char(7, 3));
+	mix(compound_xor_unsigned_int_char(7, 3));
+	mix(compound_add_unsigned_int_short(7, 3));
+	mix(compound_sub_unsigned_int_short(7, 3));
+	mix(compound_mul_unsigned_int_short(7, 3));
+	mix(compound_div_unsigned_int_short(7, 3));
+	mix(compound_mod_unsigned_int_short(7, 3));
+	mix(compound_shl_unsigned_int_short(7, 3));
+	mix(compound_shr_unsigned_int_short(7, 3));
+	mix(compound_and_unsigned_int_short(7, 3));
+	mix(compound_or_unsigned_int_short(7, 3));
+	mix(compound_xor_unsigned_int_short(7, 3));
+	mix(compound_add_unsigned_int_int(7, 3));
+	mix(compound_sub_unsigned_int_int(7, 3));
+	mix(compound_mul_unsigned_int_int(7, 3));
+	mix(compound_div_unsigned_int_int(7, 3));
+	mix(compound_mod_unsigned_int_int(7, 3));
+	mix(compound_shl_unsigned_int_int(7, 3));
+	mix(compound_shr_unsigned_int_int(7, 3));
+	mix(compound_and_unsigned_int_int(7, 3));
+	mix(compound_or_unsigned_int_int(7, 3));
+	mix(compound_xor_unsigned_int_int(7, 3));
+	mix(compound_add_unsigned_int_long(7, 3));
+	mix(compound_sub_unsigned_int_long(7, 3));
+	mix(compound_mul_unsigned_int_long(7, 3));
+	mix(compound_div_unsigned_int_long(7, 3));
+	mix(compound_mod_unsigned_int_long(7, 3));
+	mix(compound_shl_unsigned_int_long(7, 3));
+	mix(compound_shr_unsigned_int_long(7, 3));
+	mix(compound_and_unsigned_int_long(7, 3));
+	mix(compound_or_unsigned_int_long(7, 3));
+	mix(compound_xor_unsigned_int_long(7, 3));
+	mix(compound_add_unsigned_int_unsigned_char(7, 3));
+	mix(compound_sub_unsigned_int_unsigned_char(7, 3));
+	mix(compound_mul_unsigned_int_unsigned_char(7, 3));
+	mix(compound_div_unsigned_int_unsigned_char(7, 3));
+	mix(compound_mod_unsigned_int_unsigned_char(7, 3));
+	mix(compound_shl_unsigned_int_unsigned_char(7, 3));
+	mix(compound_shr_unsigned_int_unsigned_char(7, 3));
+	mix(compound_and_unsigned_int_unsigned_char(7, 3));
+	mix(compound_or_unsigned_int_unsigned_char(7, 3));
+	mix(compound_xor_unsigned_int_unsigned_char(7, 3));
+	mix(compound_add_unsigned_int_unsigned_int(7, 3));
+	mix(compound_sub_unsigned_int_unsigned_int(7, 3));
+	mix(compound_mul_unsigned_int_unsigned_int(7, 3));
+	mix(compound_div_unsigned_int_unsigned_int(7, 3));
+	mix(compound_mod_unsigned_int_unsigned_int(7, 3));
+	mix(compound_shl_unsigned_int_unsigned_int(7, 3));
+	mix(compound_shr_unsigned_int_unsigned_int(7, 3));
+	mix(compound_and_unsigned_int_unsigned_int(7, 3));
+	mix(compound_or_unsigned_int_unsigned_int(7, 3));
+	mix(compound_xor_unsigned_int_unsigned_int(7, 3));
+	mix(compound_add_unsigned_int_unsigned_long(7, 3));
+	mix(compound_sub_unsigned_int_unsigned_long(7, 3));
+	mix(compound_mul_unsigned_int_unsigned_long(7, 3));
+	mix(compound_div_unsigned_int_unsigned_long(7, 3));
+	mix(compound_mod_unsigned_int_unsigned_long(7, 3));
+	mix(compound_shl_unsigned_int_unsigned_long(7, 3));
+	mix(compound_shr_unsigned_int_unsigned_long(7, 3));
+	mix(compound_and_unsigned_int_unsigned_long(7, 3));
+	mix(compound_or_unsigned_int_unsigned_long(7, 3));
+	mix(compound_xor_unsigned_int_unsigned_long(7, 3));
+	mix(compound_add_unsigned_long_char(7, 3));
+	mix(compound_sub_unsigned_long_char(7, 3));
+	mix(compound_mul_unsigned_long_char(7, 3));
+	mix(compound_div_unsigned_long_char(7, 3));
+	mix(compound_mod_unsigned_long_char(7, 3));
+	mix(compound_shl_unsigned_long_char(7, 3));
+	mix(compound_shr_unsigned_long_char(7, 3));
+	mix(compound_and_unsigned_long_char(7, 3));
+	mix(compound_or_unsigned_long_char(7, 3));
+	mix(compound_xor_unsigned_long_char(7, 3));
+	mix(compound_add_unsigned_long_short(7, 3));
+	mix(compound_sub_unsigned_long_short(7, 3));
+	mix(compound_mul_unsigned_long_short(7, 3));
+	mix(compound_div_unsigned_long_short(7, 3));
+	mix(compound_mod_unsigned_long_short(7, 3));
+	mix(compound_shl_unsigned_long_short(7, 3));
+	mix(compound_shr_unsigned_long_short(7, 3));
+	mix(compound_and_unsigned_long_short(7, 3));
+	mix(compound_or_unsigned_long_short(7, 3));
+	mix(compound_xor_unsigned_long_short(7, 3));
+	mix(compound_add_unsigned_long_int(7, 3));
+	mix(compound_sub_unsigned_long_int(7, 3));
+	mix(compound_mul_unsigned_long_int(7, 3));
+	mix(compound_div_unsigned_long_int(7, 3));
+	mix(compound_mod_unsigned_long_int(7, 3));
+	mix(compound_shl_unsigned_long_int(7, 3));
+	mix(compound_shr_unsigned_long_int(7, 3));
+	mix(compound_and_unsigned_long_int(7, 3));
+	mix(compound_or_unsigned_long_int(7, 3));
+	mix(compound_xor_unsigned_long_int(7, 3));
+	mix(compound_add_unsigned_long_long(7, 3));
+	mix(compound_sub_unsigned_long_long(7, 3));
+	mix(compound_mul_unsigned_long_long(7, 3));
+	mix(compound_div_unsigned_long_long(7, 3));
+	mix(compound_mod_unsigned_long_long(7, 3));
+	mix(compound_shl_unsigned_long_long(7, 3));
+	mix(compound_shr_unsigned_long_long(7, 3));
+	mix(compound_and_unsigned_long_long(7, 3));
+	mix(compound_or_unsigned_long_long(7, 3));
+	mix(compound_xor_unsigned_long_long(7, 3));
+	mix(compound_add_unsigned_long_unsigned_char(7, 3));
+	mix(compound_sub_unsigned_long_unsigned_char(7, 3));
+	mix(compound_mul_unsigned_long_unsigned_char(7, 3));
+	mix(compound_div_unsigned_long_unsigned_char(7, 3));
+	mix(compound_mod_unsigned_long_unsigned_char(7, 3));
+	mix(compound_shl_unsigned_long_unsigned_char(7, 3));
+	mix(compound_shr_unsigned_long_unsigned_char(7, 3));
+	mix(compound_and_unsigned_long_unsigned_char(7, 3));
+	mix(compound_or_unsigned_long_unsigned_char(7, 3));
+	mix(compound_xor_unsigned_long_unsigned_char(7, 3));
+	mix(compound_add_unsigned_long_unsigned_int(7, 3));
+	mix(compound_sub_unsigned_long_unsigned_int(7, 3));
+	mix(compound_mul_unsigned_long_unsigned_int(7, 3));
+	mix(compound_div_unsigned_long_unsigned_int(7, 3));
+	mix(compound_mod_unsigned_long_unsigned_int(7, 3));
+	mix(compound_shl_unsigned_long_unsigned_int(7, 3));
+	mix(compound_shr_unsigned_long_unsigned_int(7, 3));
+	mix(compound_and_unsigned_long_unsigned_int(7, 3));
+	mix(compound_or_unsigned_long_unsigned_int(7, 3));
+	mix(compound_xor_unsigned_long_unsigned_int(7, 3));
+	mix(compound_add_unsigned_long_unsigned_long(7, 3));
+	mix(compound_sub_unsigned_long_unsigned_long(7, 3));
+	mix(compound_mul_unsigned_long_unsigned_long(7, 3));
+	mix(compound_div_unsigned_long_unsigned_long(7, 3));
+	mix(compound_mod_unsigned_long_unsigned_long(7, 3));
+	mix(compound_shl_unsigned_long_unsigned_long(7, 3));
+	mix(compound_shr_unsigned_long_unsigned_long(7, 3));
+	mix(compound_and_unsigned_long_unsigned_long(7, 3));
+	mix(compound_or_unsigned_long_unsigned_long(7, 3));
+	mix(compound_xor_unsigned_long_unsigned_long(7, 3));
+	mix(compound_add_float_float(7.5, 2.5));
+	mix(compound_sub_float_float(7.5, 2.5));
+	mix(compound_mul_float_float(7.5, 2.5));
+	mix(compound_div_float_float(7.5, 2.5));
+	mix(compound_add_float_double(7.5, 2.5));
+	mix(compound_sub_float_double(7.5, 2.5));
+	mix(compound_mul_float_double(7.5, 2.5));
+	mix(compound_div_float_double(7.5, 2.5));
+	mix(compound_add_float_long_double(7.5, 2.5));
+	mix(compound_sub_float_long_double(7.5, 2.5));
+	mix(compound_mul_float_long_double(7.5, 2.5));
+	mix(compound_div_float_long_double(7.5, 2.5));
+	mix(compound_add_double_float(7.5, 2.5));
+	mix(compound_sub_double_float(7.5, 2.5));
+	mix(compound_mul_double_float(7.5, 2.5));
+	mix(compound_div_double_float(7.5, 2.5));
+	mix(compound_add_double_double(7.5, 2.5));
+	mix(compound_sub_double_double(7.5, 2.5));
+	mix(compound_mul_double_double(7.5, 2.5));
+	mix(compound_div_double_double(7.5, 2.5));
+	mix(compound_add_double_long_double(7.5, 2.5));
+	mix(compound_sub_double_long_double(7.5, 2.5));
+	mix(compound_mul_double_long_double(7.5, 2.5));
+	mix(compound_div_double_long_double(7.5, 2.5));
+	mix(compound_add_long_double_float(7.5, 2.5));
+	mix(compound_sub_long_double_float(7.5, 2.5));
+	mix(compound_mul_long_double_float(7.5, 2.5));
+	mix(compound_div_long_double_float(7.5, 2.5));
+	mix(compound_add_long_double_double(7.5, 2.5));
+	mix(compound_sub_long_double_double(7.5, 2.5));
+	mix(compound_mul_long_double_double(7.5, 2.5));
+	mix(compound_div_long_double_double(7.5, 2.5));
+	mix(compound_add_long_double_long_double(7.5, 2.5));
+	mix(compound_sub_long_double_long_double(7.5, 2.5));
+	mix(compound_mul_long_double_long_double(7.5, 2.5));
+	mix(compound_div_long_double_long_double(7.5, 2.5));
+	mix(compound_add_float__Complex_float__Complex(CMPLXF(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_sub_float__Complex_float__Complex(CMPLXF(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_mul_float__Complex_float__Complex(CMPLXF(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_div_float__Complex_float__Complex(CMPLXF(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_add_float__Complex_double__Complex(CMPLXF(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_sub_float__Complex_double__Complex(CMPLXF(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_mul_float__Complex_double__Complex(CMPLXF(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_div_float__Complex_double__Complex(CMPLXF(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_add_double__Complex_float__Complex(CMPLX(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_sub_double__Complex_float__Complex(CMPLX(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_mul_double__Complex_float__Complex(CMPLX(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_div_double__Complex_float__Complex(CMPLX(7.5, 2.5), CMPLXF(2.5, 1.5)));
+	mix(compound_add_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_sub_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_mul_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
+	mix(compound_div_double__Complex_double__Complex(CMPLX(7.5, 2.5), CMPLX(2.5, 1.5)));
 	mix(unary_sub_char(7));
 	mix(unary_add_char(7));
 	mix(unary_not_char(7));

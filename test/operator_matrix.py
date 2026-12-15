@@ -18,6 +18,11 @@ INTEGER_BINARY = ["+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^"]
 FLOAT_BINARY = ["+", "-", "*", "/"]
 COMPLEX_BINARY = ["+", "-", "*", "/"]
 UNARY = ["-", "+", "!", "~"]
+COMPOUND = ["+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="]
+COMPOUND_NAMES = {
+    "+=": "add", "-=": "sub", "*=": "mul", "/=": "div", "%=": "mod",
+    "<<=": "shl", ">>=": "shr", "&=": "and", "|=": "or", "^=": "xor",
+}
 
 
 def make_name(kind):
@@ -68,6 +73,15 @@ def binary_check(source, dest, op, comparison):
             f"\tmix({name}({left}, {right}));")
 
 
+def compound_check(source, dest, op):
+    """One compound assignment: the object keeps its own type, the value is
+    converted to it, and the result is the object's new value (6.5.16.2)."""
+    name = f"compound_{COMPOUND_NAMES[op]}_{make_name(source)}_{make_name(dest)}"
+    result = hash_expr(source, "a")
+    return (f"static long {name}({source} a, {dest} b) {{ a {op} b; return {result}; }}",
+            f"\tmix({name}({value(source, False)}, {value(dest, True)}));")
+
+
 def unary_check(kind, op):
     """One unary operation, worked out at run time and mixed into the hash."""
     name = f"unary_{op_name(op)}_{make_name(kind)}"
@@ -90,6 +104,18 @@ def main():
         for dest, _ in COMPLEX:
             for op in COMPLEX_BINARY + ["==", "!="]:
                 functions.append(binary_check(source, dest, op, op in ["==", "!="]))
+    for source in INTEGERS:
+        for dest in INTEGERS:
+            for op in COMPOUND:
+                functions.append(compound_check(source, dest, op))
+    for source in FLOATS:
+        for dest in FLOATS:
+            for op in COMPOUND[:4]:
+                functions.append(compound_check(source, dest, op))
+    for source, _ in COMPLEX:
+        for dest, _ in COMPLEX:
+            for op in COMPOUND[:4]:
+                functions.append(compound_check(source, dest, op))
     for kind in INTEGERS:
         for op in UNARY:
             functions.append(unary_check(kind, op))

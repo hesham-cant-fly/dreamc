@@ -157,6 +157,7 @@ x86_addr :: proc(f: ^X86, node: NodeId) {
 		// slot set aside for it and the address of that slot is its address.
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.temp_slots[node])
 		x86_emit(f, "pushq %%rax")
+		x86_zero_address(f, int(type_size(&f.c.pool.types, f.c.ast.nodes[node].type)))
 		x86_init_list(f, f.c.ast.nodes[data.init].data.(InitList), f.c.ast.nodes[node].type, 0)
 		x86_emit(f, "popq %%rax")
 		return
@@ -1489,6 +1490,8 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 x86_init_object_list :: proc(f: ^X86, init_list: InitList, type_id: TypeId, symbol: SymbolId) {
 	x86_local_address(f, symbol, "%rax")
 	x86_emit(f, "pushq %%rax")
+	// The members the list does not name are zero (6.7.8p21).
+	x86_zero_address(f, int(type_size(&f.c.pool.types, type_id)))
 	x86_init_list(f, init_list, type_id, 0)
 	x86_emit(f, "popq %%rax")
 }
@@ -1589,6 +1592,20 @@ x86_init_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId, symbol
 // x86_init_list fills an object from a list: each item goes to the place the walk
 // has reached, which follows the designators and the members in order (6.7.8). The
 // object is at offset from the frame pointer, and so is every place in it.
+// x86_zero_address writes zeroes over an object whose address is in %rax, which is
+// where the members a partial initializer does not name get their value (6.7.8p21).
+// The address is left where it was.
+@(private = "file")
+x86_zero_address :: proc(f: ^X86, size: int) {
+	if size <= 0 {
+		return
+	}
+	x86_emit(f, "movq (%%rsp), %%rdi")
+	x86_emit(f, "movq $%d, %%rcx", size)
+	x86_emit(f, "xorl %%eax, %%eax")
+	x86_emit(f, "rep stosb")
+}
+
 x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
 	w := InitWalk{ast = f.c.ast, pool = f.c.pool, sema = f.c.sema}
 	// A list that holds one string literal fills an array of char, as the literal
@@ -1890,7 +1907,8 @@ x86_global_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 // has to be written out byte for byte, padding included, because .data holds it
 // as it will be in memory; the walk is the same one a local initializer uses.
 x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
-	if x86_init_has_designators(f, init) || x86_record_has_bit_field(f, type_id) {
+	if x86_init_has_designators(f, init) || x86_record_has_bit_field(f, type_id) ||
+	   x86_global_list_elides(f, init, type_id) {
 		return x86_global_buffer_list(f, init, type_id)
 	}
 	types := &f.c.pool.types
@@ -1918,6 +1936,52 @@ x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
 		}
 	}
 	return written + x86_global_pad(f, written, type_size(types, type_id))
+}
+
+// x86_global_list_elides says whether a list leaves the braces off a nested
+// aggregate, which the plain walk below cannot follow: the values fill the leaves
+// of the sub-object one after another (6.7.8p20). Such a list is written through
+// the buffer instead, where the cursor follows the place of every value.
+@(private = "file")
+x86_global_list_elides :: proc(f: ^X86, init: InitList, type_id: TypeId) -> bool {
+	types := &f.c.pool.types
+	#partial switch data in types_get(types, type_id).data {
+	case ArrayType:
+		for item in ast_list(f.c.ast, init.items) {
+			if x86_global_value_elides(f, f.c.ast.nodes[item].data.(InitItem).value, data.element) {
+				return true
+			}
+		}
+	case RecordType:
+		fields := types_fields(types, data)
+		for item, index in ast_list(f.c.ast, init.items) {
+			if index >= len(fields) {
+				break
+			}
+			if x86_global_value_elides(f, f.c.ast.nodes[item].data.(InitItem).value, fields[index].type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// x86_global_value_elides says whether one value leaves the braces off the place it
+// fills.
+@(private = "file")
+x86_global_value_elides :: proc(f: ^X86, value: NodeId, place: TypeId) -> bool {
+	types := &f.c.pool.types
+	if list, is_list := f.c.ast.nodes[value].data.(InitList); is_list {
+		return x86_global_list_elides(f, list, place)
+	}
+	if _, is_string := f.c.ast.nodes[value].data.(StringLiteral); is_string {
+		return false
+	}
+	// A value of the place's own type fills it whole, braces or no braces (6.7.8p13).
+	if type_same_unqualified(types, f.c.ast.nodes[value].type, place) {
+		return false
+	}
+	return x86_is_record(types, place) || type_is_array(types, place)
 }
 
 // x86_global_item writes one value of a braced initializer, which may be a braced

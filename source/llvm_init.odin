@@ -126,10 +126,26 @@ llvm_initialize :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, i
 			llvm_init_string(l, address, type_id, literal)
 			return
 		}
+		// The members the list does not name are zero, the way they are in an object
+		// with static storage duration (6.7.8p21), so the object is cleared first.
+		llvm_zero_object(l, address, type_id)
 		llvm_init_list(l, address, type_id, list)
 		return
 	}
 	llvm_init_item(l, address, type_id, init)
+}
+
+// llvm_zero_object writes zeroes over an object at the given address.
+@(private = "file")
+llvm_zero_object :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId) {
+	size := type_size(&l.c.pool.types, type_id)
+	if size <= 0 {
+		return
+	}
+	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+	zeroes := llvm.LLVMConstNull(llvm.LLVMArrayType2(llvm.LLVMInt8TypeInContext(l.ctx), u64(size)))
+	store := llvm.LLVMBuildStore(l.builder, zeroes, llvm.LLVMBuildBitCast(l.builder, address, pointer, ""))
+	_ = store
 }
 
 // llvm_init_list fills an object from a list: each item goes to the place the walk

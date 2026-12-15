@@ -94,9 +94,35 @@ x86_complex_cast :: proc(f: ^X86, node, operand: NodeId, from, to: TypeId) {
 	case x86_is_complex(types, from) && !x86_is_complex(types, to):
 		x86_complex_to_real(f, operand, to)
 	case:
-		// Both are complex: the two halves are already the common type.
-		x86_expr(f, operand)
+		// Both are complex: the halves are already the common type unless the two
+		// kinds differ, which is a conversion of each half (6.3.1.5).
+		if x86_complex_half(types, from) == x86_complex_half(types, to) {
+			x86_expr(f, operand)
+			return
+		}
+		x86_complex_convert(f, node, operand, from, to)
 	}
+}
+
+// x86_complex_convert builds a complex value of another kind in the node's own
+// slot: each half is read as a double and written back as a half of the target
+// kind, so a double is rounded to a float and a float is widened exactly.
+@(private = "file")
+x86_complex_convert :: proc(f: ^X86, node, value: NodeId, from, to: TypeId) {
+	types := &f.c.pool.types
+	source := x86_complex_half(types, from)
+	target := x86_complex_half(types, to)
+	offset := f.temp_slots[node]
+	x86_expr(f, value)
+	x86_emit(f, "pushq %%rax")
+	for half in 0 ..< 2 {
+		x86_emit(f, "movq (%%rsp), %%rax")
+		x86_complex_load_half(f, "%rax", source, half * source, "%xmm0")
+		x86_emit(f, "leaq -%d(%%rbp), %%rcx", offset)
+		x86_complex_store_half(f, "%xmm0", "%rcx", target, half * target)
+	}
+	x86_emit(f, "addq $8, %%rsp")
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
 }
 
 // x86_complex_from_real builds the value of a real number as a complex one: the
@@ -137,11 +163,15 @@ x86_complex_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	types := &f.c.pool.types
 	// A comparison has the type int, so the kind of complex value being compared
 	// comes from its sides, which the checker has brought to one type.
-	type_id := x86_complex_operand_type(f, expression)
+	type_id := x86_complex_operand_type(f, node, expression)
 	if type_id == TYPE_NONE {
 		type_id = f.c.ast.nodes[node].type
 	}
 	half := x86_complex_half(types, type_id)
+	// Each side is read as the kind it holds, since the checker brings the sides to
+	// one type without converting them (6.3.1.8).
+	left_half := x86_complex_half_of(f, expression.left, half)
+	right_half := x86_complex_half_of(f, expression.right, half)
 	x86_complex_address(f, expression.left, type_id)
 	x86_emit(f, "pushq %%rax")
 	x86_complex_address(f, expression.right, type_id)
@@ -149,15 +179,17 @@ x86_complex_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	x86_emit(f, "popq %%rax")
 	#partial switch expression.op {
 	case .Add:
-		x86_complex_sum(f, node, half, "addsd")
+		x86_complex_sum(f, node, left_half, right_half, half, "addsd")
 	case .Sub:
-		x86_complex_sum(f, node, half, "subsd")
+		x86_complex_sum(f, node, left_half, right_half, half, "subsd")
 	case .Mul:
-		x86_complex_mul(f, node, half)
+		x86_complex_mul(f, node, left_half, right_half, half)
 	case .Div:
-		x86_complex_div(f, node, half)
+		x86_complex_div(f, node, left_half, right_half, half)
 	case .Equal, .NotEqual:
-		x86_complex_equal(f, half, expression.op == .NotEqual)
+		// A comparison reads both sides as the wider kind, which a float half
+		// widens into exactly.
+		x86_complex_equal(f, max(left_half, right_half), expression.op == .NotEqual)
 	case:
 		codegen_error(f.c, node, "this operator is not supported on a complex value")
 	}
@@ -166,8 +198,14 @@ x86_complex_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 // x86_complex_operand_type is the complex type the two sides of an expression are
 // brought to: the type of the expression itself, or, for a comparison, the type of
 // the side that is complex.
-x86_complex_operand_type :: proc(f: ^X86, expression: BinaryExpr) -> TypeId {
+x86_complex_operand_type :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) -> TypeId {
 	types := &f.c.pool.types
+	// The checker brings the two sides of an arithmetic operator to one type, and
+	// that is the type of the expression itself. A comparison has the type int, so
+	// there the kind comes from the side that is complex (6.3.1.8).
+	if x86_is_complex(types, f.c.ast.nodes[node].type) {
+		return f.c.ast.nodes[node].type
+	}
 	if x86_is_complex(types, f.c.ast.nodes[expression.left].type) {
 		return f.c.ast.nodes[expression.left].type
 	}
@@ -177,12 +215,25 @@ x86_complex_operand_type :: proc(f: ^X86, expression: BinaryExpr) -> TypeId {
 	return TYPE_NONE
 }
 
+// x86_complex_half_of is the distance between the halves of one side of a complex
+// expression: its own kind when the side is complex, and the kind of the
+// expression when it is a real number standing in for one, which is built as the
+// kind the expression asks for.
+@(private = "file")
+x86_complex_half_of :: proc(f: ^X86, value: NodeId, half: int) -> int {
+	types := &f.c.pool.types
+	if value != NULL_NODE && x86_is_complex(types, f.c.ast.nodes[value].type) {
+		return x86_complex_half(types, f.c.ast.nodes[value].type)
+	}
+	return half
+}
+
 // x86_complex_sum adds or subtracts two complex values a half at a time.
-x86_complex_sum :: proc(f: ^X86, node: NodeId, half: int, opcode: string) {
+x86_complex_sum :: proc(f: ^X86, node: NodeId, left_half, right_half, half: int, opcode: string) {
 	offset := -int(f.temp_slots[node])
 	for index in 0 ..< 2 {
-		x86_complex_load_half(f, "%rax", half, index * half, "%xmm0")
-		x86_complex_load_half(f, "%rcx", half, index * half, "%xmm1")
+		x86_complex_load_half(f, "%rax", left_half, index * left_half, "%xmm0")
+		x86_complex_load_half(f, "%rcx", right_half, index * right_half, "%xmm1")
 		x86_emit(f, "%s %%xmm1, %%xmm0", opcode)
 		x86_complex_store_half(f, "%xmm0", "%rbp", half, offset + index * half)
 	}
@@ -191,9 +242,9 @@ x86_complex_sum :: proc(f: ^X86, node: NodeId, half: int, opcode: string) {
 
 // x86_complex_mul multiplies two complex values: the real half is
 // a.re*b.re - a.im*b.im and the imaginary half a.re*b.im + a.im*b.re.
-x86_complex_mul :: proc(f: ^X86, node: NodeId, half: int) {
+x86_complex_mul :: proc(f: ^X86, node: NodeId, left_half, right_half, half: int) {
 	offset := -int(f.temp_slots[node])
-	x86_complex_load_halves(f, half)
+	x86_complex_load_halves(f, left_half, right_half)
 	x86_emit(f, "movsd %%xmm0, %%xmm4")
 	x86_emit(f, "mulsd %%xmm2, %%xmm4")
 	x86_emit(f, "movsd %%xmm1, %%xmm5")
@@ -207,9 +258,9 @@ x86_complex_mul :: proc(f: ^X86, node: NodeId, half: int) {
 
 // x86_complex_div divides two complex values by the formulas of Annex G, with
 // the squared modulus of the divisor as the denominator.
-x86_complex_div :: proc(f: ^X86, node: NodeId, half: int) {
+x86_complex_div :: proc(f: ^X86, node: NodeId, left_half, right_half, half: int) {
 	offset := -int(f.temp_slots[node])
-	x86_complex_load_halves(f, half)
+	x86_complex_load_halves(f, left_half, right_half)
 	// xmm4 = b.re*b.re + b.im*b.im
 	x86_emit(f, "movsd %%xmm2, %%xmm4")
 	x86_emit(f, "mulsd %%xmm2, %%xmm4")
@@ -236,11 +287,11 @@ x86_complex_div :: proc(f: ^X86, node: NodeId, half: int) {
 
 // x86_complex_load_halves reads a into xmm0/xmm1 and b into xmm2/xmm3, with the
 // addresses the caller left in %rax and %rcx.
-x86_complex_load_halves :: proc(f: ^X86, half: int) {
-	x86_complex_load_half(f, "%rax", half, 0, "%xmm0")
-	x86_complex_load_half(f, "%rax", half, half, "%xmm1")
-	x86_complex_load_half(f, "%rcx", half, 0, "%xmm2")
-	x86_complex_load_half(f, "%rcx", half, half, "%xmm3")
+x86_complex_load_halves :: proc(f: ^X86, left_half, right_half: int) {
+	x86_complex_load_half(f, "%rax", left_half, 0, "%xmm0")
+	x86_complex_load_half(f, "%rax", left_half, left_half, "%xmm1")
+	x86_complex_load_half(f, "%rcx", right_half, 0, "%xmm2")
+	x86_complex_load_half(f, "%rcx", right_half, right_half, "%xmm3")
 }
 
 // x86_complex_store_halves writes the result of a multiplication or a division,
@@ -291,6 +342,7 @@ x86_complex_test :: proc(f: ^X86, node: NodeId) {
 // into the node's slot and the result copied back over the target.
 x86_complex_compound :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_id: TypeId) {
 	half := x86_complex_half(&f.c.pool.types, type_id)
+	value_half := x86_complex_half_of(f, expression.value, half)
 	x86_addr(f, expression.target)
 	x86_emit(f, "pushq %%rax")
 	x86_complex_address(f, expression.value, type_id)
@@ -298,13 +350,13 @@ x86_complex_compound :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type
 	x86_emit(f, "popq %%rax")
 	#partial switch expression.op {
 	case .AddAssign:
-		x86_complex_sum(f, node, half, "addsd")
+		x86_complex_sum(f, node, half, value_half, half, "addsd")
 	case .SubAssign:
-		x86_complex_sum(f, node, half, "subsd")
+		x86_complex_sum(f, node, half, value_half, half, "subsd")
 	case .MulAssign:
-		x86_complex_mul(f, node, half)
+		x86_complex_mul(f, node, half, value_half, half)
 	case .DivAssign:
-		x86_complex_div(f, node, half)
+		x86_complex_div(f, node, half, value_half, half)
 	case:
 		codegen_error(f.c, node, "this compound assignment is not supported on a complex value")
 	}

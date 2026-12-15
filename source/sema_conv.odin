@@ -73,7 +73,9 @@ sema_wider_float :: proc(s: ^Sema, left, right: TypeId) -> TypeId {
 	left_complex, left_is_complex := types_get(types, left).data.(ComplexType)
 	right_complex, right_is_complex := types_get(types, right).data.(ComplexType)
 	complex = left_is_complex || right_is_complex
-	kind := FloatKind.Double
+	// The widest kind of the two sides wins, and a float side stays a float: C
+	// converts a float and a double to double, and two floats to float (6.3.1.8).
+	kind := FloatKind.Float
 	for type_id in ([]TypeId{left, right}) {
 		#partial switch data in types_get(types, type_id).data {
 		case FloatType:

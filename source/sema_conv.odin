@@ -210,8 +210,21 @@ sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
 	case CharLiteral:
 		return i64(data.value), true
 	case IdentExpr:
-		name := pool_intern_string(s.pool, data.name)
-		symbol := sema_lookup(s, name)
+		// The name was resolved when the expression was checked, and that symbol is
+		// used first: a lookup by name finds only the scopes that outlive checking,
+		// so an enumerator declared in a block would be missed. Code generation
+		// works the value out again for a case label, where no scope is left.
+		symbol := s.ast.nodes[node].symbol
+		if symbol == NO_SYMBOL {
+			symbol = sema_lookup(s, pool_intern_string(s.pool, data.name))
+			// The symbol is kept on the node, so that a later pass with no scopes
+			// left, such as code generation working a case value out again, finds
+			// the same one: an enumerator declared in a block lives only in the
+			// scope that has gone by then.
+			if symbol != NO_SYMBOL {
+				s.ast.nodes[node].symbol = symbol
+			}
+		}
 		if symbol != NO_SYMBOL && s.symbols[symbol].kind == .Enumerator {
 			return s.symbols[symbol].value, true
 		}

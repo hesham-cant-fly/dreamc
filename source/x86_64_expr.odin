@@ -502,7 +502,7 @@ x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 		}
 		if x86_is_float(types, f.c.ast.nodes[node].type) {
 			x86_expr(f, expression.operand)
-			x86_float_negate(f)
+			x86_float_negate(f, f.c.ast.nodes[node].type)
 			return
 		}
 		x86_expr(f, expression.operand)
@@ -2380,6 +2380,27 @@ x86_global_float :: proc(f: ^X86, node: NodeId, literal: FloatLiteral, type_id: 
 	fmt.sbprintf(f.b, "\t.quad %d\n", transmute(u64)value)
 }
 
+// x86_global_float_value writes a floating point value as the bytes the object
+// holds.
+x86_global_float_value :: proc(f: ^X86, value: f64, type_id: TypeId) {
+	size := type_size(&f.c.pool.types, type_id)
+	if size == 4 {
+		fmt.sbprintf(f.b, "\t.long %d\n", transmute(u32)f32(value))
+		return
+	}
+	if size > 8 {
+		// An 80 bit value is written by the assembler from its digits; the digits
+		// are enough for the value a double holds, which is the precision this
+		// compiler gives a long double constant (6.4.4.2p5).
+		fmt.sbprintf(f.b, "\t.tfloat %.17g\n", value)
+		if rest := size - 10; rest > 0 {
+			fmt.sbprintf(f.b, "\t.zero %d\n", rest)
+		}
+		return
+	}
+	fmt.sbprintf(f.b, "\t.quad %d\n", transmute(u64)value)
+}
+
 // x86_global_string writes an array of char that a string literal initializes: the
 // characters, the null that ends them, and zeros to the end of the array.
 x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
@@ -2416,9 +2437,20 @@ x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 			return
 		}
 	}
-	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
-		x86_global_float(f, init, literal, type_id)
-		return
+	if x86_is_float(&f.c.pool.types, type_id) {
+		// A floating point object may start with a floating constant expression, and
+		// the value of one is worked out where the constants are folded (6.6p6).
+		_, is_literal := f.c.ast.nodes[init].data.(FloatLiteral)
+		if !(is_literal && x86_is_long_double(&f.c.pool.types, type_id)) {
+			if folded, ok := sema_constant_double(f.c.sema, init); ok {
+				x86_global_float_value(f, folded, type_id)
+				return
+			}
+		}
+		if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
+			x86_global_float(f, init, literal, type_id)
+			return
+		}
 	}
 	value, ok := sema_constant(f.c.sema, init)
 	if !ok {

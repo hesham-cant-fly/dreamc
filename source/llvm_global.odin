@@ -328,34 +328,9 @@ llvm_index_constant :: proc(l: ^Llvm, node: NodeId, expression: IndexExpr) -> (l
 
 // llvm_float_constant is the value of a floating point constant expression.
 llvm_float_constant :: proc(l: ^Llvm, node: NodeId) -> (value: f64, ok: bool) {
-	#partial switch data in l.c.ast.nodes[node].data {
-	case FloatLiteral:
-		return number_parse_float(data.text)
-	case IntLiteral:
-		return f64(data.value), true
-	case ParenExpr:
-		return llvm_float_constant(l, data.inner)
-	case UnaryExpr:
-		inner, found := llvm_float_constant(l, data.operand)
-		if !found {
-			return 0, false
-		}
-		if data.op == .Minus {
-			return -inner, true
-		}
-		return inner, true
-	case CastExpr:
-		if inner, found := llvm_float_constant(l, data.operand); found {
-			return inner, true
-		}
-		if integer, found := sema_constant(l.c.sema, data.operand); found {
-			return f64(integer), true
-		}
-	}
-	if integer, found := sema_constant(l.c.sema, node); found {
-		return f64(integer), true
-	}
-	return 0, false
+	// The value of a floating constant expression is worked out once, where the
+	// constants are folded, and both backends read it from there (6.6p6).
+	return sema_constant_double(l.c.sema, node)
 }
 
 // llvm_image_float writes a floating point constant into the image as the bytes

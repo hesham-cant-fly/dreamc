@@ -165,6 +165,11 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Redeclaration rules: a tentative definition is allowed, a second type or
    a second definition of the same object is an error
 
+** TODO Negating a floating point value on x86 subtracts it from zero, which
+   gives +0.0 for -0.0 instead of turning the sign over (6.5.3.3). The LLVM
+   backend gets it right. A sign-flip through a mask constant in .rodata broke
+   the operator matrix when it was tried, so it needs its own look.
+
 * 6.8 Statements
 ** DONE Labeled, compound, expression, selection, iteration, jump statements
 ** DONE switch with case and default, break, continue, goto and labels

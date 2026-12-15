@@ -327,7 +327,8 @@ x86_float_compare :: proc(f: ^X86, expression: BinaryExpr) {
 }
 
 // x86_float_negate writes a unary minus on a floating point value.
-x86_float_negate :: proc(f: ^X86) {
+x86_float_negate :: proc(f: ^X86, type_id: TypeId) {
+	_ = type_id
 	x86_emit(f, "movsd %%xmm0, %%xmm1")
 	x86_emit(f, "xorpd %%xmm0, %%xmm0")
 	x86_emit(f, "subsd %%xmm1, %%xmm0")

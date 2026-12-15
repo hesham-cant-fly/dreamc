@@ -383,6 +383,70 @@ sema_constant_cast :: proc(s: ^Sema, expression: CastExpr) -> (i64, bool) {
 	return truncate_to_type(s, operand, target), true
 }
 
+// sema_constant_double is the value of a floating constant expression: a floating
+// constant, an integer constant it converts from, a cast between them, and the
+// arithmetic over those (6.6p6). It is what an object with static storage duration
+// may start with when its type is a floating point one.
+sema_constant_double :: proc(s: ^Sema, node: NodeId) -> (value: f64, ok: bool) {
+	types := &s.pool.types
+	if node == NULL_NODE {
+		return 0, false
+	}
+	#partial switch data in s.ast.nodes[node].data {
+	case FloatLiteral:
+		// An imaginary constant gives the value of its imaginary part, which is what
+		// a complex object's part is read from (6.4.4.2p4).
+		return number_parse_float(data.text)
+	case IntLiteral:
+		return f64(data.value), true
+	case CharLiteral:
+		return f64(data.value), true
+	case ParenExpr:
+		return sema_constant_double(s, data.inner)
+	case UnaryExpr:
+		inner, found := sema_constant_double(s, data.operand)
+		if !found {
+			return 0, false
+		}
+		#partial switch data.op {
+		case .Plus:
+			return inner, true
+		case .Minus:
+			return -inner, true
+		}
+		return 0, false
+	case BinaryExpr:
+		left, left_ok := sema_constant_double(s, data.left)
+		right, right_ok := sema_constant_double(s, data.right)
+		if !left_ok || !right_ok {
+			return 0, false
+		}
+		#partial switch data.op {
+		case .Add:
+			return left + right, true
+		case .Sub:
+			return left - right, true
+		case .Mul:
+			return left * right, true
+		case .Div:
+			return left / right, true
+		}
+		return 0, false
+	case CastExpr:
+		target := sema_type_name_type(s, data.type)
+		if type_is_integer(types, target) {
+			// The cast makes an integer, which the caller then reads as a floating
+			// point value.
+			if integer, found := sema_constant(s, node); found {
+				return f64(integer), true
+			}
+			return 0, false
+		}
+		return sema_constant_double(s, data.operand)
+	}
+	return 0, false
+}
+
 // sema_constant_float reads a floating constant, with a sign in front of it, which
 // is the one floating point operand an integer constant expression may have
 // (6.6p6).

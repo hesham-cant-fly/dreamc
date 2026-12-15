@@ -34,6 +34,10 @@ X86_ARG_REGS := [6]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
 // The registers of the first eight floating point arguments.
 X86_FLOAT_ARG_REGS := [8]string{"%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7"}
 
+// The registers an aggregate comes back in, one for each eightbyte of its class
+// (3.2.3).
+X86_RESULT_REGS := [2]string{"%rax", "%rdx"}
+
 X86 :: struct {
 	c: ^Codegen,
 	b: ^strings.Builder,
@@ -1444,11 +1448,21 @@ x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
 		x86_addr(f, value)
 	}
 	if x86_aggregate_in_registers(size) {
-		x86_emit(f, "movq (%%rax), %%rcx")
-		if size > 8 {
-			x86_emit(f, "movq 8(%%rax), %%rdx")
+		// Each eightbyte comes back in the register of its own class: %rax then
+		// %rdx for the integer ones, and %xmm0 then %xmm1 for the vector ones
+		// (3.2.3).
+		floating: [2]bool
+		count := va_arg_eightbytes(&f.c.pool.types, value_type, &floating)
+		integers, sse := 0, 0
+		for k in 0 ..< max(count, 0) {
+			if floating[k] {
+				x86_emit(f, "movq %d(%%rax), %%xmm%d", 8 * k, sse)
+				sse += 1
+				continue
+			}
+			x86_emit(f, "movq %d(%%rax), %s", 8 * k, X86_RESULT_REGS[integers])
+			integers += 1
 		}
-		x86_emit(f, "movq %%rcx, %%rax")
 		return true
 	}
 	x86_emit(f, "movq %%rax, %%r10")

@@ -1052,9 +1052,19 @@ x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 		return
 	}
-	x86_emit(f, "movq %%rax, -%d(%%rbp)", slot)
-	if size > 8 {
-		x86_emit(f, "movq %%rdx, -%d(%%rbp)", slot - 8)
+	// Each eightbyte came back in the register of its own class, so it goes into the
+	// slot from there (3.2.3).
+	floating: [2]bool
+	count := va_arg_eightbytes(&f.c.pool.types, f.c.ast.nodes[node].type, &floating)
+	integers, sse := 0, 0
+	for k in 0 ..< max(count, 0) {
+		if floating[k] {
+			x86_emit(f, "movq %s, -%d(%%rbp)", X86_FLOAT_ARG_REGS[sse], int(slot) - k * 8)
+			sse += 1
+			continue
+		}
+		x86_emit(f, "movq %s, -%d(%%rbp)", X86_RESULT_REGS[integers], int(slot) - k * 8)
+		integers += 1
 	}
 	x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 }

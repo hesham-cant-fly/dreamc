@@ -1611,7 +1611,14 @@ x86_switch :: proc(f: ^X86, statement: SwitchStmt) {
 	defer delete(cases.entries)
 	x86_expr(f, statement.cond)
 	for entry in cases.entries {
-		x86_emit(f, "cmpq $%d, %%rax", entry.value)
+		// A comparison takes a thirty two bit immediate at most, so a case value that
+		// does not fit in one is put in a register first (3.4.1).
+		if entry.value >= -2147483648 && entry.value <= 2147483647 {
+			x86_emit(f, "cmpq $%d, %%rax", entry.value)
+		} else {
+			x86_emit(f, "movq $%d, %%rcx", entry.value)
+			x86_emit(f, "cmpq %%rcx, %%rax")
+		}
 		x86_emit(f, "je %s", entry.label)
 	}
 	x86_emit(f, "jmp %s", cases.default_label if cases.has_default else end)

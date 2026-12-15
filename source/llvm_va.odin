@@ -191,7 +191,10 @@ llvm_va_copy_whole :: proc(l: ^Llvm, state: LlvmVaList, slot: llvm.LLVMValueRef,
 	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
 	destination := llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring(""))
-	llvm.LLVMBuildMemCpy(l.builder, destination, llvm.LLVMConstInt(i64, 8, 0), state.overflow, llvm.LLVMConstInt(i64, 8, 0), llvm.LLVMConstInt(i64, u64(size), 0))
+	// An argument on the stack is eight byte aligned, which is what both sides are
+	// promised here: a copy that claimed more would be lowered to a move that faults
+	// on the odd one out.
+	llvm.LLVMBuildMemCpy(l.builder, destination, 8, state.overflow, 8, llvm.LLVMConstInt(i64, u64(size), 0))
 }
 
 // llvm_va_move_on moves the va_list past the argument it just read: the offsets by

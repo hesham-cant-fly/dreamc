@@ -369,7 +369,7 @@ foreign {
 	LLVMBuildIsNotNull :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildExtractValue :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, index: c.uint, name: cstring) -> LLVMValueRef ---
 	LLVMBuildInsertValue :: proc(builder: LLVMBuilderRef, value, element: LLVMValueRef, index: c.uint, name: cstring) -> LLVMValueRef ---
-	LLVMBuildMemCpy :: proc(builder: LLVMBuilderRef, destination, destination_align: LLVMValueRef, source: LLVMValueRef, source_align: LLVMValueRef, size: LLVMValueRef) -> LLVMValueRef ---
+	LLVMBuildMemCpy :: proc(builder: LLVMBuilderRef, destination: LLVMValueRef, destination_align: u32, source: LLVMValueRef, source_align: u32, size: LLVMValueRef) -> LLVMValueRef ---
 	LLVMBuildAtomicRMW :: proc(builder: LLVMBuilderRef, op: LLVMAtomicRMWBinOp, pointer, value: LLVMValueRef, ordering: LLVMAtomicOrdering, single_thread: LLVMBool) -> LLVMValueRef ---
 	LLVMBuildAtomicCmpXchg :: proc(builder: LLVMBuilderRef, pointer, compare, value: LLVMValueRef, success: LLVMAtomicOrdering, failure: LLVMAtomicOrdering, single_thread: LLVMBool) -> LLVMValueRef ---
 	LLVMBuildFence :: proc(builder: LLVMBuilderRef, ordering: LLVMAtomicOrdering, single_thread: LLVMBool, name: cstring) -> LLVMValueRef ---

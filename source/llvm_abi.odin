@@ -258,5 +258,7 @@ llvm_abi_store_result :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeI
 	llvm.LLVMBuildStore(l.builder, value, source)
 	destination := llvm.LLVMGetParam(l.function, 0)
 	size := u64(type_size(&l.c.pool.types, type_id))
-	llvm.LLVMBuildMemCpy(l.builder, destination, llvm.LLVMConstInt(i64, 8, 0), llvm.LLVMBuildBitCast(l.builder, source, pointer, clone_cstring("")), llvm.LLVMConstInt(i64, 8, 0), llvm.LLVMConstInt(i64, size, 0))
+	// The alignment of both sides is eight bytes, which is what an object on the stack
+	// or in the area of a call is promised.
+	llvm.LLVMBuildMemCpy(l.builder, destination, 8, llvm.LLVMBuildBitCast(l.builder, source, pointer, clone_cstring("")), 8, llvm.LLVMConstInt(i64, size, 0))
 }

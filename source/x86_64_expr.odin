@@ -1947,6 +1947,12 @@ x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes:
 		append(fixups, X86Fixup{at = at, label = label})
 		return
 	}
+	// A real value gives the real part of a complex object and leaves the imaginary
+	// part zero, which is the zero the buffer already holds (6.7.8p11).
+	if x86_is_complex(&f.c.pool.types, type_id) {
+		x86_global_bytes(f, init, x86_complex_element(&f.c.pool.types, type_id), at, bytes, fixups)
+		return
+	}
 	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
 		value, ok := number_parse_float(literal.text)
 		if !ok {
@@ -2151,6 +2157,18 @@ x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 	if label, is_address := x86_global_address(f, init); is_address {
 		fmt.sbprintf(f.b, "\t.quad %s\n", label)
 		return
+	}
+	// A real value gives the real part of a complex object and leaves the imaginary
+	// part zero (6.7.8p11).
+	if x86_is_complex(&f.c.pool.types, type_id) {
+		element := x86_complex_element(&f.c.pool.types, type_id)
+		if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
+			x86_global_float(f, init, literal, element)
+			if rest := type_size(&f.c.pool.types, type_id) - type_size(&f.c.pool.types, element); rest > 0 {
+				fmt.sbprintf(f.b, "\t.zero %d\n", rest)
+			}
+			return
+		}
 	}
 	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
 		x86_global_float(f, init, literal, type_id)

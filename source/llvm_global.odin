@@ -66,6 +66,18 @@ llvm_image_value :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, 
 		image.fixups[offset] = constant
 		return
 	}
+	if llvm_is_complex(types, type_id) {
+		// A real value gives the real part of a complex object and leaves the
+		// imaginary part zero (6.7.8p11).
+		value, ok := llvm_float_constant(l, node)
+		if !ok {
+			codegen_error(l.c, node, "this is not a constant the program can start with")
+			return
+		}
+		element := llvm_complex_element(l, type_id)
+		llvm_image_float_bits(image, type_size(types, element), offset, value)
+		return
+	}
 	if llvm_is_float(types, type_id) {
 		value, ok := llvm_float_constant(l, node)
 		if !ok {

@@ -500,9 +500,13 @@ x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 		}
 		x86_expr(f, expression.operand)
 		x86_emit(f, "negq %%rax")
+		// The negation is done in a register wider than the type, so the value is
+		// brought back to its own width: "-7u" is 4294967289, not -7 (6.5.3.3).
+		x86_convert(f, f.c.ast.nodes[node].type, f.c.ast.nodes[node].type)
 	case .BitNot:
 		x86_expr(f, expression.operand)
 		x86_emit(f, "notq %%rax")
+		x86_convert(f, f.c.ast.nodes[node].type, f.c.ast.nodes[node].type)
 	case .LogicalNot:
 		x86_expr(f, expression.operand)
 		x86_emit(f, "testq %%rax, %%rax")

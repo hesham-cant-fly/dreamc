@@ -71,5 +71,28 @@ done:
 	if (m != 4) return 9;
 	{} ;
 	if (0) { } else if (1) { } else { return 10; }
+	// A case label may stand inside a block of the switch body, and the switch may
+	// own the statement after it (6.8.4.2).
+	int nested = 0;
+	switch (2) {
+		{
+		case 2:
+			nested = 1;
+			break;
+		}
+	}
+	if (nested != 1) return 11;
+	int bare = 0;
+	switch (2)
+	case 2:
+		bare = 5;
+	if (bare != 5) return 12;
+	// A compound assignment steps a pointer by whole elements too (6.5.14).
+	int values[3] = {1, 2, 3};
+	int *cursor = values;
+	cursor += 1;
+	if (*cursor != 2) return 13;
+	cursor -= 1;
+	if (*cursor != 1) return 14;
 	return 0;
 }

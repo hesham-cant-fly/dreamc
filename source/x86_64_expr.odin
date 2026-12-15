@@ -811,6 +811,12 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 // x86_compound_apply combines %rax with the right side in %rcx, for one of the
 // compound assignment operators.
 x86_compound_apply :: proc(f: ^X86, op: AssignOp, type_id: TypeId) {
+	types := &f.c.pool.types
+	// "p += 2" steps by whole elements, the way "p + 2" does (6.5.14, 6.5.6).
+	if (op == .AddAssign || op == .SubAssign) &&
+	   (type_is_pointer(types, type_id) || type_is_array(types, type_id)) {
+		x86_scale_by_type(f, x86_element_type(types, type_id))
+	}
 	if opcode := x86_compound_opcode(op); opcode != "" {
 		x86_emit(f, "%s %%rcx, %%rax", opcode)
 		return

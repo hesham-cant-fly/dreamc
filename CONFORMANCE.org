@@ -138,6 +138,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Character constants, escape sequences, wide and multi-character constants
 ** DONE Floating constants including hex floats, with every suffix (parsed and typed)
 ** DONE String literals, adjacent concatenation, the four encoding prefixes
+** TODO A preprocessing number is a wider thing than a constant (6.4.8): "1e",
+   "0x" and "10x2" are all pp-numbers, and pasting them together is only a
+   problem when the result is not one. The lexer checks a number's digits as it
+   reads it, so `#define P(a, b) a##b` with P(1e, 5) is reported as "exponent
+   has no digits" where gcc gives the constant 1e5, and P(0x, 1F) likewise. The
+   fix is to lex a pp-number without checking it and check the digits where a
+   pp-number becomes a constant.
 
 * 6.5 Expressions
 ** DONE Every operator and precedence: primary, postfix, unary, cast, multiplicative,

@@ -19,13 +19,28 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValu
 		return nil
 	}
 	made, callee := llvm_call_target(l, expression.callee, function_type)
+	type_id := l.c.ast.nodes[node].type
+	result := llvm_abi_result(l, type_id)
 	values, copies := llvm_call_arguments(l, function_type, ast_list(l.c.ast, expression.args))
-	result := llvm.LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
-	llvm_call_copies(l, result, copies)
-	if l.c.ast.nodes[node].type == TYPE_VOID {
+	pointer: llvm.LLVMValueRef
+	if result.memory {
+		// The object the result goes into is the first argument, and the call itself
+		// hands nothing back (3.2.3).
+		pointer = llvm.LLVMBuildBitCast(l.builder, llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result")), llvm.LLVMPointerTypeInContext(l.ctx, 0), clone_cstring(""))
+		inject_at(&values, 0, pointer)
+		for &copy in copies {
+			copy.index += 1
+		}
+	}
+	call := llvm.LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
+	llvm_call_copies(l, call, copies)
+	if result.memory {
+		return llvm.LLVMBuildLoad2(l.builder, llvm_type(l, type_id), pointer, clone_cstring(""))
+	}
+	if type_id == TYPE_VOID {
 		return nil
 	}
-	return result
+	return llvm_abi_result_value(l, call, result, type_id)
 }
 
 // llvm_call_function_type is the type of the function a call goes to, whether the

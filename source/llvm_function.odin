@@ -23,6 +23,7 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	}
 	types := &l.c.pool.types
 	l.result_type = function_result_type(types, l.c.sema.symbols[symbol].type)
+	l.result = llvm_abi_result(l, l.result_type)
 	function_type := llvm_definition_type(l, function)
 	// A call earlier in the file may already have declared the function, and the
 	// definition is that same function, not a second one with the same name.
@@ -120,10 +121,19 @@ llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> llvm.LLVMTypeRe
 		}
 		llvm_abi_types(l, llvm_abi_param(l, type_id), &param_types)
 	}
-	result := function_result_type(types, l.c.sema.symbols[symbol].type)
+	result := llvm_abi_result(l, function_result_type(types, l.c.sema.symbols[symbol].type))
 	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
+	if result.memory {
+		// The result comes back through a pointer the caller passes first.
+		first := make([dynamic]llvm.LLVMTypeRef, 0, len(param_types) + 1, context.temp_allocator)
+		append(&first, llvm.LLVMPointerTypeInContext(l.ctx, 0))
+		for made in param_types {
+			append(&first, made)
+		}
+		return llvm.LLVMFunctionType(llvm.LLVMVoidTypeInContext(l.ctx), raw_data(first), u32(len(first)), variadic ? 1 : 0)
+	}
 	return llvm.LLVMFunctionType(
-		result == TYPE_VOID ? llvm.LLVMVoidTypeInContext(l.ctx) : llvm_type(l, result),
+		result.type,
 		raw_data(param_types),
 		u32(len(param_types)),
 		variadic ? 1 : 0,
@@ -156,8 +166,9 @@ llvm_declare_functions :: proc(l: ^Llvm) {
 // so the ABI is LLVM's business, not this backend's.
 llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
 	// A parameter of an aggregate takes more than one value over the ABI, so the
-	// place in the parameter list is not the place in the declaration list.
-	at: u32 = 0
+	// place in the parameter list is not the place in the declaration list. A result
+	// the caller passes a pointer for takes the first place of all.
+	at: u32 = l.result.memory ? 1 : 0
 	for declarator in declarators {
 		symbol := llvm_parameter_symbol(l, declarator)
 		if symbol == NO_SYMBOL {
@@ -236,11 +247,11 @@ llvm_parameter_symbol :: proc(l: ^Llvm, declared: NodeId) -> SymbolId {
 // 0, and any other function that falls off the end is not reached, but LLVM
 // still needs the block to end with something.
 llvm_function_result :: proc(l: ^Llvm) {
-	if l.result_type == TYPE_VOID {
+	if l.result_type == TYPE_VOID || l.result.memory {
 		llvm.LLVMBuildRetVoid(l.builder)
 		return
 	}
-	llvm.LLVMBuildRet(l.builder, llvm.LLVMConstNull(llvm_type(l, l.result_type)))
+	llvm.LLVMBuildRet(l.builder, llvm.LLVMConstNull(l.result.type))
 }
 
 
@@ -449,6 +460,13 @@ llvm_return :: proc(l: ^Llvm, statement: ReturnStmt) {
 		llvm.LLVMBuildRetVoid(l.builder)
 		return
 	}
-	value := llvm_value(l, statement.value)
-	llvm.LLVMBuildRet(l.builder, llvm_convert(l, value, l.c.ast.nodes[statement.value].type, l.result_type))
+	value := llvm_convert(l, llvm_value(l, statement.value), l.c.ast.nodes[statement.value].type, l.result_type)
+	// An aggregate bigger than two eightbytes goes into the object the caller pointed
+	// at, and an aggregate that fits is handed back as its eightbytes (3.2.3).
+	if l.result.memory {
+		llvm_abi_store_result(l, value, l.result_type)
+		llvm.LLVMBuildRetVoid(l.builder)
+		return
+	}
+	llvm.LLVMBuildRet(l.builder, llvm_abi_result_handed(l, value, l.result, l.result_type))
 }

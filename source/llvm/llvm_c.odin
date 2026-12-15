@@ -207,6 +207,7 @@ foreign {
 	LLVMX86FP80TypeInContext :: proc(ctx: LLVMContextRef) -> LLVMTypeRef ---
 	LLVMPointerTypeInContext :: proc(ctx: LLVMContextRef, address_space: c.uint) -> LLVMTypeRef ---
 	LLVMArrayType2 :: proc(element: LLVMTypeRef, count: u64) -> LLVMTypeRef ---
+	LLVMGetUndef :: proc(type: LLVMTypeRef) -> LLVMValueRef ---
 	LLVMStructTypeInContext :: proc(ctx: LLVMContextRef, elements: [^]LLVMTypeRef, count: c.uint, packed: LLVMBool) -> LLVMTypeRef ---
 	LLVMFunctionType :: proc(result: LLVMTypeRef, params: [^]LLVMTypeRef, count: c.uint, is_variadic: LLVMBool) -> LLVMTypeRef ---
 	LLVMGetTypeKind :: proc(type: LLVMTypeRef) -> LLVMTypeKind ---

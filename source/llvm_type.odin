@@ -35,8 +35,9 @@ Llvm :: struct {
 	strings: map[string]llvm.LLVMValueRef,
 	// The floating point constants of the file, by their bits.
 	floats: map[u64]llvm.LLVMValueRef,
-	// The type the function being built hands back.
+	// The type the function being built hands back, and how the ABI hands it over.
 	result_type: TypeId,
+	result:      LlvmAbiResult,
 	// The function being built, and the block its return goes to.
 	function: llvm.LLVMValueRef,
 	return_block: llvm.LLVMBasicBlockRef,
@@ -139,6 +140,14 @@ llvm_function_type :: proc(l: ^Llvm, data: FunctionType) -> llvm.LLVMTypeRef {
 		// LLVM would pass the struct itself (source/llvm_abi.odin).
 		llvm_abi_types(l, llvm_abi_param(l, param), &made)
 	}
-	result := data.result == TYPE_VOID ? llvm.LLVMVoidTypeInContext(l.ctx) : llvm_type(l, data.result)
-	return llvm.LLVMFunctionType(result, raw_data(made), u32(len(made)), data.is_variadic ? 1 : 0)
+	// An aggregate bigger than two eightbytes comes back through a pointer the
+	// caller passes, which is the first parameter (3.2.3).
+	result := llvm_abi_result(l, data.result)
+	if result.memory {
+		first := make([]llvm.LLVMTypeRef, len(made) + 1, context.temp_allocator)
+		first[0] = llvm.LLVMPointerTypeInContext(l.ctx, 0)
+		copy(first[1:], made[:])
+		return llvm.LLVMFunctionType(llvm.LLVMVoidTypeInContext(l.ctx), raw_data(first), u32(len(first)), data.is_variadic ? 1 : 0)
+	}
+	return llvm.LLVMFunctionType(result.type, raw_data(made), u32(len(made)), data.is_variadic ? 1 : 0)
 }

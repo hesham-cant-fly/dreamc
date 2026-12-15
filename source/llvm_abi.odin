@@ -145,3 +145,92 @@ llvm_abi_mark :: proc(l: ^Llvm, function: llvm.LLVMValueRef, param: LlvmAbiParam
 	attribute := llvm.LLVMCreateTypeAttribute(l.ctx, kind, llvm_type(l, param.type_id))
 	llvm.LLVMAddAttributeAtIndex(function, index + 1, attribute)
 }
+
+// LlvmAbiResult is how a function hands its result back: as itself, as a struct of
+// the eightbytes of an aggregate of two eightbytes or less, or through a pointer the
+// caller passes, which is where an aggregate bigger than that goes.
+LlvmAbiResult :: struct {
+	type:     llvm.LLVMTypeRef,
+	memory:   bool,
+	count:    int,
+	floating: [2]bool,
+}
+
+// llvm_abi_result describes the result of a function of a C type.
+llvm_abi_result :: proc(l: ^Llvm, type_id: TypeId) -> LlvmAbiResult {
+	types := &l.c.pool.types
+	if type_id == TYPE_VOID || type_id == TYPE_NONE {
+		return LlvmAbiResult{type = llvm.LLVMVoidTypeInContext(l.ctx)}
+	}
+	value := type_strip_atomic(types, type_id)
+	_, is_record := types_get(types, value).data.(RecordType)
+	if !is_record && !x86_is_complex(types, value) {
+		return LlvmAbiResult{type = llvm_type(l, type_id)}
+	}
+	floating: [2]bool
+	count := va_arg_eightbytes(types, value, &floating)
+	if count < 0 {
+		return LlvmAbiResult{memory = true}
+	}
+	// The eightbytes as a struct of their own types: LLVM hands back a struct of one
+	// integer and one floating point eightbyte in %rax and %xmm0, which is what the
+	// ABI does, where a struct of the C fields comes back somewhere else.
+	made := make([]llvm.LLVMTypeRef, count, context.temp_allocator)
+	for k in 0 ..< count {
+		made[k] = floating[k] ? llvm.LLVMDoubleTypeInContext(l.ctx) : llvm.LLVMInt64TypeInContext(l.ctx)
+	}
+	if count == 1 {
+		return LlvmAbiResult{type = made[0], count = 1, floating = floating}
+	}
+	return LlvmAbiResult{type = llvm.LLVMStructTypeInContext(l.ctx, raw_data(made), u32(count), 0), count = count, floating = floating}
+}
+
+// llvm_abi_result_value turns the value a function handed back into a value of the C
+// type: the eightbytes are written side by side and read back as the type.
+llvm_abi_result_value :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmAbiResult, type_id: TypeId) -> llvm.LLVMValueRef {
+	if result.count == 0 {
+		return value
+	}
+	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+	slot := llvm.LLVMBuildAlloca(l.builder, result.type, clone_cstring("result"))
+	llvm.LLVMBuildStore(l.builder, value, slot)
+	return llvm.LLVMBuildLoad2(l.builder, llvm_type(l, type_id), llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring("")), clone_cstring(""))
+}
+
+// llvm_abi_result_handed is the other way round: the value of a C type as the
+// eightbytes the ABI hands back.
+llvm_abi_result_handed :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmAbiResult, type_id: TypeId) -> llvm.LLVMValueRef {
+	if result.count == 0 {
+		return value
+	}
+	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
+	byte := llvm.LLVMInt8TypeInContext(l.ctx)
+	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+	llvm.LLVMBuildStore(l.builder, value, slot)
+	made := llvm.LLVMGetUndef(result.type)
+	for k in 0 ..< result.count {
+		at := [1]llvm.LLVMValueRef{llvm.LLVMConstInt(i64, u64(k * 8), 0)}
+		place := llvm.LLVMBuildGEP2(l.builder, byte, slot, raw_data(at[:]), 1, clone_cstring(""))
+		eightbyte := llvm.LLVMBuildBitCast(l.builder, place, pointer, clone_cstring(""))
+		element := result.floating[k] ? llvm.LLVMDoubleTypeInContext(l.ctx) : i64
+		loaded := llvm.LLVMBuildLoad2(l.builder, element, eightbyte, clone_cstring(""))
+		if result.count == 1 {
+			return loaded
+		}
+		made = llvm.LLVMBuildInsertValue(l.builder, made, loaded, u32(k), clone_cstring(""))
+	}
+	return made
+}
+
+// llvm_abi_store_result copies the value of a return into the object the caller
+// pointed at, which is the first parameter of the function.
+llvm_abi_store_result :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId) {
+	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
+	source := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+	llvm.LLVMBuildStore(l.builder, value, source)
+	destination := llvm.LLVMGetParam(l.function, 0)
+	size := u64(type_size(&l.c.pool.types, type_id))
+	llvm.LLVMBuildMemCpy(l.builder, destination, llvm.LLVMConstInt(i64, 8, 0), llvm.LLVMBuildBitCast(l.builder, source, pointer, clone_cstring("")), llvm.LLVMConstInt(i64, 8, 0), llvm.LLVMConstInt(i64, size, 0))
+}

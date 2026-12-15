@@ -419,6 +419,10 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	f.vararg_save = 0
 	f.named_integers = 0
 	f.named_floats = 0
+	// The slot of the hidden return pointer belongs to one function too: a
+	// function that hands back a big aggregate sets it, and the next one must
+	// not take the first integer register as that pointer because of it.
+	f.return_pointer_slot = 0
 	x86_allocate_frame(f, function)
 	x86_emit(f, "pushq %%rbp")
 	x86_emit(f, "movq %%rsp, %%rbp")
@@ -1453,14 +1457,17 @@ x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
 		// (3.2.3).
 		floating: [2]bool
 		count := va_arg_eightbytes(&f.c.pool.types, value_type, &floating)
+		// The first integer eightbyte comes back in %rax, which is where the address
+		// of the value is, so the reads go through %r10.
+		x86_emit(f, "movq %%rax, %%r10")
 		integers, sse := 0, 0
 		for k in 0 ..< max(count, 0) {
 			if floating[k] {
-				x86_emit(f, "movq %d(%%rax), %%xmm%d", 8 * k, sse)
+				x86_emit(f, "movq %d(%%r10), %%xmm%d", 8 * k, sse)
 				sse += 1
 				continue
 			}
-			x86_emit(f, "movq %d(%%rax), %s", 8 * k, X86_RESULT_REGS[integers])
+			x86_emit(f, "movq %d(%%r10), %s", 8 * k, X86_RESULT_REGS[integers])
 			integers += 1
 		}
 		return true

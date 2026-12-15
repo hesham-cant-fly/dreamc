@@ -33,21 +33,42 @@ x86_complex_half :: proc(types: ^Types, type_id: TypeId) -> int {
 	return int(type_size(types, x86_complex_element(types, type_id)))
 }
 
-// x86_complex_load_half reads a half as a double, converting a float on the way.
+// x86_complex_load_half reads a half as a double, converting a float or a long
+// double on the way, so that two halves of different widths can be compared or
+// combined in one precision.
 x86_complex_load_half :: proc(f: ^X86, base: string, half: int, offset: int, register: string) {
 	if half == 4 {
 		x86_emit(f, "movss %d(%s), %s", offset, base, register)
 		x86_emit(f, "cvtss2sd %s, %s", register, register)
 		return
 	}
+	if half == 16 {
+		// An 80 bit half is loaded on the x87 stack and narrowed into the spare area
+		// of the frame, which no call writes over.
+		f.spare_used += 8
+		slot := int(f.spare_start - f.spare_used + 8)
+		x86_emit(f, "fldt %d(%s)", offset, base)
+		x86_emit(f, "fstpl -%d(%%rbp)", slot)
+		x86_emit(f, "movsd -%d(%%rbp), %s", slot, register)
+		return
+	}
 	x86_emit(f, "movsd %d(%s), %s", offset, base, register)
 }
 
-// x86_complex_store_half writes a half back, narrowing to a float if need be.
+// x86_complex_store_half writes a half back, narrowing to a float or widening to a
+// long double if need be.
 x86_complex_store_half :: proc(f: ^X86, register: string, base: string, half: int, offset: int) {
 	if half == 4 {
 		x86_emit(f, "cvtsd2ss %s, %s", register, register)
 		x86_emit(f, "movss %s, %d(%s)", register, offset, base)
+		return
+	}
+	if half == 16 {
+		f.spare_used += 8
+		slot := int(f.spare_start - f.spare_used + 8)
+		x86_emit(f, "movsd %s, -%d(%%rbp)", register, slot)
+		x86_emit(f, "fldl -%d(%%rbp)", slot)
+		x86_emit(f, "fstpt %d(%s)", offset, base)
 		return
 	}
 	x86_emit(f, "movsd %s, %d(%s)", register, offset, base)
@@ -109,7 +130,6 @@ x86_complex_cast :: proc(f: ^X86, node, operand: NodeId, from, to: TypeId) {
 // the scan did not foresee, such as the value of an initializer or of a return,
 // works in the spare area, which is inside the frame and so is not written over by
 // a call.
-@(private = "file")
 x86_complex_temp :: proc(f: ^X86, node: NodeId) -> int {
 	// A slot of the node's own is used only when it is room for sixteen bytes: the
 	// result slot of a call that returns a float complex value holds eight.

@@ -117,7 +117,8 @@ x86_store_float_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
 	x86_emit(f, "movsd %%xmm0, %s", at)
 }
 
-// x86_float_literal loads a floating point constant into %xmm0.
+// x86_float_literal loads a floating point constant into %xmm0, or, for an
+// imaginary constant, leaves the address of the complex value it stands for in %rax.
 x86_float_literal :: proc(f: ^X86, node: NodeId, literal: FloatLiteral) {
 	value, ok := number_parse_float(literal.text)
 	if !ok {
@@ -129,15 +130,65 @@ x86_float_literal :: proc(f: ^X86, node: NodeId, literal: FloatLiteral) {
 	if f.c.ast.nodes[node].type != TYPE_NONE && type_size(&f.c.pool.types, f.c.ast.nodes[node].type) == 4 {
 		value = f64(f32(value))
 	}
+	if literal.imaginary {
+		x86_imaginary_literal(f, node, value)
+		return
+	}
 	label := codegen_float_label(f.c, value)
 	x86_emit(f, "movsd %s(%%rip), %%xmm0", label)
+}
+
+// x86_imaginary_literal builds the value of an imaginary constant: the real part is
+// zero and the imaginary part is the number the constant spells, which is how a
+// constant with an imaginary type is used where there is no imaginary type
+// (6.4.4.2p4, 6.2.5p13).
+x86_imaginary_literal :: proc(f: ^X86, node: NodeId, value: f64) {
+	types := &f.c.pool.types
+	type_id := f.c.ast.nodes[node].type
+	element := x86_complex_element(types, type_id)
+	// A long double part is sixteen bytes, and the value is built in the spare area
+	// of the frame rather than in a slot of the node's own, which holds the sixteen
+	// bytes of a narrower complex value.
+	if x86_is_long_double(types, element) {
+		f.spare_used += 32
+		offset := int(f.spare_start - f.spare_used + 32)
+		label := codegen_float_label(f.c, value)
+		for step in 0 ..< 4 {
+			x86_emit(f, "movq $0, -%d(%%rbp)", offset - 8 * step)
+		}
+		x86_emit(f, "movsd %s(%%rip), %%xmm0", label)
+		x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset - 24)
+		x86_emit(f, "fldl -%d(%%rbp)", offset - 24)
+		x86_emit(f, "fstpt -%d(%%rbp)", offset - 16)
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+		return
+	}
+	half := x86_complex_half(types, type_id)
+	offset := x86_complex_temp(f, node)
+	// A float part holds the value rounded to that precision (6.4.4.2).
+	rounded := value
+	if half == 4 {
+		rounded = f64(f32(value))
+	}
+	label := codegen_float_label(f.c, rounded)
+	if half == 4 {
+		x86_emit(f, "movl $0, -%d(%%rbp)", offset)
+		x86_emit(f, "movsd %s(%%rip), %%xmm0", label)
+		x86_emit(f, "cvtsd2ss %%xmm0, %%xmm0")
+		x86_emit(f, "movss %%xmm0, -%d(%%rbp)", offset - 4)
+	} else {
+		x86_emit(f, "movq $0, -%d(%%rbp)", offset)
+		x86_emit(f, "movsd %s(%%rip), %%xmm0", label)
+		x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", offset - 8)
+	}
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
 }
 
 // number_parse_float reads the value of a floating point constant. The parser
 // keeps the spelling of the literal, so this is where it becomes a number. A hex
 // float is not read yet, and says so instead of guessing.
 number_parse_float :: proc(text: string) -> (value: f64, ok: bool) {
-	digits := strings.trim_right(text, "fFlL")
+	digits := strings.trim_right(text, "fFlLiI")
 	if strings.has_prefix(digits, "0x") || strings.has_prefix(digits, "0X") {
 		return number_parse_hex_float(digits)
 	}

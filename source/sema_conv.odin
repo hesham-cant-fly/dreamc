@@ -367,6 +367,11 @@ sema_constant_float :: proc(s: ^Sema, node: NodeId) -> (value: f64, ok: bool) {
 	}
 	#partial switch data in s.ast.nodes[node].data {
 	case FloatLiteral:
+		// An imaginary constant has a complex type, which no integer constant
+		// expression may hold (6.6p6).
+		if data.imaginary {
+			return 0, false
+		}
 		return number_parse_float(data.text)
 	case ParenExpr:
 		return sema_constant_float(s, data.inner)

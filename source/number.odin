@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import "core:strings"
 
 // Numeric constants (ISO/IEC 9899:2011 6.4.4.1 and 6.4.4.2). The lexer scans a
 // "preprocessing number" (6.4.8), which is any run of digits, letters, dots and
@@ -17,6 +18,7 @@ Number :: struct {
 	base:         IntBase, // integers only
 	int_suffix:   IntSuffix, // integers only
 	float_suffix: FloatSuffix, // floats only
+	imaginary:    bool, // a floating constant with an i suffix
 	value:        u64, // integers only
 }
 
@@ -127,6 +129,14 @@ number_scan_exponent :: proc(scan: ^NumberScan) -> Maybe(NumberError) {
 number_float :: proc(scan: ^NumberScan) -> (number: Number, error: Maybe(NumberError)) {
 	suffix := scan.text[scan.index:]
 	number.kind = .Float
+	// The imaginary suffix comes after the one that gives the precision, so "1.5i"
+	// is a double _Complex and "1.5fi" a float _Complex (6.4.4.2p4).
+	imaginary := false
+	if trimmed := strings.trim_right(suffix, "iI"); len(trimmed) != len(suffix) {
+		imaginary = true
+		suffix = trimmed
+	}
+	number.imaginary = imaginary
 	switch suffix {
 	case "":
 		number.float_suffix = .None

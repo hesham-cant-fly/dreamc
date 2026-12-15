@@ -679,10 +679,15 @@ names another static, and a struct that holds a long double or a complex value.
    flat list of its members, so a name is reached through it, braces group its own
    values for it, and a struct inside an anonymous union keeps its own offsets
    (6.7.2.1p13)
-** TODO The imaginary suffix on a floating constant ("2.5i") is not lexed. It is
-   C99 6.4.4.2p4, whose value has an imaginary type, and imaginary types are the
-   conditional feature of 6.2.5p13 that this compiler does not implement; gcc
-   accepts "2.5i" even under -std=c99 and gives it the complex type with a zero
-   real part, which is what this compiler would have to do to accept it. The two
-   GNU spellings __real__ and __imag__ are extensions rather than C99 and stay
-   unsupported
+** DONE The imaginary suffix on a floating constant ("2.5i", "1.5fi", "3.5li"):
+   the value has a real part of zero and an imaginary part of the number it
+   spells, and the suffix that gives the precision comes first (6.4.4.2p4). This
+   compiler has no imaginary types, which 6.2.5p13 leaves optional, so the
+   constant has the complex type of its precision, which is what gcc gives it
+   under -std=c99. A constant of that kind is not an integer constant expression
+   (6.6p6), a static initializer fills the imaginary part and leaves the real one
+   zero (6.7.8p11), and two complex sides of different widths are compared in the
+   wider one, each part read at its own width (6.5.9p4).
+   test/integration/programs/imaginary_constants.c runs all of it on both
+   targets. The two GNU spellings __real__ and __imag__ are extensions rather
+   than C99 and stay unsupported

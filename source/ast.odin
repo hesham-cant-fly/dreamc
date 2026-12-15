@@ -503,8 +503,9 @@ FloatSuffix :: enum {
 
 FloatLiteral :: struct {
 	// Source spelling, kept so hex floats and precision are not lost.
-	text:   string,
-	suffix: FloatSuffix,
+	text:      string,
+	suffix:    FloatSuffix,
+	imaginary: bool, // written with an i suffix: the value is the imaginary part
 }
 
 // Encoding prefix of a character or string literal.
@@ -851,8 +852,8 @@ ast_add_int_literal :: proc(ast: ^Ast, span: Span, value: u64, base: IntBase, su
 	return ast_add(ast, span, IntLiteral{value = value, base = base, suffix = suffix}, type_id)
 }
 
-ast_add_float_literal :: proc(ast: ^Ast, span: Span, text: string, suffix: FloatSuffix, type_id := TYPE_NONE) -> NodeId {
-	return ast_add(ast, span, FloatLiteral{text = text, suffix = suffix}, type_id)
+ast_add_float_literal :: proc(ast: ^Ast, span: Span, text: string, suffix: FloatSuffix, imaginary := false, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, FloatLiteral{text = text, suffix = suffix, imaginary = imaginary}, type_id)
 }
 
 ast_add_char_literal :: proc(ast: ^Ast, span: Span, prefix: EncodingPrefix, value: u32, type_id := TYPE_NONE) -> NodeId {

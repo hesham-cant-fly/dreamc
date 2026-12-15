@@ -2005,7 +2005,13 @@ x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes:
 	// A real value gives the real part of a complex object and leaves the imaginary
 	// part zero, which is the zero the buffer already holds (6.7.8p11).
 	if x86_is_complex(&f.c.pool.types, type_id) {
-		x86_global_bytes(f, init, x86_complex_element(&f.c.pool.types, type_id), at, bytes, fixups)
+		element := x86_complex_element(&f.c.pool.types, type_id)
+		// An imaginary constant fills the imaginary part (6.4.4.2p4).
+		if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float && literal.imaginary {
+			x86_global_bytes(f, init, element, at + type_size(&f.c.pool.types, element), bytes, fixups)
+			return
+		}
+		x86_global_bytes(f, init, element, at, bytes, fixups)
 		return
 	}
 	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
@@ -2218,8 +2224,14 @@ x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 	if x86_is_complex(&f.c.pool.types, type_id) {
 		element := x86_complex_element(&f.c.pool.types, type_id)
 		if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
+			// An imaginary constant fills the imaginary part, so the real part is
+			// written out as zeros before it (6.4.4.2p4).
+			if literal.imaginary {
+				fmt.sbprintf(f.b, "\t.zero %d\n", type_size(&f.c.pool.types, element))
+			}
 			x86_global_float(f, init, literal, element)
-			if rest := type_size(&f.c.pool.types, type_id) - type_size(&f.c.pool.types, element); rest > 0 {
+			rest := type_size(&f.c.pool.types, type_id) - type_size(&f.c.pool.types, element)
+			if !literal.imaginary && rest > 0 {
 				fmt.sbprintf(f.b, "\t.zero %d\n", rest)
 			}
 			return

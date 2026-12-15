@@ -191,6 +191,20 @@ sema_int_literal_type :: proc(literal: IntLiteral) -> TypeId {
 }
 
 sema_float_literal_type :: proc(literal: FloatLiteral) -> TypeId {
+	// An imaginary constant has the imaginary type of its precision, and this
+	// compiler has no imaginary types, so it has the complex one with a real part
+	// of zero, which is what gcc does with the same constant (6.4.4.2p4, 6.2.5p13).
+	if literal.imaginary {
+		switch literal.suffix {
+		case .F:
+			return TYPE_COMPLEX_FLOAT
+		case .L:
+			return TYPE_COMPLEX_LDOUBLE
+		case .None:
+			return TYPE_COMPLEX_DOUBLE
+		}
+		return TYPE_COMPLEX_DOUBLE
+	}
 	switch literal.suffix {
 	case .F:
 		return TYPE_FLOAT

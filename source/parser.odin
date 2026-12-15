@@ -1858,7 +1858,7 @@ parse_float_literal :: proc(p: ^Parser) -> NodeId {
 	}
 	text := pool_string(p.pool, pool_intern_string(p.pool, pp_text(p.pp, p.tok)))
 	parser_advance(p)
-	return parser_node(p, span, FloatLiteral{text = text, suffix = number.float_suffix})
+	return parser_node(p, span, FloatLiteral{text = text, suffix = number.float_suffix, imaginary = number.imaginary})
 }
 
 parse_char_literal :: proc(p: ^Parser) -> NodeId {

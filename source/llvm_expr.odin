@@ -271,6 +271,19 @@ llvm_float_literal :: proc(l: ^Llvm, node: NodeId, literal: FloatLiteral) -> llv
 		value = 0
 	}
 	type_id := llvm_literal_type(l, node)
+	// An imaginary constant is a complex value whose real part is zero and whose
+	// imaginary part is the number the constant spells (6.4.4.2p4).
+	if literal.imaginary {
+		types := &l.c.pool.types
+		if _, is_complex := types_get(types, type_id).data.(ComplexType); is_complex {
+			element := llvm_type(l, x86_complex_element(types, type_id))
+			if type_size(types, x86_complex_element(types, type_id)) == 4 {
+				value = f64(f32(value))
+			}
+			members := [2]llvm.LLVMValueRef{llvm.LLVMConstReal(element, 0), llvm.LLVMConstReal(element, value)}
+			return llvm.LLVMConstStructInContext(l.ctx, raw_data(members[:]), 2, 0)
+		}
+	}
 	if type_size(&l.c.pool.types, type_id) == 4 {
 		value = f64(f32(value))
 	}

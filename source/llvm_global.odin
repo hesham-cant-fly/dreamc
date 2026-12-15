@@ -75,7 +75,13 @@ llvm_image_value :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, 
 			return
 		}
 		element := llvm_complex_element(l, type_id)
-		llvm_image_float_bits(image, type_size(types, element), offset, value)
+		// An imaginary constant fills the imaginary part and leaves the real one at
+		// the zero the image already holds (6.4.4.2p4).
+		at := offset
+		if literal, is_float := l.c.ast.nodes[node].data.(FloatLiteral); is_float && literal.imaginary {
+			at = offset + type_size(types, element)
+		}
+		llvm_image_float_bits(image, type_size(types, element), at, value)
 		return
 	}
 	if llvm_is_float(types, type_id) {

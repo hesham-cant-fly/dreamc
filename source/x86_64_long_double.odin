@@ -171,9 +171,44 @@ x86_long_double_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 	case .Deref:
 		x86_expr(f, expression.operand)
+	case .PreIncrement, .PostIncrement, .PreDecrement, .PostDecrement:
+		x86_long_double_step(f, node, expression)
 	case:
 		codegen_error(f.c, node, "this operator is not supported on a long double")
 	}
+}
+
+// x86_long_double_step adds one to a long double object, or takes one away, and
+// leaves the value it had or the value it has now (6.5.2.4, 6.5.3.1). The step
+// is the x87 constant one, and the result is written back as sixteen bytes.
+@(private = "file")
+x86_long_double_step :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
+	postfix := expression.op == .PostIncrement || expression.op == .PostDecrement
+	increment := expression.op == .PreIncrement || expression.op == .PostIncrement
+	slot := x86_long_double_slot(f, node)
+	x86_addr(f, expression.operand)
+	x86_emit(f, "movq %%rax, %%rcx")
+	if postfix {
+		// What a postfix operator is worth is the value the object had.
+		x86_emit(f, "fldt (%%rcx)")
+		x86_emit(f, "fstpt -%d(%%rbp)", slot)
+	}
+	x86_emit(f, "fldt (%%rcx)")
+	x86_emit(f, "fld1")
+	if increment {
+		x86_emit(f, "faddp %%st, %%st(1)")
+	} else {
+		x86_emit(f, "fsubrp %%st, %%st(1)")
+	}
+	if postfix {
+		// The new value goes into the object, and the old one stays the value.
+		x86_emit(f, "fstpt (%%rcx)")
+	} else {
+		x86_emit(f, "fld %%st(0)")
+		x86_emit(f, "fstpt (%%rcx)")
+		x86_emit(f, "fstpt -%d(%%rbp)", slot)
+	}
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 }
 
 // x86_long_double_binary writes an arithmetic operation on two long doubles, or a

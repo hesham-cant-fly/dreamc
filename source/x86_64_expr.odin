@@ -906,6 +906,8 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 	x86_emit(f, "movq %%rax, %%rcx")
 	x86_emit(f, "popq %%rax")
 	x86_compound_apply(f, expression.op, type_id)
+	// A _Bool keeps 0 or 1 whatever the operation was (6.3.1.2, 6.5.16.2).
+	x86_bool_value(f, type_id)
 	x86_emit(f, "popq %%rcx")
 	x86_store(f, type_id)
 }

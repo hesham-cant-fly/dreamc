@@ -27,6 +27,7 @@ Usage:
   abi_shapes.py --count 100          check a hundred shapes from the seed
   abi_shapes.py --shapes all-double  check the shapes with those names
   abi_shapes.py --variadic --count 200   the same shapes read with va_arg
+  abi_shapes.py --return-aggregate --indirect --nested   the other three modes, combinable
 """
 
 import argparse
@@ -64,120 +65,160 @@ KINDS = {
 KIND_NAMES = list(KINDS)
 
 
-def helpers():
-    """The makers the caller uses, and the sum a callee needs. Both files get them,
-    since only one of the two is written by each compiler."""
-    lines = ["static struct two_ints make_two_ints(int seed) {",
-             "\tstruct two_ints value;",
-             "\tvalue.x = seed;",
-             "\tvalue.y = seed + 1;",
-             "\treturn value;",
-             "}",
-             "",
-             "static struct two_doubles make_two_doubles(int seed) {",
-             "\tstruct two_doubles value;",
-             "\tvalue.x = seed + 0.5;",
-             "\tvalue.y = seed + 1.5;",
-             "\treturn value;",
-             "}",
-             "",
-             "static struct three_longs make_three_longs(int seed) {",
-             "\tstruct three_longs value;",
-             "\tvalue.x = seed;",
-             "\tvalue.y = seed + 1;",
-             "\tvalue.z = seed + 2;",
-             "\treturn value;",
-             "}",
-             "",
-             "/* A complex value is laid out as an array of two doubles (6.2.5p13). */",
-             "static double _Complex make_complex(int seed) {",
-             "\tdouble _Complex value;",
-             "\t((double *)&value)[0] = seed + 0.5;",
-             "\t((double *)&value)[1] = seed + 1.5;",
-             "\treturn value;",
-             "}",
-             ""]
+# The scalar makers a nested call argument needs: an argument that is the result
+# of a call of its own leaves the registers of the call before it live across
+# another call, which is where a caller that places an argument too early loses it.
+NESTED_MAKERS = [
+    ("int nested_int(int seed)", ["return seed * 2 + 1;"]),
+    ("long nested_long(int seed)", ["return seed * 3 + 2;"]),
+    ("double nested_double(int seed)", ["return seed * 1.5 + 0.25;"]),
+    ("long double nested_long_double(int seed)", ["return seed * 1.25L + 0.5L;"]),
+]
+
+# The expression the caller passes for each kind when every argument is a call.
+NESTED = {
+    "int": "nested_int(%d)",
+    "long": "nested_long(%d)",
+    "double": "nested_double(%d)",
+    "long-double": "nested_long_double(%d)",
+    "two-ints": "make_two_ints(%d)",
+    "two-doubles": "make_two_doubles(%d)",
+    "three-longs": "make_three_longs(%d)",
+    "complex-double": "make_complex(%d)",
+}
+
+MAKERS = [
+    ("struct two_ints make_two_ints(int seed)",
+     ["struct two_ints value;", "value.x = seed;", "value.y = seed + 1;", "return value;"]),
+    ("struct two_doubles make_two_doubles(int seed)",
+     ["struct two_doubles value;", "value.x = seed + 0.5;", "value.y = seed + 1.5;", "return value;"]),
+    ("struct three_longs make_three_longs(int seed)",
+     ["struct three_longs value;", "value.x = seed;", "value.y = seed + 1;", "value.z = seed + 2;", "return value;"]),
+    # A complex value is laid out as an array of two doubles (6.2.5p13).
+    ("double _Complex make_complex(int seed)",
+     ["double _Complex value;", "((double *)&value)[0] = seed + 0.5;", "((double *)&value)[1] = seed + 1.5;", "return value;"]),
+]
+
+
+def helpers(define=True, nested=False):
+    """The makers the caller uses. Both files get them, since only one of the two is
+    written by each compiler. In the nested mode they are one function of the callee
+    file that the caller calls, so that an argument really is the result of a call
+    of another translation unit and cannot be folded away."""
+    makers = MAKERS + (NESTED_MAKERS if nested else [])
+    lines = []
+    for signature, body in makers:
+        if define:
+            lines.append("%s%s {" % ("" if nested else "static ", signature))
+            lines.extend("\t" + line for line in body)
+            lines.append("}")
+        else:
+            lines.append("%s;" % signature)
+        lines.append("")
     return lines
 
 
-def callee_source(shape):
-    params = []
-    for index, kind in enumerate(shape):
-        declaration = KINDS[kind][0]
-        params.append("%s a%d" % (declaration, index))
-    body = ["long shape(%s) {" % ", ".join(params), "\tlong total = 0;"]
+def parameter_list(shape):
+    return ", ".join("%s a%d" % (KINDS[kind][0], index) for index, kind in enumerate(shape))
+
+
+def sum_lines(shape):
+    lines = []
     for index, kind in enumerate(shape):
         template = KINDS[kind][2]
-        body.append("\t" + template % ((index,) * template.count("%d")))
-    body.append("\treturn total;")
-    body.append("}")
-    return ["#include \"shapes.h\"", ""] + helpers() + body
+        lines.append("\t" + template % ((index,) * template.count("%d")))
+    return lines
 
 
-def caller_source(shape):
-    params = []
-    for index, kind in enumerate(shape):
-        params.append(KINDS[kind][0])
+def argument_list(shape, nested=False):
     arguments = []
     for index, kind in enumerate(shape):
-        template = KINDS[kind][1]
+        template = NESTED[kind] if nested else KINDS[kind][1]
         arguments.append(template % index if "%d" in template else template)
-    body = ["long shape(%s);" % ", ".join(params),
-            "",
-            "int main(void) {",
-            "\treturn (int)(shape(%s) %% 251);" % ", ".join(arguments),
-            "}"]
-    return ["#include \"shapes.h\"", ""] + helpers() + body
+    return arguments
 
 
-# The arguments of a variadic callee are read with va_arg, which is where the
-# register save area and the area of the call meet (3.5.7): the callee has to find
-# an argument in the place the caller put it, and the two compilers have to agree
-# on that place for every kind.
-def variadic_callee_source(shape):
-    body = ["long shape(int count, ...) {", "\tlong total = 0;", "\tva_list ap;", "\tva_start(ap, count);"]
+# The value a shape hands back, read out of the struct when the result is one. The
+# weights are odd so that a wrong field shows up.
+RESULT_READ = "value.x + value.y * 3 + value.z * 7"
+
+
+def result_read(return_aggregate):
+    return ("\tstruct three_longs value = %s;\n\treturn (int)((%s) %% 251);" % ("%s", RESULT_READ)) if return_aggregate else "\treturn (int)(%s %% 251);"
+
+
+def callee_source(shape, return_aggregate=False, nested=False):
+    result = "struct three_longs" if return_aggregate else "long"
+    body = ["%s shape(%s) {" % (result, parameter_list(shape)), "\tlong total = 0;"]
+    body.extend(sum_lines(shape))
+    if return_aggregate:
+        # An aggregate of three eightbytes comes back through a pointer the caller
+        # passes first, which takes an integer register from the arguments (3.2.3).
+        body.extend(["\tstruct three_longs value;", "\tvalue.x = total;", "\tvalue.y = total + 1;", "\tvalue.z = total + 2;", "\treturn value;"])
+    else:
+        body.append("\treturn total;")
+    body.append("}")
+    return ["#include \"shapes.h\"", ""] + helpers(nested=nested) + body
+
+
+def variadic_callee_source(shape, return_aggregate=False, nested=False):
+    result = "struct three_longs" if return_aggregate else "long"
+    body = ["%s shape(int count, ...) {" % result, "\tlong total = 0;", "\tva_list ap;", "\tva_start(ap, count);"]
     for index, kind in enumerate(shape):
         body.append("\t%s a%d = va_arg(ap, %s);" % (KINDS[kind][3], index, KINDS[kind][3]))
-    for index, kind in enumerate(shape):
-        template = KINDS[kind][2]
-        body.append("\t" + template % ((index,) * template.count("%d")))
+    body.extend(sum_lines(shape))
     body.append("\t(void)count;")
     body.append("\tva_end(ap);")
-    body.append("\treturn total;")
+    if return_aggregate:
+        body.extend(["\tstruct three_longs value;", "\tvalue.x = total;", "\tvalue.y = total + 1;", "\tvalue.z = total + 2;", "\treturn value;"])
+    else:
+        body.append("\treturn total;")
     body.append("}")
-    return ["#include \"shapes.h\"", ""] + helpers() + body
+    return ["#include \"shapes.h\"", ""] + helpers(nested=nested) + body
 
 
-def variadic_caller_source(shape):
-    arguments = []
-    for index, kind in enumerate(shape):
-        template = KINDS[kind][1]
-        arguments.append(template % index if "%d" in template else template)
-    body = ["long shape(int count, ...);",
-            "",
-            "int main(void) {",
-            "\treturn (int)(shape(%d, %s) %% 251);" % (len(shape), ", ".join(arguments)),
-            "}"]
-    return ["#include \"shapes.h\"", ""] + helpers() + body
+def caller_source(shape, variadic=False, return_aggregate=False, indirect=False, nested=False):
+    result = "struct three_longs" if return_aggregate else "long"
+    arguments = argument_list(shape, nested)
+    if variadic:
+        prototype = "%s shape(int count, ...);" % result
+        call = "%s(%d, %s)" % ("fn" if indirect else "shape", len(shape), ", ".join(arguments))
+    else:
+        prototype = "%s shape(%s);" % (result, parameter_list(shape))
+        call = "%s(%s)" % ("fn" if indirect else "shape", ", ".join(arguments))
+    body = [prototype]
+    if indirect:
+        # The call goes through a pointer, so the callee's type is the pointer's and
+        # not the declaration's.
+        pointer = "%s (*fn)(%s)" % (result, "int, ..." if variadic else parameter_list(shape))
+        body.extend(["", "%s = shape;" % pointer])
+    body.extend(["", "int main(void) {"])
+    if return_aggregate:
+        body.append("\tstruct three_longs value = %s;" % call)
+        body.append("\treturn (int)((%s) %% 251);" % RESULT_READ)
+    else:
+        body.append("\treturn (int)(%s %% 251);" % call)
+    body.append("}")
+    return ["#include \"shapes.h\"", ""] + helpers(define=not nested, nested=nested) + body
 
 
 def run(command):
     return subprocess.run(command, shell=True, capture_output=True, text=True)
 
 
-def check(shape, variadic=False):
+def check(shape, variadic=False, return_aggregate=False, indirect=False, nested=False):
     """The four answers for one shape, or an error string."""
     os.makedirs(WORK, exist_ok=True)
     with open(os.path.join(WORK, "shapes.h"), "w") as file:
         file.write(HEADER)
-    callee = variadic_callee_source(shape) if variadic else callee_source(shape)
-    caller = variadic_caller_source(shape) if variadic else caller_source(shape)
+    callee = variadic_callee_source(shape, return_aggregate, nested) if variadic else callee_source(shape, return_aggregate, nested)
+    caller = caller_source(shape, variadic, return_aggregate, indirect, nested)
     with open(os.path.join(WORK, "callee.c"), "w") as file:
         file.write("\n".join(callee) + "\n")
     with open(os.path.join(WORK, "caller.c"), "w") as file:
         file.write("\n".join(caller) + "\n")
     work = WORK
-    name = ("...-" if variadic else "") + "-".join(shape)
+    name = ("...-" if variadic else "") + ("ret-" if return_aggregate else "") + ("fn-" if indirect else "") + ("call-" if nested else "") + "-".join(shape)
     steps = [
         ("dreamc/dreamc", "rm -f %s/a.out && %s -o %s/a.out %s/caller.c %s/callee.c" % (work, DREAMC, work, work, work)),
         ("gcc/dreamc", "%s --target x86_64-linux -S %s/callee.c > %s/callee.s && gcc -fno-stack-protector -c %s/callee.s -o %s/callee_g.o && gcc -w -o %s/b.out %s/caller.c %s/callee_g.o" % (DREAMC, work, work, work, work, work, work, work)),
@@ -216,11 +257,15 @@ def main():
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--variadic", action="store_true", help="read every argument of the shape with va_arg")
+    parser.add_argument("--return-aggregate", action="store_true", help="hand the result back through a pointer the caller passes")
+    parser.add_argument("--indirect", action="store_true", help="call through a pointer to the function")
+    parser.add_argument("--nested", action="store_true", help="make every argument the result of a call of its own")
     arguments = parser.parse_args()
     shapes = shapes_from(arguments.count, arguments.seed)
     failures = 0
     for shape in shapes:
-        result = check(shape, variadic=arguments.variadic)
+        result = check(shape, variadic=arguments.variadic, return_aggregate=arguments.return_aggregate,
+                       indirect=arguments.indirect, nested=arguments.nested)
         if isinstance(result, str):
             print(result)
             failures += 1

@@ -197,8 +197,6 @@ llvm_emit_start :: proc(l: ^Llvm) {
 	llvm.LLVMSetThreadLocalMode(anchor, .LocalExec)
 	pointer := llvm.LLVMAddGlobal(l.module, llvm.LLVMInt64TypeInContext(l.ctx), clone_cstring("__tls_thread_pointer"))
 	llvm.LLVMSetInitializer(pointer, llvm.LLVMConstInt(llvm.LLVMInt64TypeInContext(l.ctx), 0, 0))
-	reserve := llvm.LLVMAddGlobal(l.module, llvm.LLVMArrayType2(llvm.LLVMInt8TypeInContext(l.ctx), X86_TLS_RESERVE), clone_cstring("__tls_reserve"))
-	llvm.LLVMSetInitializer(reserve, llvm.LLVMConstNull(llvm.LLVMArrayType2(llvm.LLVMInt8TypeInContext(l.ctx), X86_TLS_RESERVE)))
 	// Only registers the ABI lets a call clobber are used here: a callee-saved one
 	// would make LLVM push it before the block below runs, and the stack at the entry
 	// point is where the kernel put argc, argv and the auxiliary vector.
@@ -216,11 +214,19 @@ llvm_emit_start :: proc(l: ^Llvm) {
 		"3:\tcmpq %r10, %r8\n\tjge 4f\n\tmovq %r8, %rax\n\timulq %r11, %rax\n\taddq %r9, %rax\n\tcmpl $$7, (%rax)\n\tje 5f\n\tincq %r8\n\tjmp 3b\n" +
 		"5:\tmovq 16(%rax), %rsi\n\tmovq 32(%rax), %rcx\n\tmovq 40(%rax), %r8\n\tmovq 48(%rax), %r10\n" +
 		"\ttestq %r10, %r10\n\tjnz 51f\n\tmovq $$16, %r10\n" +
-		"51:\tleaq -1(%r8,%r10), %r8\n\tnegq %r10\n\tandq %r10, %r8\n\tjmp 6f\n" +
-		"4:\txorl %esi, %esi\n\txorl %ecx, %ecx\n\txorl %r8d, %r8d\n\tmovq $$-16, %r10\n" +
-		"6:\tcmpq $$4096, %r8\n\tjbe 61f\n\tmovq $$99, %rdi\n\tmovq $$60, %rax\n\tsyscall\n" +
-		"61:\tleaq __tls_reserve+4096(%rip), %rdx\n\tsubq %r8, %rdx\n\tandq %r10, %rdx\n\tmovq %rcx, %r9\n" +
-		"\tmovq %rdx, %rdi\n\trep movsb\n" +
+		"51:\tleaq -1(%r8,%r10), %r8\n\tmovq %r10, %r11\n\tnegq %r11\n\tandq %r11, %r8\n\tmovq %rcx, %r9\n\tjmp 6f\n" +
+		"4:\txorl %esi, %esi\n\txorl %r9d, %r9d\n\txorl %r8d, %r8d\n\tmovq $$16, %r10\n" +
+		// The room the block is built in comes from the program break, as much as the
+		// segment asks for: no size is assumed here. A system call answers in %rcx and
+		// %r11, so the bytes of the image wait in %r9, and the alignment is turned into
+		// a mask again after each call. No register a caller must keep is used: one of
+		// those would be pushed before this block runs, and the stack here is where the
+		// kernel put argc, argv and the environment.
+		"6:\txorl %edi, %edi\n\tmovq $$12, %rax\n\tsyscall\n" +
+		"\tmovq %r10, %r11\n\tnegq %r11\n\tleaq -1(%rax,%r10), %rdx\n\tandq %r11, %rdx\n" +
+		"\tleaq (%rdx,%r8), %rdi\n\tmovq $$12, %rax\n\tsyscall\n" +
+		"\tcmpq %rdi, %rax\n\tje 61f\n\tmovq $$99, %rdi\n\tmovq $$60, %rax\n\tsyscall\n" +
+		"61:\tmovq %r9, %rcx\n\tmovq %rdx, %rdi\n\trep movsb\n" +
 		"\tmovq %rdx, %rdi\n\taddq %r9, %rdi\n\tmovq %r8, %rcx\n\tsubq %r9, %rcx\n\txorl %eax, %eax\n\trep stosb\n" +
 		"\tmovq %rdx, %rsi\n\taddq %r8, %rsi\n\tmovq %rsi, __tls_thread_pointer(%rip)\n" +
 		"\tmovq $$0x1002, %rdi\n\tmovq $$158, %rax\n\tsyscall\n\ttestq %rax, %rax\n\tjz 7f\n\tmovq $$99, %rdi\n\tmovq $$60, %rax\n\tsyscall\n" +

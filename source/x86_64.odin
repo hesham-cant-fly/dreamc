@@ -26,9 +26,6 @@ X86_SLOT :: 8
 
 // How much room the frame keeps for the long double slots that were not foreseen
 // while it was laid out.
-// X86_TLS_RESERVE is how much room the block of thread-local objects is built in.
-X86_TLS_RESERVE :: 4096
-
 X86_SPARE_BYTES :: 256
 
 // The registers of the first six integer arguments, in order.
@@ -243,30 +240,44 @@ x86_emit_thread_pointer :: proc(f: ^X86) {
 	x86_emit(f, "movq $16, %%r10")
 	x86_label_line(f, "51")
 	// The block is the length the linker gives the segment rounded up to that
-	// alignment, which is where the distances are measured from.
+	// alignment, which is where the distances are measured from. The number of
+	// bytes of the image goes to %r9 and the alignment to %r12, because a system
+	// call answers in %rcx and %r11 and would lose what is there.
 	x86_emit(f, "leaq -1(%%r8,%%r10), %%r8")
-	x86_emit(f, "negq %%r10")
-	x86_emit(f, "andq %%r10, %%r8")
+	x86_emit(f, "movq %%r10, %%r11")
+	x86_emit(f, "negq %%r11")
+	x86_emit(f, "andq %%r11, %%r8")
+	x86_emit(f, "movq %%rcx, %%r9")
 	x86_emit(f, "jmp 6f")
 	x86_label_line(f, "4")
 	x86_emit(f, "xorl %%esi, %%esi")
-	x86_emit(f, "xorl %%ecx, %%ecx")
+	x86_emit(f, "xorl %%r9d, %%r9d")
 	x86_emit(f, "xorl %%r8d, %%r8d")
-	x86_emit(f, "movq $-16, %%r10")
+	x86_emit(f, "movq $16, %%r10")
 	x86_label_line(f, "6")
-	// The block is the last bytes of the reserve, and it stops instead of running
-	// over the reserve when the program asks for more room than it has.
-	x86_emit(f, "cmpq $%d, %%r8", X86_TLS_RESERVE)
-	x86_emit(f, "jbe 61f")
+	// The room the block is built in is taken from the program break, as much as the
+	// segment says, so no size is assumed here and a program with more thread-local
+	// objects than this file has room for still starts. brk is system call 12, and it
+	// answers with the break it now has, which is not the one that was asked for when
+	// the request could not be met.
+	x86_emit(f, "xorl %%edi, %%edi")
+	x86_emit(f, "movq $12, %%rax")
+	x86_emit(f, "syscall")
+	x86_emit(f, "movq %%r10, %%r11")
+	x86_emit(f, "negq %%r11")
+	x86_emit(f, "leaq -1(%%rax,%%r10), %%rdx")
+	x86_emit(f, "andq %%r11, %%rdx")
+	x86_emit(f, "leaq (%%rdx,%%r8), %%rdi")
+	x86_emit(f, "movq $12, %%rax")
+	x86_emit(f, "syscall")
+	x86_emit(f, "cmpq %%rdi, %%rax")
+	x86_emit(f, "je 61f")
 	x86_emit(f, "movq $99, %%rdi")
 	x86_emit(f, "movq $60, %%rax")
 	x86_emit(f, "syscall")
 	x86_label_line(f, "61")
-	x86_emit(f, "leaq __tls_reserve_end(%%rip), %%rdx")
-	x86_emit(f, "subq %%r8, %%rdx")
-	x86_emit(f, "andq %%r10, %%rdx")
 	// The image of .tdata goes at the start of the block, and the rest is zero.
-	x86_emit(f, "movq %%rcx, %%r9")
+	x86_emit(f, "movq %%r9, %%rcx")
 	x86_emit(f, "movq %%rdx, %%rdi")
 	x86_emit(f, "rep movsb")
 	x86_emit(f, "movq %%rdx, %%rdi")
@@ -419,14 +430,8 @@ x86_emit_tls :: proc(f: ^X86) {
 	strings_write_line(f.b, "\t.align 8")
 	strings_write_line(f.b, "__tls_thread_pointer:")
 	strings_write_line(f.b, "\t.quad 0")
-	// The room the block of thread-local objects is built in.
-	strings_write_line(f.b, "\t.globl __tls_reserve")
-	strings_write_line(f.b, "\t.bss")
-	strings_write_line(f.b, "\t.align 16")
-	strings_write_line(f.b, "__tls_reserve:")
-	fmt.sbprintf(f.b, "\t.zero %d\n", X86_TLS_RESERVE)
-	strings_write_line(f.b, "__tls_reserve_end:")
-	strings_write_line(f.b, "\t.zero 1")
+	// The room the block is built in is asked of the kernel at the entry point, so
+	// nothing is reserved here.
 }
 
 // x86_emit_static_locals writes the objects with static storage duration that

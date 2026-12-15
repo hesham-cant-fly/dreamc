@@ -126,6 +126,17 @@ struct_layout :: proc(types: ^Types, fields: []RecordField) -> Layout {
 		if field.bit_width < 0 || field.name != NULL_STRING {
 			align = max(align, member_align)
 		}
+		if field.bit_width == 0 {
+			// A zero width bit-field is unnamed and ends the unit it is in: no further
+			// bit-field is packed into that unit, and the next one starts at the next
+			// boundary (6.7.2.1p11).
+			if unit_size != 0 {
+				offset = unit_offset + unit_size
+			}
+			unit_size = 0
+			offset = align_up(offset, member_align)
+			continue
+		}
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
 			if unit_size == 0 {
@@ -265,6 +276,17 @@ bit_field_raw :: proc(types: ^Types, record: RecordType, index: int) -> BitField
 	for field, i in fields {
 		member := type_layout(types, field.type)
 		member_align := member_alignment(types, field)
+		if field.bit_width == 0 {
+			// A zero width bit-field is unnamed and ends the unit it is in: no further
+			// bit-field is packed into that unit, and the next one starts at the next
+			// boundary (6.7.2.1p11).
+			if unit_size != 0 {
+				offset = unit_offset + unit_size
+			}
+			unit_size = 0
+			offset = align_up(offset, member_align)
+			continue
+		}
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
 			if unit_size == 0 {
@@ -317,6 +339,17 @@ field_offset :: proc(types: ^Types, record: RecordType, index: int) -> u64 {
 	for field, i in fields {
 		member := type_layout(types, field.type)
 		member_align := member_alignment(types, field)
+		if field.bit_width == 0 {
+			// A zero width bit-field is unnamed and ends the unit it is in: no further
+			// bit-field is packed into that unit, and the next one starts at the next
+			// boundary (6.7.2.1p11).
+			if unit_size != 0 {
+				offset = unit_offset + unit_size
+			}
+			unit_size = 0
+			offset = align_up(offset, member_align)
+			continue
+		}
 		if field.bit_width >= 0 {
 			width := u64(field.bit_width)
 			if unit_size == 0 {

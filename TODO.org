@@ -101,6 +101,11 @@
    called.
 ** DONE A test for each header compiles and runs on both targets
    (test/integration/programs/freestanding_*.c).
+** NOTE A bit-field of an enum type is signed here, so a two bit field of
+   "enum e { A = 1, B = 2 }" holds -2 where gcc, whose underlying type for an enum
+   with no negative enumerator is unsigned, holds 2. The standard leaves the type
+   of such a bit-field to the implementation (6.7.2.1p5), so both are conforming;
+   the choice is written down here so it is not mistaken for a bug.
 ** TODO The long double macros of <float.h>: LDBL_MAX, LDBL_MIN and
    LDBL_TRUE_MIN are absent because a long double constant is limited to the range
    of a double. Recorded under Deviations and left for Hicham to decide.

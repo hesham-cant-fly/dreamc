@@ -303,6 +303,9 @@ test_pp_warnings :: proc(t: ^testing.T) {
 	expect_pp(t, "#define A 1 + 2\n#define A 1 + 2\nA\n", "1 + 2\n")
 	_, report = pp_run("#define A 1+2\n#define A 1 + 2\n")
 	testing.expect(t, strings.contains(report, "'A' is redefined with a different body"), report)
+	// A file name is the whole of an #include directive.
+	_, report = pp_run("#include \"nowhere.h\" junk\n")
+	testing.expect(t, strings.contains(report, "extra tokens at the end of the #include directive"), report)
 	_, report = pp_run("#ifdef A junk\n#endif junk\n#undef B junk\n")
 	testing.expect(t, strings.contains(report, "extra tokens at end of #ifdef"), report)
 	testing.expect(t, strings.contains(report, "extra tokens at end of #endif"), report)

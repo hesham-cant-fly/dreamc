@@ -1,7 +1,0 @@
-1:1	Hash	#
-1:2	Identifier	include
-1:10	String	"include_extra.h"
-1:28	Identifier	junk
-2:1	KwInt	int
-2:5	Identifier	after
-2:10	Semicolon	;

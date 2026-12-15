@@ -1093,8 +1093,14 @@ x86_place_argument :: proc(f: ^X86, arg: NodeId, offset: int) {
 	}
 	if size := x86_by_value_size(f, type_id); size > 0 {
 		// A complex value is already the address of what it holds, where a record
-		// has to be taken the address of.
-		if x86_is_complex(&f.c.pool.types, type_id) {
+		// has to be taken the address of, unless it is the value of an assignment, a
+		// conditional or a call, which is an address already (6.5.16p3).
+		already_address := false
+		#partial switch _ in f.c.ast.nodes[arg].data {
+		case AssignExpr, CondExpr, CallExpr, CommaExpr:
+			already_address = true
+		}
+		if already_address || x86_is_complex(&f.c.pool.types, type_id) {
 			x86_expr(f, arg)
 		} else {
 			x86_addr(f, arg)
@@ -1244,9 +1250,18 @@ x86_push_argument :: proc(f: ^X86, arg: NodeId) {
 // ever sees the ones that fit.
 @(private = "file")
 x86_push_by_value :: proc(f: ^X86, node: NodeId, size: int) {
-	// A long double and a complex value are already the address of what they hold.
+	// A long double and a complex value are already the address of what they hold,
+	// and so is the value of an assignment, a conditional or a call that hands back
+	// an aggregate: only an object has an address to take (6.5.16p3).
 	node_type := f.c.ast.nodes[node].type
-	if x86_is_long_double(&f.c.pool.types, node_type) || x86_is_complex(&f.c.pool.types, node_type) {
+	already_address := false
+	#partial switch _ in f.c.ast.nodes[node].data {
+	case AssignExpr, CondExpr, CallExpr, CommaExpr:
+		already_address = true
+	}
+	if already_address ||
+	   x86_is_long_double(&f.c.pool.types, node_type) ||
+	   x86_is_complex(&f.c.pool.types, node_type) {
 		x86_expr(f, node)
 	} else {
 		x86_addr(f, node)

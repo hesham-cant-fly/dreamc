@@ -133,19 +133,14 @@
    still travel as an address in the integer registers, and va_arg of a struct whose
    members are floating point needs a copy into a frame slot first, since the save
    area keeps each SSE register sixteen bytes apart.
-** TODO A complex value whose operands mix a double with the float _Complex "I" is
-   wrong on the x86-64 backend. "double _Complex z = 1.0 + 2.0 * I;" followed by
-   "z != CMPLX(1.0, 2.0)" is true there, and the same program is right on the LLVM
-   backend. The expression is built as a float complex (__complex_float_from, with
-   cvtsd2ss on each half) and the conversion of that to _Complex double is where it
-   goes wrong, since a complex value read back from a call and compared with CMPLX
-   is correct, and so is CMPLX compared with itself. "I" is CMPLXF(0.0f, 1.0f) in
-   the freestanding <complex.h>, and sema_usual_arithmetic's float path
-   (sema_wider_float) does say _Complex double for a double and a float complex, so
-   the checker's answer and what the x86-64 backend builds disagree. Found while
-   cross-checking complex arguments and results against gcc, which agree in both
-   directions already: the arguments go in xmm0 and xmm1 and the result comes back
-   the same way.
+** DONE A complex value whose operands mix the kinds is built as the kind the
+   checker gives the expression, each side is read as the kind it holds, and a cast
+   from one complex kind to another converts both halves. The checker also kept a
+   float side a float now: sema_wider_float started from double, so "float + float
+   complex" and "int + float" came out double. Complex arguments and results
+   already went in the SSE registers the ABI wants, which the gcc cross-check
+   confirms in both directions, so the note that said otherwise was stale.
+   test/integration/programs/complex_conversions.c runs the cases.
 ** NEXT What CONFORMANCE.org still marks open after that: nothing else in the
    initialization rules. ("3[arr]" works now, and so do the two headers C11 4p6
    adds to the freestanding set.)

@@ -308,6 +308,13 @@ def program(seed):
         "\tmix(same_type(2, 3));",
         "\tmix(count_calls());",
         "\tmix(count_calls());",
+        "\tvoid *address = (void *)values;",
+        "\tmix((long)((int *)address)[1]);",
+        "\tlong (*cast_pointer)(long, long) = (long (*)(long, long))f2;",
+        "\tmix(cast_pointer(4, 5));",
+        "\tchar *bytes = (char *)&bun;",
+        "\tmix((long)bytes[0]);",
+        "\tmix((long)sizeof(struct bundle));",
         "\treturn (int)(hash % 251);",
         "}",
     ])

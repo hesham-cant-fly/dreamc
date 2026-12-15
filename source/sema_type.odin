@@ -82,7 +82,8 @@ sema_declarator_type :: proc(s: ^Sema, base: TypeId, declarator: NodeId) -> Type
 	}
 	data := s.ast.nodes[declarator].data.(Declarator)
 	type_id := base
-	for level in ast_list(s.ast, data.pointer) {
+	for __index in 0 ..< (data.pointer).count {
+		level := ast_list_index(s.ast, data.pointer, __index)
 		qualifiers := s.ast.nodes[level].data.(PointerLevel).qualifiers
 		type_id = types_add_pointer(&s.pool.types, type_id, qualifiers)
 	}
@@ -143,7 +144,8 @@ sema_function_type :: proc(s: ^Sema, result: TypeId, function: FuncDeclarator) -
 	// (6.7.5.2). They are in a scope of their own, which ends with the list.
 	sema_push_scope(s)
 	defer sema_pop_scope(s)
-	for param in ast_list(s.ast, function.params) {
+	for __index in 0 ..< (function.params).count {
+		param := ast_list_index(s.ast, function.params, __index)
 		param_decl := s.ast.nodes[param].data.(ParamDecl)
 		if alignments := ast_list(s.ast, param_decl.specs.alignments); len(alignments) > 0 {
 			sema_error(s, alignments[0], "a parameter cannot ask for an alignment")
@@ -242,7 +244,8 @@ sema_check_flexible_member :: proc(s: ^Sema, id: NodeId, fields: []RecordField) 
 // sema_record_fields lays out the members of a struct or union body.
 sema_record_fields :: proc(s: ^Sema, record: StructType) -> [dynamic]RecordField {
 	fields := make([dynamic]RecordField)
-	for member in ast_list(s.ast, record.members) {
+	for __index in 0 ..< (record.members).count {
+		member := ast_list_index(s.ast, record.members, __index)
 		#partial switch data in s.ast.nodes[member].data {
 		case FieldDecl:
 			base := sema_specs_type(s, data.specs)
@@ -283,7 +286,8 @@ sema_anonymous_member :: proc(s: ^Sema, fields: ^[dynamic]RecordField, type_id: 
 // sema_fields adds the members of one field declaration to the fields of a
 // struct or union.
 sema_fields :: proc(s: ^Sema, fields: ^[dynamic]RecordField, id: NodeId, base: TypeId, field_decl: FieldDecl) {
-	for field in ast_list(s.ast, field_decl.fields) {
+	for __index in 0 ..< (field_decl.fields).count {
+		field := ast_list_index(s.ast, field_decl.fields, __index)
 		data := s.ast.nodes[field].data.(Field)
 		type_id := sema_declarator_type(s, base, data.declarator)
 		name := NULL_STRING
@@ -304,7 +308,8 @@ sema_fields :: proc(s: ^Sema, fields: ^[dynamic]RecordField, id: NodeId, base: T
 		// A member may ask for an alignment more than once, and the strictest is
 		// the one it gets (6.7.5p5).
 		alignment: u64 = 0
-		for node in ast_list(s.ast, field_decl.specs.alignments) {
+		for __index in 0 ..< (field_decl.specs.alignments).count {
+			node := ast_list_index(s.ast, field_decl.specs.alignments, __index)
 			if bit_width >= 0 {
 				sema_error(s, node, "a bit-field cannot ask for an alignment")
 			} else {
@@ -340,7 +345,8 @@ sema_enum_type :: proc(s: ^Sema, id: NodeId, enum_type: EnumType) -> TypeId {
 @(private = "file")
 sema_enumerators :: proc(s: ^Sema, enum_type: EnumType, enumerators: ^[dynamic]EnumConstant) {
 	next: i64 = 0
-	for enumerator_id in ast_list(s.ast, enum_type.enumerators) {
+	for __index in 0 ..< (enum_type.enumerators).count {
+		enumerator_id := ast_list_index(s.ast, enum_type.enumerators, __index)
 		enumerator := s.ast.nodes[enumerator_id].data.(Enumerator)
 		value := enumerator_value(s, enumerator, next)
 		next = value + 1

@@ -555,7 +555,8 @@ sema_complete_array :: proc(s: ^Sema, type_id: TypeId, init: NodeId) -> TypeId {
 	w := InitWalk{ast = s.ast, pool = s.pool, sema = s}
 	cursor := init_cursor_start(w, type_id)
 	count := u64(0)
-	for item in ast_list(s.ast, init_list.items) {
+	for __index in 0 ..< (init_list.items).count {
+		item := ast_list_index(s.ast, init_list.items, __index)
 		data := s.ast.nodes[item].data.(InitItem)
 		if len(ast_list(s.ast, data.designators)) > 0 {
 			if !init_cursor_designate(w, type_id, data.designators, &cursor) {
@@ -598,7 +599,8 @@ sema_constant_initializer :: proc(s: ^Sema, init: NodeId) -> bool {
 	case IntLiteral, CharLiteral, FloatLiteral, StringLiteral, SizeofExpr, SizeofTypeExpr, AlignofExpr:
 		return true
 	case InitList:
-		for item in ast_list(s.ast, data.items) {
+		for __index in 0 ..< (data.items).count {
+			item := ast_list_index(s.ast, data.items, __index)
 			if !sema_constant_initializer(s, s.ast.nodes[item].data.(InitItem).value) {
 				return false
 			}
@@ -694,7 +696,8 @@ sema_init_list :: proc(s: ^Sema, type_id: TypeId, init: InitList) {
 		}
 	}
 	cursor := init_cursor_start(w, type_id)
-	for item in ast_list(s.ast, init.items) {
+	for __index in 0 ..< (init.items).count {
+		item := ast_list_index(s.ast, init.items, __index)
 		data := s.ast.nodes[item].data.(InitItem)
 		if len(ast_list(s.ast, data.designators)) > 0 {
 			if !sema_init_designators(s, type_id, item) {
@@ -773,7 +776,8 @@ sema_init_string :: proc(s: ^Sema, array: ArrayType, literal: StringLiteral, ini
 @(private = "file")
 sema_init_designators :: proc(s: ^Sema, type_id: TypeId, item: NodeId) -> bool {
 	current := type_id
-	for designator in ast_list(s.ast, s.ast.nodes[item].data.(InitItem).designators) {
+	for __index in 0 ..< (s.ast.nodes[item].data.(InitItem).designators).count {
+		designator := ast_list_index(s.ast, s.ast.nodes[item].data.(InitItem).designators, __index)
 		next, ok := sema_designated_member(s, current, designator, item)
 		if !ok {
 			return false

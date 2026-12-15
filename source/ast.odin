@@ -85,6 +85,14 @@ ast_list :: proc(ast: ^Ast, list: List) -> []NodeId {
 	return ast.lists[list.start:list.start + list.count]
 }
 
+// ast_list_index reads one entry of a list. A loop that can add nodes has to go
+// through this rather than hold a slice of the list: adding a node can move the
+// array the list lives in, and a slice taken before the move names whatever moved
+// into its place.
+ast_list_index :: proc(ast: ^Ast, list: List, index: u32) -> NodeId {
+	return ast.lists[list.start + index]
+}
+
 // ---------------------------------------------------------------------------
 // Node payloads
 // ---------------------------------------------------------------------------

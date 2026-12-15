@@ -78,7 +78,8 @@ sema_break :: proc(s: ^Sema, stmt: NodeId) {
 
 sema_compound_statement :: proc(s: ^Sema, compound: CompoundStmt) {
 	sema_push_scope(s)
-	for item in ast_list(s.ast, compound.items) {
+	for __index in 0 ..< (compound.items).count {
+		item := ast_list_index(s.ast, compound.items, __index)
 		#partial switch data in s.ast.nodes[item].data {
 		case Declaration:
 			sema_declaration(s, data)

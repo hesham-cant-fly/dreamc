@@ -852,7 +852,8 @@ sema_cond_expr :: proc(s: ^Sema, node: NodeId, expression: CondExpr) -> TypeId {
 
 sema_comma_expr :: proc(s: ^Sema, expression: CommaExpr) -> TypeId {
 	type_id := TYPE_VOID
-	for item in ast_list(s.ast, expression.exprs) {
+	for __index in 0 ..< (expression.exprs).count {
+		item := ast_list_index(s.ast, expression.exprs, __index)
 		type_id = sema_expr(s, item)
 	}
 	return type_id
@@ -864,7 +865,8 @@ sema_comma_expr :: proc(s: ^Sema, expression: CommaExpr) -> TypeId {
 sema_generic_expr :: proc(s: ^Sema, node: NodeId, expression: GenericExpr) -> TypeId {
 	control := sema_expr(s, expression.controlling)
 	default: NodeId = NULL_NODE
-	for association in ast_list(s.ast, expression.associations) {
+	for __index in 0 ..< (expression.associations).count {
+		association := ast_list_index(s.ast, expression.associations, __index)
 		data := s.ast.nodes[association].data.(GenericAssoc)
 		if data.type == NULL_NODE {
 			default = association

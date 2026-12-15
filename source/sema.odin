@@ -303,7 +303,8 @@ sema_external_declaration :: proc(s: ^Sema, decl: NodeId) {
 // sema_declaration checks a declaration and defines its names.
 sema_declaration :: proc(s: ^Sema, declaration: Declaration) {
 	base := sema_specs_type(s, declaration.specs)
-	for item in ast_list(s.ast, declaration.items) {
+	for __index in 0 ..< (declaration.items).count {
+		item := ast_list_index(s.ast, declaration.items, __index)
 		sema_declared_item(s, declaration, item, base)
 	}
 }
@@ -556,12 +557,14 @@ sema_declare_old_parameters :: proc(s: ^Sema, function: FunctionDef) -> bool {
 // the body, or int when it was not declared.
 @(private = "file")
 sema_old_parameter_type :: proc(s: ^Sema, old_decls: List, name: string) -> TypeId {
-	for declaration_node in ast_list(s.ast, old_decls) {
+	for __index in 0 ..< (old_decls).count {
+		declaration_node := ast_list_index(s.ast, old_decls, __index)
 		declaration, is_declaration := s.ast.nodes[declaration_node].data.(Declaration)
 		if !is_declaration {
 			continue
 		}
-		for item in ast_list(s.ast, declaration.items) {
+		for __index in 0 ..< (declaration.items).count {
+			item := ast_list_index(s.ast, declaration.items, __index)
 			init_declarator := s.ast.nodes[item].data.(InitDeclarator)
 			declared, has_name := declarator_name(s.ast, s.pool, init_declarator.declarator)
 			if has_name && pool_string(s.pool, declared) == name {

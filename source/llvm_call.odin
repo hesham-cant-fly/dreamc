@@ -151,8 +151,10 @@ llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: llvm.LLVMTypeRef) -> llvm.LL
 			return made
 		}
 	}
-	// "(*p)()" calls what p points at: the * of a pointer to a function is the
-	// function itself, so the value of p is the callee (6.5.3.2).
+	// "(*p)()" calls what p points at. The * of a pointer to a function names the
+	// function itself, so the value of p is the callee (6.5.3.2); the * of a
+	// pointer to a pointer to a function is a pointer like any other, and what it
+	// holds is the callee.
 	inner := callee
 	for {
 		paren, is_paren := l.c.ast.nodes[inner].data.(ParenExpr)
@@ -162,7 +164,12 @@ llvm_callee :: proc(l: ^Llvm, callee: NodeId, type: llvm.LLVMTypeRef) -> llvm.LL
 		inner = paren.inner
 	}
 	if deref, is_deref := l.c.ast.nodes[inner].data.(UnaryExpr); is_deref && deref.op == .Deref {
-		return llvm_value(l, deref.operand)
+		types := &l.c.pool.types
+		pointed := types_unqualified(types, type_strip_atomic(types, l.c.ast.nodes[inner].type))
+		if _, is_function := types_get(types, pointed).data.(FunctionType); is_function {
+			return llvm_value(l, deref.operand)
+		}
+		return llvm_value(l, inner)
 	}
 	return llvm_value(l, callee)
 }

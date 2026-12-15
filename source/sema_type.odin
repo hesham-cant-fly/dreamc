@@ -301,6 +301,10 @@ sema_fields :: proc(s: ^Sema, fields: ^[dynamic]RecordField, id: NodeId, base: T
 				sema_error(s, data.bit_width, "a bit-field width must be an integer constant")
 			} else if !type_is_integer(&s.pool.types, type_id) {
 				sema_error(s, field, "a bit-field must have an integer type")
+			} else if width < 0 || width > i64(type_size(&s.pool.types, type_id) * 8) {
+				// The width may not be negative and may not reach past the bits of the
+				// type the field would have without the colon (6.7.2.1p3).
+				sema_error(s, data.bit_width, "a bit-field of this type cannot be %d bits wide", width)
 			} else {
 				bit_width = i32(width)
 			}

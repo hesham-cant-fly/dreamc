@@ -1753,12 +1753,12 @@ x86_init_bit_field :: proc(f: ^X86, value: NodeId, field_type: TypeId, offset: u
 	x86_emit(f, "popq %%rcx")
 	x86_load_unit(f, unit_size)
 	field_mask := bit_field_mask(bits.width) << bits.bit_offset
-	x86_emit(f, "andq $%d, %%rax", i64(~field_mask))
+	x86_and_immediate(f, ~field_mask)
 	x86_emit(f, "movq %%r8, %%r9")
 	if bits.bit_offset > 0 {
 		x86_emit(f, "shlq $%d, %%r9", bits.bit_offset)
 	}
-	x86_emit(f, "andq $%d, %%r9", i64(field_mask))
+	x86_and_immediate_r9(f, field_mask)
 	x86_emit(f, "orq %%r9, %%rax")
 	x86_store_unit(f, unit_size)
 }
@@ -2689,11 +2689,35 @@ x86_load_bit_field :: proc(f: ^X86, node: NodeId, expression: MemberExpr) {
 	if bits.bit_offset > 0 {
 		x86_emit(f, "shrq $%d, %%rax", bits.bit_offset)
 	}
-	x86_emit(f, "andq $%d, %%rax", bit_field_mask(bits.width))
+	x86_and_immediate(f, bit_field_mask(bits.width))
 	if x86_is_signed(types, field.type) && bits.width < 64 {
 		x86_emit(f, "shlq $%d, %%rax", 64 - bits.width)
 		x86_emit(f, "sarq $%d, %%rax", 64 - bits.width)
 	}
+}
+
+// x86_and_immediate ANDs %rax with a constant, loading it into %r11 first when it
+// is too large for the four byte immediate an instruction takes: the mask of a
+// field that reaches into the top byte of its unit is 0xff000000 and up.
+x86_and_immediate :: proc(f: ^X86, mask: u64) {
+	x86_and_immediate_into(f, mask, "%rax")
+}
+
+// x86_and_immediate_r9 is the same for the value in %r9, which the store of a
+// bit-field keeps the shifted field in.
+x86_and_immediate_r9 :: proc(f: ^X86, mask: u64) {
+	x86_and_immediate_into(f, mask, "%r9")
+}
+
+@(private = "file")
+x86_and_immediate_into :: proc(f: ^X86, mask: u64, register: string) {
+	value := i64(mask)
+	if value >= -2147483648 && value <= 2147483647 {
+		x86_emit(f, "andq $%d, %s", value, register)
+		return
+	}
+	x86_emit(f, "movabsq $%d, %%r11", value)
+	x86_emit(f, "andq %%r11, %s", register)
 }
 
 // x86_store_bit_field writes a bit-field with a read-modify-write of its storage
@@ -2728,12 +2752,12 @@ x86_store_bits :: proc(f: ^X86, field_type: TypeId, bits: BitField) {
 	unit_size := type_size(&f.c.pool.types, field_type)
 	x86_load_unit(f, unit_size)
 	field_mask := bit_field_mask(bits.width) << bits.bit_offset
-	x86_emit(f, "andq $%d, %%rax", i64(~field_mask))
+	x86_and_immediate(f, ~field_mask)
 	x86_emit(f, "movq %%r8, %%r9")
 	if bits.bit_offset > 0 {
 		x86_emit(f, "shlq $%d, %%r9", bits.bit_offset)
 	}
-	x86_emit(f, "andq $%d, %%r9", i64(field_mask))
+	x86_and_immediate_r9(f, field_mask)
 	x86_emit(f, "orq %%r9, %%rax")
 	x86_store_unit(f, unit_size)
 	x86_emit(f, "movq %%r8, %%rax")

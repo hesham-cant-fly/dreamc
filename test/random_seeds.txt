@@ -1,7 +1,5 @@
 # Seeds checked by random_check.py, with the exit code gcc gives each one.
 # A seed that once failed stays here, so a regression shows up.
-# Seed 28 is a known open failure: three long double blocks in one function come
-# out wrong on x86. It joins the list once that is fixed.
 1 204
 2 69
 3 215
@@ -29,6 +27,7 @@
 25 218
 26 233
 27 116
+28 18
 29 68
 30 2
 31 152

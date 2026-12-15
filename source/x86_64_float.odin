@@ -329,8 +329,11 @@ x86_float_compare :: proc(f: ^X86, expression: BinaryExpr) {
 // x86_float_negate writes a unary minus on a floating point value.
 x86_float_negate :: proc(f: ^X86, type_id: TypeId) {
 	_ = type_id
+	// Negating a floating point value is subtracting it from negative zero, which
+	// gives the value with its sign turned over for every value, both zeros
+	// included; subtracting from positive zero turns -0.0 into +0.0 (6.5.3.3).
 	x86_emit(f, "movsd %%xmm0, %%xmm1")
-	x86_emit(f, "xorpd %%xmm0, %%xmm0")
+	x86_emit(f, "movsd %s(%%rip), %%xmm0", codegen_float_label(f.c, transmute(f64)u64(0x8000000000000000)))
 	x86_emit(f, "subsd %%xmm1, %%xmm0")
 }
 

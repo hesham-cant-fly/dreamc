@@ -17,6 +17,7 @@ int main(void) {
 	// Negative zero compares equal to zero but divides as a negative number.
 	double negative_zero = -0.0;
 	if (negative_zero != 0.0) return 4;
+	if (!(1.0 / negative_zero < 0.0)) return 5;
 	if (!(1.0 / 0.0 > 0.0)) return 6;
 	// An infinity is above every value, and only an infinity makes a not-a-number
 	// by subtracting itself.

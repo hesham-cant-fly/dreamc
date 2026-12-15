@@ -1757,6 +1757,11 @@ x86_global_declared_item :: proc(f: ^X86, item: NodeId) {
 	}
 	f.emitted[symbol] = true
 	alignment := max(max(f.c.sema.symbols[symbol].alignment, type_align(&f.c.pool.types, type_id)), u64(X86_SLOT))
+	// An object another file may name is a symbol of the program, not of this file:
+	// only a static one is private to it (6.2.2p3).
+	if f.c.sema.symbols[symbol].storage != .Static {
+		fmt.sbprintf(f.b, "\t.globl %s\n", label)
+	}
 	if init_declarator.init == NULL_NODE {
 		strings_write_line(f.b, "\t.bss")
 		fmt.sbprintf(f.b, "\t.align %d\n", alignment)

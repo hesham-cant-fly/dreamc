@@ -2,9 +2,11 @@ package main
 
 // Command line of the compiler:
 //
-//   dreamc [file]           compile the file into an executable, a.out
-//   dreamc -S [file]        print the assembly of the file
-//   dreamc -o out [file]    write the executable to out
+//   dreamc [file...]        compile the files into an executable, a.out
+//   dreamc -S [file...]     print the assembly of the files
+//   dreamc -o out [file...] write the executable to out
+//   dreamc -o out a.c b.o   compile the C files and link them with the objects
+//                           named, which is how a program is joined to a library
 //   dreamc --target t [file]  build for the target t (llvm, or x86_64-linux)
 //   dreamc -E [file]        print the file after preprocessing
 //   dreamc --check [file]   check the file and print what is wrong with it
@@ -17,9 +19,11 @@ package main
 //   dreamc --help           print this usage
 
 USAGE :: `usage:
-  dreamc [file]           compile the file into a.out
-  dreamc -S [file]        print the assembly of the file
-  dreamc -o out [file]    write the executable to out
+  dreamc [file...]        compile the files into a.out
+  dreamc -S [file...]     print the assembly of the files
+  dreamc -o out [file...] write the executable to out
+  dreamc -o out a.c b.o   compile the C files, link them with the objects given
+                          (a file that ends in .o is linked, not compiled)
   dreamc --target NAME    build for a target: llvm or x86_64-linux (see --help)
   dreamc -E [file]        print the file after preprocessing
   dreamc --check [file]   check the file, print the errors and warnings

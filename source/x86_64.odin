@@ -107,6 +107,8 @@ TlsItem :: struct {
 	type_id: TypeId,
 	init:    NodeId,
 	size:    u64,
+	// Set when the object is static, so it is a symbol of this file alone (6.2.2p3).
+	internal: bool,
 }
 
 x86_64_emit :: proc(c: ^Codegen) {
@@ -130,8 +132,14 @@ x86_64_emit :: proc(c: ^Codegen) {
 	x86_collect_initialized(&f)
 	x86_collect_tls(&f)
 	x86_emit_file(&f)
-	x86_emit_start(&f)
-	x86_emit_tls(&f)
+	// The entry point and the thread pointer are the program's, not the file's: a
+	// program is many objects, and the one that defines main carries them.
+	if c.defines_main {
+		x86_emit_start(&f)
+		x86_emit_tls(&f)
+	} else {
+		x86_emit_thread_locals(&f)
+	}
 	x86_emit_strings(&f)
 }
 
@@ -332,24 +340,32 @@ x86_collect_tls_declaration :: proc(f: ^X86, declaration: Declaration) {
 			continue
 		}
 		type_id := f.c.sema.symbols[symbol].type
-		append(&f.tls_items, TlsItem{label = pool_string(f.c.pool, name), type_id = type_id, init = init_declarator.init, size = type_size(&f.c.pool.types, type_id)})
+		append(
+			&f.tls_items,
+			TlsItem {
+				label = pool_string(f.c.pool, name),
+				type_id = type_id,
+				init = init_declarator.init,
+				size = type_size(&f.c.pool.types, type_id),
+				internal = f.c.sema.symbols[symbol].storage == .Static,
+			},
+		)
 	}
 }
 
-// x86_emit_tls writes the thread-local objects into the block the linker builds
-// for them: .tdata for the ones with an initial value and .tbss for the rest, each
-// under its own label, so that an access can be a distance from the thread pointer
-// the linker works out (%tpoff) and code another compiler built reaches the same
-// objects. The anchor at the end makes the block exist even when this file has no
-// thread-local object of its own, and gives _start something to work the end of the
-// block out from.
+// x86_emit_thread_locals writes this file's thread-local objects into the block
+// the linker builds for them: .tdata for the ones with an initial value and .tbss
+// for the rest, each under its own label, so that an access can be a distance from
+// the thread pointer the linker works out (%tpoff) and code another compiler built
+// reaches the same objects.
 @(private = "file")
-x86_emit_tls :: proc(f: ^X86) {
-	strings_write_line(f.b, "\t.section .tbss,\"awT\",@nobits")
-	strings_write_line(f.b, "\t.align 8")
-	strings_write_line(f.b, "__tls_anchor:")
-	strings_write_line(f.b, "\t.zero 1")
+x86_emit_thread_locals :: proc(f: ^X86) {
 	for item in f.tls_items {
+		// A thread-local object another file may name is a symbol of the program, and
+		// only a static one is private to this file (6.2.2p3).
+		if !item.internal {
+			fmt.sbprintf(f.b, "\t.globl %s\n", item.label)
+		}
 		if item.init == NULL_NODE {
 			strings_write_line(f.b, "\t.section .tbss,\"awT\",@nobits")
 			fmt.sbprintf(f.b, "\t.align 8\n%s:\n\t.zero %d\n", item.label, align_up(item.size, X86_SLOT))
@@ -363,14 +379,30 @@ x86_emit_tls :: proc(f: ^X86) {
 			x86_global_value(f, item.init, item.type_id)
 		}
 	}
+}
+
+// x86_emit_tls writes what the program holds for its thread-local objects, which
+// is the file that defines main and only that file: the anchor that makes the
+// block exist even when no file has a thread-local object of its own, the thread
+// pointer an access reads, and the room the block is built in.
+@(private = "file")
+x86_emit_tls :: proc(f: ^X86) {
+	strings_write_line(f.b, "\t.globl __tls_anchor")
+	strings_write_line(f.b, "\t.section .tbss,\"awT\",@nobits")
+	strings_write_line(f.b, "\t.align 8")
+	strings_write_line(f.b, "__tls_anchor:")
+	strings_write_line(f.b, "\t.zero 1")
+	x86_emit_thread_locals(f)
 	// The thread pointer of this program, kept where an access can read it: the
 	// segment register itself can not be read, and %fs:0 is not this program's to
 	// define.
+	strings_write_line(f.b, "\t.globl __tls_thread_pointer")
 	strings_write_line(f.b, "\t.data")
 	strings_write_line(f.b, "\t.align 8")
 	strings_write_line(f.b, "__tls_thread_pointer:")
 	strings_write_line(f.b, "\t.quad 0")
 	// The room the block of thread-local objects is built in.
+	strings_write_line(f.b, "\t.globl __tls_reserve")
 	strings_write_line(f.b, "\t.bss")
 	strings_write_line(f.b, "\t.align 16")
 	strings_write_line(f.b, "__tls_reserve:")

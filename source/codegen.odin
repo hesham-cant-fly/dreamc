@@ -102,6 +102,10 @@ Codegen :: struct {
 	// they are known by.
 	functions: map[string]bool,
 	globals:   map[string]bool,
+	// Set when this file defines main, which is the file that carries the entry
+	// point and the thread pointer the whole program shares: a program is many
+	// objects, and only one of them may define them.
+	defines_main: bool,
 }
 
 // codegen_run writes the program of a checked file with one backend.
@@ -201,6 +205,9 @@ codegen_collect_symbols :: proc(c: ^Codegen) {
 			name, ok := declarator_name(c.ast, c.pool, data.declarator)
 			if ok {
 				c.functions[pool_string(c.pool, name)] = true
+				if pool_string(c.pool, name) == "main" {
+					c.defines_main = true
+				}
 			}
 		case Declaration:
 			for item in ast_list(c.ast, data.items) {

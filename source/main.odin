@@ -184,82 +184,160 @@ command_check :: proc(path: string, include_dirs: []string, standard: Standard) 
 	return 0
 }
 
-// command_compile compiles the file into an executable, or prints its assembly
-// with -S. It returns the exit code.
+// command_compile compiles the files into an executable, or prints their assembly
+// with -S. A file that ends in .o is not compiled: it is linked as it is, which is
+// how a program written here is joined to one another compiler built.
 command_compile :: proc(options: Options) -> int {
 	target, ok := compile_target(options)
 	if !ok {
 		return 2
 	}
-	front: Front
-	if !front_init(&front, options.files[0]) {
-		return 1
-	}
-	defer front_destroy(&front)
-	if target.emit_object != nil {
-		return compile_object(&front, options, target)
-	}
-	out := strings.builder_make()
-	defer strings.builder_destroy(&out)
-	if !compile_assembly(&front, options, target, &out) {
-		return 1
-	}
-	return compile_emit(strings.to_string(out), options)
-}
-
-// compile_object builds a backend that writes its own object file: the object is
-// written, then linked, or with -S the assembly LLVM makes of it is printed.
-@(private = "file")
-compile_object :: proc(front: ^Front, options: Options, target: Target) -> int {
-	ast: Ast
-	sema: Sema
-	ok := compile_checked(front, options, &ast, &sema)
-	defer ast_destroy(&ast)
-	if !ok {
-		return 1
-	}
-	defer sema_destroy(&sema)
 	if options.assembly {
-		out := strings.builder_make()
-		defer strings.builder_destroy(&out)
-		if !codegen_run_assembly(&ast, &front.pool, &front.diags, &sema, target, &out) {
-			diag_abort_if_errors(&front.diags)
-			return 1
+		for path in options.files {
+			if !print_assembly(path, options, target) {
+				return 1
+			}
 		}
-		fmt.print(strings.to_string(out))
 		return 0
 	}
 	output := options.output == "" ? "a.out" : options.output
-	object := fmt.tprintf("%s.o", output)
-	defer os.remove(object)
-	if !codegen_run_object(&ast, &front.pool, &front.diags, &sema, target, object) {
-		diag_abort_if_errors(&front.diags)
-		return 1
+	objects := make([dynamic]string, context.temp_allocator)
+	// The objects written here are the compiler's own and go away afterwards; the
+	// ones named on the command line are not ours to remove.
+	written := make([dynamic]string, context.temp_allocator)
+	defer {
+		for object in written {
+			os.remove(object)
+		}
 	}
-	return link_object(object, output)
+	for path in options.files {
+		if strings.has_suffix(path, ".o") {
+			append(&objects, path)
+			continue
+		}
+		object := fmt.tprintf("%s.%d.o", output, len(objects))
+		if !compile_file(path, options, target, object) {
+			return 1
+		}
+		append(&objects, object)
+		append(&written, object)
+	}
+	return link_objects(objects[:], output) ? 0 : 1
 }
 
-// link_object links an object file into an executable, the same way the assembly
-// of the other backend is linked: freestanding, with the entry point the backend
-// writes itself.
+// compile_file compiles one file into one object.
 @(private = "file")
-link_object :: proc(object, output: string) -> int {
-	command := []string{"cc", "-nostdlib", "-static", "-o", output, object}
+compile_file :: proc(path: string, options: Options, target: Target, object: string) -> bool {
+	front: Front
+	if !front_init(&front, path) {
+		return false
+	}
+	defer front_destroy(&front)
+	ast: Ast
+	sema: Sema
+	ok := compile_checked(&front, options, &ast, &sema)
+	defer ast_destroy(&ast)
+	if !ok {
+		return false
+	}
+	defer sema_destroy(&sema)
+	// A backend that writes its own object writes it; one that writes assembly has
+	// the system assembler turn it into an object.
+	if target.emit_object != nil {
+		if !codegen_run_object(&ast, &front.pool, &front.diags, &sema, target, object) {
+			diag_abort_if_errors(&front.diags)
+			return false
+		}
+		return true
+	}
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out)
+	if diag_has_errors(&front.diags) {
+		diag_abort_if_errors(&front.diags)
+		return false
+	}
+	return assemble_to_object(strings.to_string(out), object)
+}
+
+// print_assembly prints the assembly of one file, which is what -S shows.
+@(private = "file")
+print_assembly :: proc(path: string, options: Options, target: Target) -> bool {
+	front: Front
+	if !front_init(&front, path) {
+		return false
+	}
+	defer front_destroy(&front)
+	ast: Ast
+	sema: Sema
+	ok := compile_checked(&front, options, &ast, &sema)
+	defer ast_destroy(&ast)
+	if !ok {
+		return false
+	}
+	defer sema_destroy(&sema)
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	if target.emit_object != nil {
+		if !codegen_run_assembly(&ast, &front.pool, &front.diags, &sema, target, &out) {
+			diag_abort_if_errors(&front.diags)
+			return false
+		}
+	} else {
+		codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out)
+		if diag_has_errors(&front.diags) {
+			diag_abort_if_errors(&front.diags)
+			return false
+		}
+	}
+	fmt.print(strings.to_string(out))
+	return true
+}
+
+// assemble_to_object writes the assembly of one file to a file and asks the system
+// assembler to turn it into an object, which is then linked with the others.
+@(private = "file")
+assemble_to_object :: proc(assembly, object: string) -> bool {
+	source := fmt.tprintf("%s.s", object)
+	if err := os.write_entire_file(source, assembly); err != nil {
+		fmt.eprintfln("Error: can't write '%s': %v", source, err)
+		return false
+	}
+	defer os.remove(source)
+	return run_command([]string{"as", "-o", object, source}, "assembling")
+}
+
+// link_objects joins the objects into one executable. The program is freestanding:
+// it brings its own entry point and asks for no C library.
+@(private = "file")
+link_objects :: proc(objects: []string, output: string) -> bool {
+	command := make([dynamic]string, context.temp_allocator)
+	append(&command, "cc", "-nostdlib", "-static", "-o", output)
+	for object in objects {
+		append(&command, object)
+	}
+	return run_command(command[:], "linking")
+}
+
+// run_command runs a program with its output going to this one's, and says whether
+// it succeeded.
+@(private = "file")
+run_command :: proc(command: []string, what: string) -> bool {
 	process, start_err := os.process_start({command = command, stdout = os.stdout, stderr = os.stderr})
 	if start_err != nil {
 		fmt.eprintfln("Error: can't run %s: %v", command[0], start_err)
-		return 1
+		return false
 	}
 	state, wait_err := os.process_wait(process)
 	if wait_err != nil {
 		fmt.eprintfln("Error: %s failed: %v", command[0], wait_err)
-		return 1
+		return false
 	}
 	if !state.success {
-		fmt.eprintln("Error: linking failed")
-		return 1
+		fmt.eprintfln("Error: %s failed", what)
+		return false
 	}
-	return 0
+	return true
 }
 
 // compile_target finds the target to generate code for.
@@ -325,41 +403,3 @@ parse_program :: proc(front: ^Front, options: Options, ast: ^Ast) -> bool {
 	return false
 }
 
-// compile_emit prints the assembly, or turns it into an executable.
-@(private = "file")
-compile_emit :: proc(assembly: string, options: Options) -> int {
-	if options.assembly {
-		fmt.print(assembly)
-		return 0
-	}
-	output := options.output == "" ? "a.out" : options.output
-	return assemble_and_link(assembly, output)
-}
-
-// assemble_and_link writes the assembly to a file, asks the system assembler and
-// linker to turn it into an executable, and removes the assembly again.
-assemble_and_link :: proc(assembly, output: string) -> int {
-	source := fmt.tprintf("%s.s", output)
-	if err := os.write_entire_file(source, assembly); err != nil {
-		fmt.eprintfln("Error: can't write '%s': %v", source, err)
-		return 1
-	}
-	defer os.remove(source)
-	// A freestanding program: no C library, its own entry point.
-	command := []string{"cc", "-nostdlib", "-static", "-o", output, source}
-	process, start_err := os.process_start({command = command, stdout = os.stdout, stderr = os.stderr})
-	if start_err != nil {
-		fmt.eprintfln("Error: can't run %s: %v", command[0], start_err)
-		return 1
-	}
-	state, wait_err := os.process_wait(process)
-	if wait_err != nil {
-		fmt.eprintfln("Error: %s failed: %v", command[0], wait_err)
-		return 1
-	}
-	if !state.success {
-		fmt.eprintln("Error: assembling or linking failed")
-		return 1
-	}
-	return 0
-}

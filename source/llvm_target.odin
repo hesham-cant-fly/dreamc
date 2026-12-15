@@ -155,7 +155,11 @@ llvm_file :: proc(l: ^Llvm) {
 			llvm_global_declaration(l, data)
 		}
 	}
-	llvm_emit_start(l)
+	// The entry point and the thread pointer are the program's, not the file's: the
+	// file that defines main carries them.
+	if l.c.defines_main {
+		llvm_emit_start(l)
+	}
 }
 
 // llvm_write_module asks LLVM to check the module and write it out. A module that

@@ -465,8 +465,13 @@ x86_cast :: proc(f: ^X86, node: NodeId, operand: NodeId, from, to: TypeId) {
 		return
 	}
 	x86_expr(f, operand)
+	// A _Bool is decided by comparing with zero, not by keeping the low byte:
+	// (int)256 is true, where its low byte is 0 (6.3.1.2).
+	if x86_is_bool(types, to) {
+		x86_bool_value(f, to)
+		return
+	}
 	x86_convert(f, from, to)
-	x86_bool_value(f, to)
 }
 
 // x86_condition writes the code of a condition and leaves its truth value in

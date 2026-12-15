@@ -300,9 +300,16 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	case MemberExpr:
 		if x86_is_bit_field(f, node) {
 			x86_load_bit_field(f, node, data)
-		} else {
-			x86_load_object(f, node)
+			return
 		}
+		// An array member stands for a pointer to its first element (6.3.2.1), and a
+		// complex value is the address of the object that holds it, so neither is read
+		// out of the place it stands in.
+		if type_id := f.c.ast.nodes[node].type; type_is_array(&f.c.pool.types, type_id) || x86_is_complex(&f.c.pool.types, type_id) {
+			x86_addr(f, node)
+			return
+		}
+		x86_load_object(f, node)
 	case UnaryExpr:
 		x86_unary(f, node, data)
 	case CastExpr:

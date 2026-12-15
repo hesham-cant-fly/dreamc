@@ -933,24 +933,42 @@ x86_cond :: proc(f: ^X86, node: NodeId, expression: CondExpr) {
 	else_label := codegen_label(f.c, "cond_else")
 	end := codegen_label(f.c, "cond_end")
 	// The value of a conditional whose sides are aggregates is the object the chosen
-	// side names, so the address of it is what is left in %rax (6.5.15).
-	aggregate := x86_by_value_size(f, f.c.ast.nodes[node].type) > 0
+	// side names, so the address of it is what is left in %rax (6.5.15). A complex
+	// value travels as an address too, but the side may still have to be converted
+	// to the width of the conditional, which x86_cond_side does.
+	result_type := f.c.ast.nodes[node].type
+	aggregate := x86_by_value_size(f, result_type) > 0 && !x86_is_complex(&f.c.pool.types, result_type)
 	x86_condition(f, expression.cond)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, "jz %s", else_label)
 	if aggregate {
 		x86_addr(f, expression.then_expr)
 	} else {
-		x86_expr(f, expression.then_expr)
+		x86_cond_side(f, node, expression.then_expr)
 	}
 	x86_emit(f, "jmp %s", end)
 	x86_label_line(f, else_label)
 	if aggregate {
 		x86_addr(f, expression.else_expr)
 	} else {
-		x86_expr(f, expression.else_expr)
+		x86_cond_side(f, node, expression.else_expr)
 	}
 	x86_label_line(f, end)
+}
+
+// x86_cond_side writes one side of a conditional, converted to the type of the
+// conditional: the two sides are brought to one type, and that type is what the
+// whole expression has, so a char side and a float side are both left as the float
+// they became (6.5.15p5).
+x86_cond_side :: proc(f: ^X86, node: NodeId, side: NodeId) {
+	types := &f.c.pool.types
+	side_type := f.c.ast.nodes[side].type
+	result := f.c.ast.nodes[node].type
+	if side_type != TYPE_NONE && result != TYPE_NONE && !type_same_unqualified(types, side_type, result) {
+		x86_cast(f, side, side, side_type, result)
+		return
+	}
+	x86_expr(f, side)
 }
 
 // x86_call writes a call: the arguments that go on the stack are written into

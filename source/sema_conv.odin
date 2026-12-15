@@ -55,13 +55,13 @@ sema_usual_arithmetic :: proc(s: ^Sema, a, b: TypeId) -> TypeId {
 	if type_is_floating(types, left) || type_is_floating(types, right) {
 		return sema_wider_float(s, left, right)
 	}
-	#partial switch data in types_get(types, left).data {
-	case ComplexType:
-		return left
+	// Two complex sides of different widths give the wider one, the way two floats
+	// do, rather than the left side (6.3.1.8).
+	if _, is_complex := types_get(types, left).data.(ComplexType); is_complex {
+		return sema_wider_float(s, left, right)
 	}
-	#partial switch data in types_get(types, right).data {
-	case ComplexType:
-		return right
+	if _, is_complex := types_get(types, right).data.(ComplexType); is_complex {
+		return sema_wider_float(s, left, right)
 	}
 	return sema_integer_arithmetic(s, left, right)
 }

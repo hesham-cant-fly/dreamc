@@ -25,7 +25,8 @@ llvm_unary :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> llvm.LLVMVa
 		}
 		return llvm_load(l, value, l.c.ast.nodes[node].type)
 	case .Plus:
-		return llvm_value(l, expression.operand)
+		// The operand is promoted first, so +c on an unsigned char is (int)c.
+		return llvm_convert(l, llvm_value(l, expression.operand), l.c.ast.nodes[expression.operand].type, l.c.ast.nodes[node].type)
 	case .Minus:
 		if llvm_is_complex(types, l.c.ast.nodes[node].type) {
 			return llvm_complex_negate(l, llvm_value(l, expression.operand), l.c.ast.nodes[node].type)

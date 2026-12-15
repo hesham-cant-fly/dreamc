@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Generate a random C program from a seed.
+
+The program mixes many expressions over fifteen types, casts, compound
+assignments, the stepping operators and conditional expressions into one hash it
+returns, so a build of it can be compared with the answer another compiler gives
+for the same file. It also uses a bounds-safe arena allocator, arrays and
+pointers into it, structs passed and returned by value, three functions, and a
+loop with a bounded trip count, which is where a code generator's bugs live.
+
+Usage: random_programs.py --seed N > program.c
+
+A seed whose program once failed is kept in test/random_seeds.txt with the exit
+code gcc gives it, and test/random_check.py runs them all again.
+"""
+
+import argparse
+import random
+
+TYPES = ["int", "unsigned int", "char", "signed char", "unsigned char", "short",
+         "unsigned short", "long", "unsigned long", "long long", "unsigned long long",
+         "float", "double", "long double", "_Bool"]
+
+# The operators are split by what they take: a bit operator needs two integers, an
+# arithmetic or comparison operator takes any arithmetic type. A generated program
+# has to be valid C, so an expression carries which of the two it is.
+UNSIGNED = ["unsigned int", "unsigned char", "unsigned short", "unsigned long",
+            "unsigned long long"]
+SIGNED = ["int", "char", "signed char", "short", "long", "long long", "float",
+          "double", "long double"]
+
+INT_BIN = ["+", "-", "*", "&", "|", "^", "<", ">", "<=", ">=", "==", "!=", "&&", "||"]
+NUM_BIN = ["+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||"]
+INT_UN = ["-", "+", "~", "!"]
+# No unary minus on a floating point value: converting a negative one to an unsigned
+# type is undefined, so a generated program that did it would be a different program
+# in every compiler (6.3.1.4p1).
+NUM_UN = ["+", "!"]
+INT_COMPOUND = ["+=", "-=", "*=", "^=", "|=", "&="]
+NUM_COMPOUND = ["+=", "-=", "*="]
+
+
+def integer_leaf(rnd):
+    kind = rnd.random()
+    if kind < 0.40:
+        return str(rnd.randint(-8, 8))
+    if kind < 0.70:
+        return rnd.choice(["a", "b"])
+    if kind < 0.85:
+        return "table[(%d) & 7]" % rnd.randint(-9, 9)
+    return "((%s)%d)" % (rnd.choice(["int", "unsigned int", "char", "short", "long",
+                                    "unsigned long", "long long", "_Bool"]), rnd.randint(-5, 5))
+
+
+def integer_expr(depth, rnd):
+    """An expression of an integer type."""
+    if depth <= 0 or rnd.random() < 0.3:
+        return integer_leaf(rnd)
+    kind = rnd.random()
+    if kind < 0.15:
+        return "(%s(%s))" % (rnd.choice(INT_UN), integer_expr(depth - 1, rnd))
+    if kind < 0.25:
+        return "(%s ? %s : %s)" % (integer_expr(depth - 1, rnd), integer_expr(depth - 1, rnd), integer_expr(depth - 1, rnd))
+    op = rnd.choice(INT_BIN)
+    if op in ("<<", ">>"):
+        return "((%s) & 0xff) %s %d" % (integer_expr(depth - 1, rnd), op, rnd.randint(0, 7))
+    if op in ("/", "%"):
+        return "(%s %s ((%s & 7) + 1))" % (integer_expr(depth - 1, rnd), op, integer_expr(depth - 1, rnd))
+    return "(%s %s %s)" % (integer_expr(depth - 1, rnd), op, integer_expr(depth - 1, rnd))
+
+
+def value_expr(depth, rnd):
+    """An expression of any arithmetic type, which an object of any type can hold."""
+    kind = rnd.random()
+    if kind < 0.45:
+        target = rnd.choice(TYPES)
+        inner = integer_expr(depth, rnd)
+        if target in UNSIGNED:
+            # A negative value converted to an unsigned type is well defined for an
+            # integer and undefined for a floating point one (6.3.1.4p1).
+            return "((%s)((%s) & 0x7fffffff))" % (target, inner)
+        return "((%s)(%s))" % (target, inner)
+    if kind < 0.60:
+        return "((%s)(%s))" % (rnd.choice(SIGNED), rnd.choice(["1.5", "2.25", "0.5", "3.0"]))
+    if depth <= 0:
+        return integer_expr(0, rnd)
+    if kind < 0.70:
+        return "(%s(%s))" % (rnd.choice(NUM_UN), value_expr(depth - 1, rnd))
+    if kind < 0.80:
+        return "(%s ? %s : %s)" % (integer_expr(depth - 1, rnd), value_expr(depth - 1, rnd), value_expr(depth - 1, rnd))
+    op = rnd.choice(NUM_BIN)
+    return "(%s %s %s)" % (value_expr(depth - 1, rnd), op, value_expr(depth - 1, rnd))
+
+
+def compound_expr(rnd, target_type):
+    """An expression a compound assignment on an object of that type can apply."""
+    if target_type in ("float", "double", "long double"):
+        return rnd.choice(NUM_COMPOUND), value_expr(2, rnd)
+    return rnd.choice(INT_COMPOUND), integer_expr(2, rnd)
+
+
+def function(name, rnd):
+    """One function: a table, four locals of random types, and expressions over
+    them mixed into the hash."""
+    lines = ["static long %s(long a, long b) {" % name,
+             "\tint table[8];",
+             "\tint i;"]
+    for i in range(8):
+        lines.append("\ttable[%d] = %d;" % (i, rnd.randint(-20, 20)))
+    names = ["c", "d", "e", "g"]
+    for name in names:
+        lines.append("\t%s %s = %s;" % (rnd.choice(TYPES), name, value_expr(2, rnd)))
+    for _ in range(6):
+        t = rnd.choice(TYPES)
+        lines.append("\t{ %s v = %s; mix((long)v); mix((long)(%s)(%s)); }" % (t, value_expr(3, rnd), t, value_expr(2, rnd)))
+    for _ in range(4):
+        t = rnd.choice(TYPES)
+        op, value = compound_expr(rnd, t)
+        lines.append("\t{ %s v = %d; v %s %s; mix((long)v); }" % (t, rnd.randint(-4, 4), op, value))
+    lines.append("\tfor (i = 0; i < 8; i++) { mix(table[i]); table[i] += (int)(a - b); }")
+    lines.append("\tfor (i = 0; i < 4; i++) { mix((long)table[i * 2] * (long)table[i * 2 + 1]); }")
+    lines.append("\tmix((long)c + (long)d);")
+    lines.append("\treturn (long)c * 3 + (long)d;")
+    lines.append("}")
+    return lines
+
+
+def program(seed):
+    rnd = random.Random(seed)
+    out = [
+        "/* Generated by test/random_programs.py from seed %d: change that, not this. */" % seed,
+        "static long hash;",
+        "static void mix(long v) { hash = (hash * 31 + v) & 0xfffffff; }",
+        "",
+        "static unsigned char arena[512];",
+        "static int arena_used;",
+        "",
+        "static void *alloc(int size) {",
+        "\tint at = (arena_used + 7) & ~7;",
+        "\tif (size <= 0 || at + size > (int)sizeof arena) return 0;",
+        "\tarena_used = at + size;",
+        "\treturn arena + at;",
+        "}",
+        "",
+        "struct point { int x; int y; long tag; };",
+        "",
+        "static struct point make_point(int x, int y) {",
+        "\tstruct point p;",
+        "\tp.x = x;",
+        "\tp.y = y;",
+        "\tp.tag = (long)x * 31 + y;",
+        "\treturn p;",
+        "}",
+        "",
+        "static long use_point(struct point p) { return p.tag * 3 + p.x - p.y; }",
+        "",
+    ]
+    for index in range(3):
+        out.extend(function("f%d" % index, rnd))
+        out.append("")
+    out.extend([
+        "int main(void) {",
+        "\tint i;",
+        "\tfor (i = 0; i < 8; i++) {",
+        "\t\tmix(f0(i, -i));",
+        "\t\tmix(f1(i * 3, i + 1));",
+        "\t\tmix(f2(i, i ^ 5));",
+        "\t}",
+        "\tint *values = alloc(4 * (int)sizeof(int));",
+        "\tif (values) {",
+        "\t\tfor (i = 0; i < 4; i++) values[i] = i * 7 - 3;",
+        "\t\tmix(values[2] + *(values + 3));",
+        "\t\tmix((long)(&values[3] - &values[0]));",
+        "\t\t*(values + 1) += 5;",
+        "\t\tmix(values[1]);",
+        "\t}",
+        "\tlong *big = alloc(3 * (int)sizeof(long));",
+        "\tif (big) {",
+        "\t\tbig[0] = 7;",
+        "\t\tbig[1] = big[0] * 3;",
+        "\t\tbig[2] = big[1] - big[0];",
+        "\t\tmix(big[2]);",
+        "\t}",
+        "\tstruct point p = make_point(3, 4);",
+        "\tmix(use_point(p));",
+        "\tstruct point q = use_point(p) > 0 ? make_point(1, 2) : p;",
+        "\tmix(use_point(q));",
+        "\tstruct point *pp = &p;",
+        "\tpp->x += 2;",
+        "\tmix(use_point(*pp));",
+        "\treturn (int)(hash % 251);",
+        "}",
+    ])
+    return "\n".join(out) + "\n"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, required=True)
+    arguments = parser.parse_args()
+    print(program(arguments.seed), end="")

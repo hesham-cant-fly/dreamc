@@ -702,17 +702,24 @@ sema_declare_parameters :: proc(s: ^Sema, declarator: NodeId, function_type: Typ
 // NULL_NODE when its outermost type is not a function.
 sema_function_declarator :: proc(s: ^Sema, declarator: NodeId) -> NodeId {
 	direct := s.ast.nodes[declarator].data.(Declarator).direct
+	found: NodeId = NULL_NODE
 	for direct != NULL_NODE {
 		#partial switch data in s.ast.nodes[direct].data {
 		case FuncDeclarator:
-			return direct
+			// The parameters of the function are those of the declarator nearest the
+			// name, so "int (*pick(int i))(int)" takes one parameter and not the one
+			// the outer declarator names for the result (6.7.5.3).
+			found = direct
+			direct = data.result
 		case ParenDeclarator:
-			return sema_function_declarator(s, data.inner)
+			direct = data.inner
+		case Declarator:
+			direct = data.direct
 		case:
-			return NULL_NODE
+			return found
 		}
 	}
-	return NULL_NODE
+	return found
 }
 
 // sema_static_assert checks _Static_assert: the condition must be a nonzero

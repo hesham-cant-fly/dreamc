@@ -908,6 +908,13 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	first_integer := hidden ? 1 : 0
 	placements := x86_call_placements(f, args, first_integer)
 	offsets, total := x86_call_layout(f, args, placements)
+	// What is being called is worked out before the arguments are placed when it is an
+	// expression of its own: working it out may be a call, which would write over the
+	// registers the arguments are put in (6.5.2.2).
+	if _, indirect := x86_call_label(f, expression.callee); indirect {
+		x86_expr(f, expression.callee)
+		x86_emit(f, "movq %%rax, -%d(%%rbp)", int(f.stack_slots[node]) - 8)
+	}
 	// The stack pointer is kept in the frame and put back after the call, and the
 	// area is taken from a sixteen byte boundary below it. The ABI wants the stack
 	// aligned at the call whatever the area holds, and an operand of an expression
@@ -935,7 +942,11 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	// A variadic callee is told how many vector registers carried arguments, so that
 	// it knows whether it has to save them; the count goes in %al (3.5.7). An
 	// indirect call takes its target in %r11 here, since %al is part of %rax.
-	target := x86_call_target(f, expression.callee)
+	target, indirect := x86_call_label(f, expression.callee)
+	if indirect {
+		x86_emit(f, "movq -%d(%%rbp), %%rax", int(f.stack_slots[node]) - 8)
+		target = "*%rax"
+	}
 	if x86_call_is_variadic(f, expression.callee) {
 		if target == "*%rax" {
 			x86_emit(f, "movq %%rax, %%r11")
@@ -1296,7 +1307,7 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, placements: []X86ArgumentPla
 // value of a function pointer, which is loaded into %rax first. The arguments are
 // already in their registers by then, so %rax is free to hold the target.
 @(private = "file")
-x86_call_target :: proc(f: ^X86, callee: NodeId) -> string {
+x86_call_label :: proc(f: ^X86, callee: NodeId) -> (label: string, indirect: bool) {
 	inner := callee
 	for {
 		#partial switch data in f.c.ast.nodes[inner].data {
@@ -1305,13 +1316,12 @@ x86_call_target :: proc(f: ^X86, callee: NodeId) -> string {
 			continue
 		case IdentExpr:
 			if x86_names_function(f, inner) {
-				return data.name
+				return data.name, false
 			}
 		}
 		break
 	}
-	x86_expr(f, callee)
-	return "*%rax"
+	return "", true
 }
 
 // x86_names_function reports whether an identifier names a function rather than

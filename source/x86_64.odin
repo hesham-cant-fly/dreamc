@@ -1215,7 +1215,12 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 		x86_scan_expression(f, data.index)
 	case CallExpr:
 		x86_reserve_return_slot(f, node)
-		f.stack_slots[node] = x86_allocate_bytes(f, 8)
+		// The stack pointer of the call, and the pointer it goes to when what is being
+		// called is an expression rather than a name.
+		f.stack_slots[node] = x86_allocate_bytes(f, 16)
+		// The thing being called may be an expression of its own, such as the call that
+		// hands back the function pointer in "pick(1)(4)" (6.5.2.2).
+		x86_scan_expression(f, data.callee)
 		for arg in ast_list(f.c.ast, data.args) {
 			x86_scan_expression(f, arg)
 		}

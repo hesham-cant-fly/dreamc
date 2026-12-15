@@ -1360,6 +1360,14 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 		for item in ast_list(f.c.ast, data.items) {
 			x86_scan_expression(f, item)
 		}
+	case InitItem:
+		// One item of an initializer list: the value it gives may hold a call, which
+		// needs the slot its result goes in before the prologue is written, and so may
+		// the index a designator names.
+		for designator in ast_list(f.c.ast, data.designators) {
+			x86_scan_expression(f, designator)
+		}
+		x86_scan_expression(f, data.value)
 	}
 }
 

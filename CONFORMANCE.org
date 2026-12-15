@@ -124,7 +124,12 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    the declaration gave, and the object lives in memory taken from the stack at
    its declaration. sizeof of the array and of a row, and the stride from one row
    to the next, are all values worked out while the program runs (6.5.3.4,
-   6.7.5.2). A parameter declared as one is still refused (see TODO.org)
+   6.7.5.2). A parameter may be one too, of one dimension or of more, with the
+   bound naming an earlier parameter: "int grid[rows][cols]" is checked again once
+   the body's parameters have their places, and an array with a fixed bound stands
+   for one whose bound is not a constant expression, so "int (*)[3]" converts to
+   "int (*)[cols]" (6.7.6.2p6, 6.7.6.3p15). test/integration/programs/
+   vla_parameters.c runs it on both targets
 ** DONE Qualified types are typed and kept on the type; code generation ignores
    the qualifiers, which is what C says they are for
 
@@ -274,11 +279,13 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    a static local and a local are placed at it by both backends, and a member
    moves the member after it and raises the record's own alignment with it. A
    declaration may not be a typedef, a bit-field, a function, a parameter or a
-   register object, and each of those is reported. Two limits: an object with
-   automatic storage duration is aligned to at most sixteen bytes, which is what
-   the stack is aligned to, so a stricter request is an error rather than a frame
-   that moves; and two alignment specifiers in one declaration keep the last one
-   rather than the strictest. See TODO.org.
+   register object, and each of those is reported. An object with automatic
+   storage duration may ask for more than the sixteen bytes the stack is aligned
+   to: the frame keeps the room and the prologue works the address out from %rbp,
+   and the slot names that address the way a variable length array's does
+   (6.7.5). Two specifiers in one declaration keep the strictest, as C asks
+   (6.7.5p5). test/integration/programs/alignas_automatic.c and alignas_strictest.c
+   check both on both targets
 ** DONE _Noreturn, which is a promise about control flow and changes no code
 ** DONE _Atomic: an object of an atomic type is read and written as one
    operation. A compound assignment and ++ or -- are a locked compare-and-exchange
@@ -672,5 +679,10 @@ names another static, and a struct that holds a long double or a complex value.
    flat list of its members, so a name is reached through it, braces group its own
    values for it, and a struct inside an anonymous union keeps its own offsets
    (6.7.2.1p13)
-** TODO The imaginary suffix on a floating constant ("2.5i", C99 6.4.4.2) is not
-   lexed, and __real__ and __imag__ are not supported
+** TODO The imaginary suffix on a floating constant ("2.5i") is not lexed. It is
+   C99 6.4.4.2p4, whose value has an imaginary type, and imaginary types are the
+   conditional feature of 6.2.5p13 that this compiler does not implement; gcc
+   accepts "2.5i" even under -std=c99 and gives it the complex type with a zero
+   real part, which is what this compiler would have to do to accept it. The two
+   GNU spellings __real__ and __imag__ are extensions rather than C99 and stay
+   unsupported

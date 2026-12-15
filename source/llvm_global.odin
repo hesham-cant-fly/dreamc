@@ -101,6 +101,14 @@ llvm_image_value :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, 
 		llvm_image_float_bits(image, type_size(types, element), at, value)
 		return
 	}
+	// A floating point constant converted to a _Bool is 0 or 1, by comparing it
+	// with zero (6.3.1.2, 6.6p6).
+	if llvm_bool(types, type_id) {
+		if value, ok := sema_constant_double(l.c.sema, node); ok {
+			llvm_image_integer(image, type_size(types, type_id), offset, value != 0 ? 1 : 0)
+			return
+		}
+	}
 	if llvm_is_float(types, type_id) {
 		value, ok := llvm_float_constant(l, node)
 		if !ok {

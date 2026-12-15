@@ -57,6 +57,18 @@ x86_int_to_double :: proc(f: ^X86, type_id: TypeId) {
 
 // x86_double_to_int converts the double in %xmm0 to an integer in %rax, of the
 // width and signedness of the type.
+// x86_double_to_bool turns the value in xmm0 into 0 or 1 by comparing it with
+// zero (6.3.1.2). A not-a-number compares unordered, which is not equal to zero,
+// so it is true.
+x86_double_to_bool :: proc(f: ^X86) {
+	x86_emit(f, "xorpd %%xmm1, %%xmm1")
+	x86_emit(f, "ucomisd %%xmm1, %%xmm0")
+	x86_emit(f, "setne %%al")
+	x86_emit(f, "setp %%dl")
+	x86_emit(f, "orb %%dl, %%al")
+	x86_emit(f, "movzbl %%al, %%eax")
+}
+
 x86_double_to_int :: proc(f: ^X86, type_id: TypeId) {
 	x86_emit(f, "cvttsd2siq %%xmm0, %%rax")
 	x86_convert(f, TYPE_LONG, type_id)
@@ -350,8 +362,19 @@ x86_float_cast :: proc(f: ^X86, from, to: TypeId) {
 			x86_long_double_to_xmm(f, to)
 			return
 		}
+		if x86_is_bool(types, to) {
+			x86_long_double_to_xmm(f, TYPE_INT)
+			x86_double_to_bool(f)
+			return
+		}
 		x86_long_double_to_xmm(f, to)
 		x86_double_to_int(f, to)
+		return
+	}
+	if x86_is_bool(types, to) {
+		// A _Bool is decided by comparing with zero, not by truncating: 0.5 is
+		// true, where the integer it truncates to is 0 (6.3.1.2).
+		x86_double_to_bool(f)
 		return
 	}
 	if from_float && to_float {

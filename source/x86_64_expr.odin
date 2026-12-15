@@ -1544,9 +1544,14 @@ x86_init_scalar_local :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: Sy
 		return
 	}
 	if x86_is_float(types, f.c.ast.nodes[init].type) {
-		// A floating point value converted to an integer truncates toward zero.
+		// A floating point value converted to an integer truncates toward zero, and
+		// one converted to a _Bool compares with zero (6.3.1.2).
 		x86_expr_as_double(f, init)
-		x86_double_to_int(f, type_id)
+		if x86_is_bool(types, type_id) {
+			x86_double_to_bool(f)
+		} else {
+			x86_double_to_int(f, type_id)
+		}
 		x86_store_local(f, type_id, symbol)
 		return
 	}
@@ -2434,6 +2439,14 @@ x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 			if !literal.imaginary && rest > 0 {
 				fmt.sbprintf(f.b, "\t.zero %d\n", rest)
 			}
+			return
+		}
+	}
+	if x86_is_bool(&f.c.pool.types, type_id) {
+		// A floating point constant converted to a _Bool is 0 or 1, by comparing it
+		// with zero (6.3.1.2, 6.6p6).
+		if folded, ok := sema_constant_double(f.c.sema, init); ok {
+			fmt.sbprintf(f.b, "\t.byte %d\n", folded != 0 ? 1 : 0)
 			return
 		}
 	}

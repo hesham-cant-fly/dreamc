@@ -25,8 +25,9 @@ import "core:strings"
 X86_SLOT :: 8
 
 // How much room the frame keeps for the long double slots that were not foreseen
-// while it was laid out.
-X86_SPARE_BYTES :: 256
+// while it was laid out. The spare area is handed out again for each statement, so
+// this is room for one statement's worth of them.
+X86_SPARE_BYTES :: 1024
 
 // The registers of the first six integer arguments, in order.
 X86_ARG_REGS := [6]string{"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"}
@@ -1412,6 +1413,11 @@ x86_statement :: proc(f: ^X86, stmt: NodeId) {
 	if stmt == NULL_NODE {
 		return
 	}
+	// The spare area holds the long double and complex temporaries of one statement.
+	// A temporary never outlives the statement that made it, so the area is handed
+	// out from the start again here; without this a function with many of them ran
+	// past the area and wrote over the rest of the frame.
+	f.spare_used = 0
 	#partial switch data in f.c.ast.nodes[stmt].data {
 	case CompoundStmt:
 		x86_compound_statement(f, data)

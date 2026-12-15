@@ -154,6 +154,16 @@
    already went in the SSE registers the ABI wants, which the gcc cross-check
    confirms in both directions, so the note that said otherwise was stale.
    test/integration/programs/complex_conversions.c runs the cases.
+** TODO A long double argument and result are the ABI's on the LLVM backend and not
+   on the x86-64 one: a gcc-built callee called from a dreamc-built main returns
+   the wrong value, and so does a gcc-built caller calling a dreamc-built callee
+   (probe: lhalf(3.0L), lsum(1.5L, 2.5L), lmix(1, 2.5, 3.0L), and a third through
+   lhalf and back). The argument itself is placed right - the value goes at 0(%rsp)
+   and the callee reads it at 16(%rbp), which is what gcc does - so what is wrong
+   is the result: dreamc's caller reads it from %xmm0 and %rax, where the ABI puts
+   an x87 value in st(0), so the call has to end with fstpt into the call's slot.
+   The callee's own return path and the va_arg of a long double need the same
+   audit at the same time.
 ** NEXT What CONFORMANCE.org still marks open after that: nothing else in the
    initialization rules. ("3[arr]" works now, and so do the two headers C11 4p6
    adds to the freestanding set.)

@@ -1631,7 +1631,12 @@ x86_return :: proc(f: ^X86, statement: ReturnStmt) {
 		// (6.8.6.4p3), so an int handed back from a double function arrives as a
 		// double rather than as a count in %rax.
 		value_type := f.c.ast.nodes[statement.value].type
-		if f.result_type != TYPE_NONE && value_type != f.result_type {
+		if x86_is_long_double(&f.c.pool.types, f.result_type) {
+			// A long double comes back on the x87 stack, so the value is brought to
+			// that type and left there as the object it lives in (3.2.3).
+			x86_long_double_operand(f, statement.value)
+			x86_emit(f, "fldt (%%rax)")
+		} else if f.result_type != TYPE_NONE && value_type != f.result_type {
 			if x86_is_bool(&f.c.pool.types, f.result_type) {
 				// A _Bool is 1 for any value that is not zero, whatever the kind
 				// of value it came from (6.3.1.2).

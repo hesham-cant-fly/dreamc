@@ -68,14 +68,18 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    dreamc in both directions, for a pair of ints, a struct of two doubles, a struct
    of an int and a double, a struct of three longs, and a pair followed by a struct
    of doubles after six integer arguments, on both targets.
-** TODO An aggregate argument of a call that is not variadic, and an aggregate a
-   function hands back, are not the ABI's yet. LLVM spreads a struct argument over
-   integer registers whatever the ABI says, which a call to a gcc-built function
-   would see differently, and the x86-64 backend hands back a struct of the vector
-   class in %rax and %rdx where the ABI wants %xmm0 and %xmm1. Measured against gcc
-   in both directions: a pair of ints and a struct of three longs go over correctly
-   as variadic arguments and not as plain ones, and a function returning a pair
-   works from the x86-64 backend to gcc but not back.
+** DONE An aggregate argument of a call that is not variadic, and an aggregate a
+   function hands back, follow the ABI on both backends. An argument is coerced on
+   LLVM as well as on x86-64 rather than left to LLVM's own lowering, which spreads
+   a struct over integer registers; a result of two eightbytes or less comes back in
+   the register of each eightbyte's class (%rax/%rdx or %xmm0/%xmm1), and a bigger
+   one through the pointer the caller passes first, which on LLVM is an sret
+   argument. An eightbyte that holds a float and a member that is not one is an
+   integer eightbyte, since the ABI hands over its bits. Checked by linking gcc
+   against dreamc in both directions on both targets for a pair of ints, an int and
+   a double in each order, two doubles, two floats, a float and an int, twelve
+   bytes, a single byte, and structs of three longs, three doubles and a mixed
+   three, both as arguments and as results.
 ** DONE Trigraphs (??=, ??/, ??', ??(, ??), ??!, ??<, ??>, ??-) are not replaced,
    which is what gcc and clang do unless they are asked for them. C99 5.2.1.1
    requires them, so this is a deviation from the letter of the standard.
@@ -186,17 +190,16 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    arrays and structs, and string literals
 ** DONE Local initializers, braced initializers of arrays and structs
 ** DONE Floating point: float and double arithmetic, comparisons, conversions to
-   and from integers, float parameters and float returns (held as a double
-   throughout, so a float return is a double in xmm0; every function here is
-   compiled by this compiler, so the two sides agree)
+   and from integers, float parameters and float returns (an expression of type
+   float is kept as a double, and a float is rounded on the way into a parameter,
+   out of a return and into a call's result, so a function built by gcc and one
+   built here hand a float over to each other unchanged)
 ** DONE Hexadecimal floating constants are turned into their value: the
    significand is read in hex and the exponent after 'p' scales it
 ** DONE structs passed and returned by value: an aggregate of two eightbytes or
-   less goes in integer registers (and comes back in %rax and %rdx), a bigger one
-   goes on the stack (and comes back in an object the caller names, its address
-   in %rdi). The ABI would put a float-only struct in the SSE registers; this
-   backend moves every eightbyte in an integer register instead, which both
-   sides of a call built here agree on
+   less goes in the register of each eightbyte's class (and comes back the same
+   way), a bigger one goes on the stack (and comes back in an object the caller
+   names, its address in %rdi)
 ** DONE Bit-fields: read with a shift and a sign extension from the field's width,
    written with a read-modify-write of the storage unit the fields share
 ** DONE Function pointers: a pointer to a function, &f, and a call through one

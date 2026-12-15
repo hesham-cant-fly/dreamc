@@ -589,3 +589,36 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    are resolved against the parameters the body declares, the stride between rows
    is a value, and a fixed bound converts to one that is not a constant expression
    (6.7.6.2p6, 6.7.6.3p15)
+
+* Second pass over 6.5, 6.8 and 6.10
+   The rule by rule audit of the sections that had not been walked found these,
+   each fixed with a program in test/integration/programs that runs on both
+   backends: expression_rules.c, statement_rules.c and preprocessor_rules.c.
+** DONE A pointer difference is a count of elements when the right side is an array
+   that decayed to a pointer, which the x86-64 backend did not divide at all: "p -
+   arr" gave the distance in bytes (6.5.6p9)
+** DONE A conditional with a null pointer constant beside a pointer has the pointer
+   type, and the constant is converted to it: "flag ? &x : 0" was reported as two
+   different types (6.5.15p6)
+** DONE A conditional whose sides are structs is a struct: the x86-64 backend
+   refused the address of the result, and the LLVM backend built it as the type of
+   the side written first (6.5.15)
+** DONE "++" and "--" of a float step by one of its kind: the x86-64 backend added
+   one to the bits, and the LLVM backend applied the sign of a "--" twice, for a
+   pointer too (6.5.2.4)
+** DONE A pointer to an array is not read out of: "*(*(grid + 1) + 1)" loaded eight
+   bytes of the sub-array instead of standing for its address (6.3.2.1)
+** DONE A floating constant may be the operand of a cast in an integer constant
+   expression, so "enum { A = (int)3.9 }" is one (6.6p6)
+** DONE A function declared inside a block is a declaration: the LLVM backend built
+   an object for it and took the compiler down (6.2.2p4)
+** DONE A case label past thirty two bits: the x86-64 backend compared it with an
+   immediate that the instruction cannot take, which the assembler rejected
+   (6.8.4.2)
+** DONE A case label inside a block of the switch body, and a switch that owns the
+   statement after it (6.8.4.2)
+** DONE A compound assignment steps a pointer by whole elements, which the x86-64
+   backend did not scale (6.5.14, 6.5.6)
+** DONE The macro rules a program can check: a name inside its own expansion, # and
+   ##, an empty argument, a comma inside parentheses as one argument, __VA_ARGS__,
+   and defined without parentheses (6.10.3)

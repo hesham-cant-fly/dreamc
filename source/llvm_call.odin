@@ -21,7 +21,7 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValu
 	made, callee := llvm_call_target(l, expression.callee, function_type)
 	type_id := l.c.ast.nodes[node].type
 	result := llvm_abi_result(l, type_id)
-	values, copies := llvm_call_arguments(l, function_type, ast_list(l.c.ast, expression.args))
+	values, copies := llvm_call_arguments(l, function_type, ast_list(l.c.ast, expression.args), result.memory)
 	pointer: llvm.LLVMValueRef
 	if result.memory {
 		// The object the result goes into is the first argument, and the call itself
@@ -91,9 +91,10 @@ LlvmCopy :: struct {
 
 // llvm_call_arguments converts the arguments of a call and hands back the values to
 // pass, in order, with the ones that are a copy in the area of the call.
-llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeId) -> (values: [dynamic]llvm.LLVMValueRef, copies: [dynamic]LlvmCopy) {
+llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeId, result_memory: bool) -> (values: [dynamic]llvm.LLVMValueRef, copies: [dynamic]LlvmCopy) {
 	types := &l.c.pool.types
 	params := types_params(types, function_type)
+	registers := llvm_abi_registers(result_memory)
 	values = make([dynamic]llvm.LLVMValueRef, 0, len(args), context.temp_allocator)
 	copies = make([dynamic]LlvmCopy, 0, 0, context.temp_allocator)
 	for arg, index in args {
@@ -101,7 +102,7 @@ llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeI
 		arg_type := l.c.ast.nodes[arg].type
 		if index < len(params) && params[index] != TYPE_NONE {
 			value = llvm_convert(l, value, arg_type, params[index])
-			if copied, ok := llvm_abi_argument(l, value, llvm_abi_param(l, params[index]), &values); ok {
+			if copied, ok := llvm_abi_argument(l, value, llvm_abi_take(l, params[index], &registers), &values); ok {
 				if copied {
 					append(&copies, LlvmCopy{index = len(values) - 1, type_id = type_strip_atomic(types, params[index])})
 				}
@@ -116,7 +117,7 @@ llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeI
 		// with it (3.5.7); LLVM would spread a struct of two ints over two integer
 		// registers instead, and the callee would read a different place.
 		if function_type.is_variadic {
-			if copied, ok := llvm_abi_argument(l, value, llvm_abi_param(l, arg_type), &values); ok {
+			if copied, ok := llvm_abi_argument(l, value, llvm_abi_take(l, arg_type, &registers), &values); ok {
 				if copied {
 					append(&copies, LlvmCopy{index = len(values) - 1, type_id = type_strip_atomic(types, arg_type)})
 				}

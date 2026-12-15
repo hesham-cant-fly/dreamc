@@ -35,6 +35,61 @@ llvm_abi_param :: proc(l: ^Llvm, type_id: TypeId) -> LlvmAbiParam {
 	return LlvmAbiParam{type_id = value, count = count, floating = floating}
 }
 
+// LlvmAbiRegisters is how many of the registers an argument can arrive in are
+// still free: six integer ones and eight vector ones (3.2.3).
+LlvmAbiRegisters :: struct {
+	integers: int,
+	floats:   int,
+}
+
+// llvm_abi_registers is where the count of the registers of a parameter list
+// starts. A result that comes back through a pointer takes the first integer one.
+llvm_abi_registers :: proc(result_memory: bool) -> LlvmAbiRegisters {
+	return LlvmAbiRegisters{integers = result_memory ? 5 : 6, floats = 8}
+}
+
+// llvm_abi_take describes one parameter of a list and takes the registers it needs
+// from what is left. An aggregate of two eightbytes or less arrives in registers
+// only when every eightbyte of it has one of its class free: one that would
+// straddle the last register and the area of the call goes into the area whole,
+// which is what gcc does and what a callee built by gcc reads (3.2.3). A value of
+// one class of its own past the last register goes into the area by itself, which
+// is LLVM's own business.
+llvm_abi_take :: proc(l: ^Llvm, type_id: TypeId, registers: ^LlvmAbiRegisters) -> LlvmAbiParam {
+	param := llvm_abi_param(l, type_id)
+	if param.memory {
+		return param
+	}
+	if param.count == 0 {
+		types := &l.c.pool.types
+		if float, is_float := types_get(types, types_unqualified(types, type_strip_atomic(types, type_id))).data.(FloatType); is_float {
+			// A long double is class X87, which goes in the area of the call.
+			if float.kind != .LongDouble && registers.floats > 0 {
+				registers.floats -= 1
+			}
+			return param
+		}
+		if registers.integers > 0 {
+			registers.integers -= 1
+		}
+		return param
+	}
+	integers, floats := 0, 0
+	for k in 0 ..< param.count {
+		if param.floating[k] {
+			floats += 1
+		} else {
+			integers += 1
+		}
+	}
+	if integers > registers.integers || floats > registers.floats {
+		return LlvmAbiParam{type_id = param.type_id, memory = true}
+	}
+	registers.integers -= integers
+	registers.floats -= floats
+	return param
+}
+
 // llvm_abi_types adds the LLVM type of each value the ABI hands over for one
 // parameter.
 llvm_abi_types :: proc(l: ^Llvm, param: LlvmAbiParam, out: ^[dynamic]llvm.LLVMTypeRef) {

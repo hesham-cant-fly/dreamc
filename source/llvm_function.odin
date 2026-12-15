@@ -102,6 +102,8 @@ llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> llvm.LLVMTypeRe
 	defer delete(declarators)
 	llvm_parameter_declarators(l, function.declarator, &declarators)
 	old_style := llvm_definition_is_old_style(l, function)
+	result := llvm_abi_result(l, function_result_type(types, l.c.sema.symbols[symbol].type))
+	registers := llvm_abi_registers(result.memory)
 	param_types := make([dynamic]llvm.LLVMTypeRef, context.temp_allocator)
 	for declarator in declarators {
 		param_symbol := llvm_parameter_symbol(l, declarator)
@@ -119,9 +121,8 @@ llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> llvm.LLVMTypeRe
 				type_id = TYPE_DOUBLE
 			}
 		}
-		llvm_abi_types(l, llvm_abi_param(l, type_id), &param_types)
+		llvm_abi_types(l, llvm_abi_take(l, type_id, &registers), &param_types)
 	}
-	result := llvm_abi_result(l, function_result_type(types, l.c.sema.symbols[symbol].type))
 	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
 	if result.memory {
 		// The result comes back through a pointer the caller passes first.
@@ -169,6 +170,7 @@ llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
 	// place in the parameter list is not the place in the declaration list. A result
 	// the caller passes a pointer for takes the first place of all.
 	at: u32 = l.result.memory ? 1 : 0
+	registers := llvm_abi_registers(l.result.memory)
 	for declarator in declarators {
 		symbol := llvm_parameter_symbol(l, declarator)
 		if symbol == NO_SYMBOL {
@@ -176,7 +178,7 @@ llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
 		}
 		type_id := l.c.sema.symbols[symbol].type
 		if !old_style {
-			param := llvm_abi_param(l, type_id)
+			param := llvm_abi_take(l, type_id, &registers)
 			if param.count > 0 || param.memory {
 				l.values[symbol] = llvm_abi_rebuild(l, param, at)
 				llvm_abi_mark(l, l.function, param, at)

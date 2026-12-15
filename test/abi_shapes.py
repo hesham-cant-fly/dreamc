@@ -14,13 +14,14 @@ All four answers must agree. The middle two are the ones that matter: an argumen
 that one compiler places differently from the other changes the answer only when
 the caller and the callee come from different compilers.
 
-Known open: four of two hundred shapes still disagree, all of them in the
-dreamc-caller direction, so dreamc writes the argument area somewhere gcc's callee
-does not look. The shortest is
-complex-double-two-doubles-long-two-doubles-int-double-int-complex-double-double.
-The thirteen that failed the first run, including every one in the dreamc-callee
-direction, were a long double parameter spilling through %rcx, which still held
-the fourth integer argument.
+Every shape of the two hundred agrees four ways. The thirteen that failed the
+first run, including every one in the dreamc-callee direction, were a long double
+parameter spilling through %rcx, which still held the fourth integer argument. The
+four that failed after that, all of them in the dreamc-caller direction, were an
+aggregate argument of two eightbytes that did not fit in the registers still free:
+it was handed over as two values, so the first eightbyte took the last register
+and the rest went into the area of the call, where a callee built by gcc reads
+both eightbytes of the object.
 
 Usage:
   abi_shapes.py --count 100          check a hundred shapes from the seed

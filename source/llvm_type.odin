@@ -137,14 +137,15 @@ llvm_function_type :: proc(l: ^Llvm, data: FunctionType) -> llvm.LLVMTypeRef {
 	types := &l.c.pool.types
 	params := types_params(types, data)
 	made := make([dynamic]llvm.LLVMTypeRef, 0, len(params), context.temp_allocator)
-	for param in params {
-		// An aggregate goes over the way the ABI hands one over, which is not how
-		// LLVM would pass the struct itself (source/llvm_abi.odin).
-		llvm_abi_types(l, llvm_abi_param(l, param), &made)
-	}
 	// An aggregate bigger than two eightbytes comes back through a pointer the
 	// caller passes, which is the first parameter (3.2.3).
 	result := llvm_abi_result(l, data.result)
+	registers := llvm_abi_registers(result.memory)
+	for param in params {
+		// An aggregate goes over the way the ABI hands one over, which is not how
+		// LLVM would pass the struct itself (source/llvm_abi.odin).
+		llvm_abi_types(l, llvm_abi_take(l, param, &registers), &made)
+	}
 	if result.memory {
 		first := make([]llvm.LLVMTypeRef, len(made) + 1, context.temp_allocator)
 		first[0] = llvm.LLVMPointerTypeInContext(l.ctx, 0)

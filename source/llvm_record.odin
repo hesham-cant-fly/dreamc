@@ -51,7 +51,11 @@ llvm_alignment_member :: proc(l: ^Llvm, align: u64) -> llvm.LLVMTypeRef {
 
 // llvm_struct_members walks the fields of a struct in order, adding padding up
 // to each member's offset and the member itself. A run of bit-fields that share
-// a storage unit is one integer member of the unit's size.
+// a storage unit is one member of the bytes the run uses, which is narrower than
+// the unit when the fields do not fill it: an LLVM member cannot overlap
+// another, and the next member of the struct starts in the unit's remaining
+// bytes. The member is an array of bytes and not an integer, because an integer
+// of three bytes would be aligned to four and push the members after it along.
 llvm_struct_members :: proc(l: ^Llvm, record_type: RecordType, layout: Layout, members: ^[dynamic]llvm.LLVMTypeRef) {
 	types := &l.c.pool.types
 	fields := types_fields(types, record_type)
@@ -59,14 +63,14 @@ llvm_struct_members :: proc(l: ^Llvm, record_type: RecordType, layout: Layout, m
 	for field, index in fields {
 		if field.bit_width >= 0 {
 			unit := bit_field_layout(types, record_type, index)
-			if unit.byte_offset < cursor {
-				// Another field of the same storage unit already described it.
+			start := unit.byte_offset + unit.span_start
+			if start < cursor || unit.span_size == 0 {
+				// Another field of the same run already described its bytes.
 				continue
 			}
-			cursor = llvm_add_padding(l, cursor, unit.byte_offset, members)
-			unit_size := type_size(types, field.type)
-			append(members, llvm_int_type(l, unit_size))
-			cursor += unit_size
+			cursor = llvm_add_padding(l, cursor, start, members)
+			append(members, llvm.LLVMArrayType2(llvm_int_type(l, 1), unit.span_size))
+			cursor += unit.span_size
 			continue
 		}
 		offset := field_offset(types, record_type, index)

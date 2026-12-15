@@ -1387,7 +1387,237 @@ static long where_fields_s_16(void) {
 	return (long)((char *)&v.tail - (char *)&v) * 100 + (long)sizeof(struct fields_s_16);
 }
 
+// A run of bit-fields that does not fill its storage unit leaves bytes that
+// another member of the struct takes. The run's bytes and the member's are
+// separate members of the type, so a static object and a returned one have to
+// place both the same way the C layout does (6.7.2.1).
+
+struct shared_unit_member {
+	unsigned int before : 3;
+	unsigned int f : 5;
+	char c;
+	int tail;
+};
+static struct shared_unit_member g_shared_unit_member = {5, 17, 3, 42};
+static struct shared_unit_member give_shared_unit_member(void) { return g_shared_unit_member; }
+
+struct shared_after_byte {
+	char c;
+	unsigned int f : 3;
+	int tail;
+};
+static struct shared_after_byte g_shared_after_byte = {3, 5, 42};
+static struct shared_after_byte give_shared_after_byte(void) { return g_shared_after_byte; }
+
+struct shared_three_bytes {
+	unsigned int before : 3;
+	unsigned int f : 10;
+	unsigned int after : 4;
+	int tail;
+};
+static struct shared_three_bytes g_shared_three_bytes = {5, 517, 9, 42};
+static struct shared_three_bytes give_shared_three_bytes(void) { return g_shared_three_bytes; }
+
+struct shared_span_at_byte {
+	char c;
+	unsigned int f : 16;
+	char d;
+};
+static struct shared_span_at_byte g_shared_span_at_byte = {3, 4660, 7};
+static struct shared_span_at_byte give_shared_span_at_byte(void) { return g_shared_span_at_byte; }
+
+struct shared_full_unit {
+	unsigned int a : 1;
+	unsigned int b : 1;
+	unsigned int c : 6;
+	char t;
+};
+static struct shared_full_unit g_shared_full_unit = {1, 0, 37, 9};
+static struct shared_full_unit give_shared_full_unit(void) { return g_shared_full_unit; }
+
+static long shared_unit_member(void) {
+	struct shared_unit_member v = g_shared_unit_member;
+	long sum = 0;
+	sum = sum * 10 + (long)v.f;
+	sum = sum * 10 + (long)v.before;
+	sum = sum * 10 + (long)v.c;
+	sum = sum * 10 + (long)v.tail;
+	// The same members of the static object itself.
+	sum = sum * 10 + (long)g_shared_unit_member.f;
+	sum = sum * 10 + (long)g_shared_unit_member.before;
+	sum = sum * 10 + (long)g_shared_unit_member.c;
+	sum = sum * 10 + (long)g_shared_unit_member.tail;
+	return sum;
+}
+static long returned_unit_member(void) {
+	struct shared_unit_member w = give_shared_unit_member();
+	long sum = 0;
+	sum = sum * 10 + (long)w.f;
+	sum = sum * 10 + (long)w.before;
+	sum = sum * 10 + (long)w.c;
+	sum = sum * 10 + (long)w.tail;
+	return sum;
+}
+static long where_shared_unit_member(void) {
+	struct shared_unit_member v;
+	long sum = (long)sizeof(struct shared_unit_member) * 1000;
+	sum += (long)((char *)&v.c - (char *)&v);
+	sum += (long)((char *)&v.tail - (char *)&v);
+	// Every byte of the static object, read as bytes.
+	unsigned char *bytes = (unsigned char *)&g_shared_unit_member;
+	int i;
+	for (i = 0; i < (int)sizeof(struct shared_unit_member); i++) sum += (long)bytes[i];
+	return sum;
+}
+
+static long shared_after_byte(void) {
+	struct shared_after_byte v = g_shared_after_byte;
+	long sum = 0;
+	sum = sum * 10 + (long)v.c;
+	sum = sum * 10 + (long)v.f;
+	sum = sum * 10 + (long)v.tail;
+	// The same members of the static object itself.
+	sum = sum * 10 + (long)g_shared_after_byte.c;
+	sum = sum * 10 + (long)g_shared_after_byte.f;
+	sum = sum * 10 + (long)g_shared_after_byte.tail;
+	return sum;
+}
+static long returned_after_byte(void) {
+	struct shared_after_byte w = give_shared_after_byte();
+	long sum = 0;
+	sum = sum * 10 + (long)w.c;
+	sum = sum * 10 + (long)w.f;
+	sum = sum * 10 + (long)w.tail;
+	return sum;
+}
+static long where_shared_after_byte(void) {
+	struct shared_after_byte v;
+	long sum = (long)sizeof(struct shared_after_byte) * 1000;
+	sum += (long)((char *)&v.c - (char *)&v);
+	sum += (long)((char *)&v.tail - (char *)&v);
+	// Every byte of the static object, read as bytes.
+	unsigned char *bytes = (unsigned char *)&g_shared_after_byte;
+	int i;
+	for (i = 0; i < (int)sizeof(struct shared_after_byte); i++) sum += (long)bytes[i];
+	return sum;
+}
+
+static long shared_three_bytes(void) {
+	struct shared_three_bytes v = g_shared_three_bytes;
+	long sum = 0;
+	sum = sum * 10 + (long)v.before;
+	sum = sum * 10 + (long)v.f;
+	sum = sum * 10 + (long)v.after;
+	sum = sum * 10 + (long)v.tail;
+	// The same members of the static object itself.
+	sum = sum * 10 + (long)g_shared_three_bytes.before;
+	sum = sum * 10 + (long)g_shared_three_bytes.f;
+	sum = sum * 10 + (long)g_shared_three_bytes.after;
+	sum = sum * 10 + (long)g_shared_three_bytes.tail;
+	return sum;
+}
+static long returned_three_bytes(void) {
+	struct shared_three_bytes w = give_shared_three_bytes();
+	long sum = 0;
+	sum = sum * 10 + (long)w.before;
+	sum = sum * 10 + (long)w.f;
+	sum = sum * 10 + (long)w.after;
+	sum = sum * 10 + (long)w.tail;
+	return sum;
+}
+static long where_shared_three_bytes(void) {
+	struct shared_three_bytes v;
+	long sum = (long)sizeof(struct shared_three_bytes) * 1000;
+	sum += (long)((char *)&v.tail - (char *)&v);
+	// Every byte of the static object, read as bytes.
+	unsigned char *bytes = (unsigned char *)&g_shared_three_bytes;
+	int i;
+	for (i = 0; i < (int)sizeof(struct shared_three_bytes); i++) sum += (long)bytes[i];
+	return sum;
+}
+
+static long shared_span_at_byte(void) {
+	struct shared_span_at_byte v = g_shared_span_at_byte;
+	long sum = 0;
+	sum = sum * 10 + (long)v.c;
+	sum = sum * 10 + (long)v.f;
+	sum = sum * 10 + (long)v.d;
+	// The same members of the static object itself.
+	sum = sum * 10 + (long)g_shared_span_at_byte.c;
+	sum = sum * 10 + (long)g_shared_span_at_byte.f;
+	sum = sum * 10 + (long)g_shared_span_at_byte.d;
+	return sum;
+}
+static long returned_span_at_byte(void) {
+	struct shared_span_at_byte w = give_shared_span_at_byte();
+	long sum = 0;
+	sum = sum * 10 + (long)w.c;
+	sum = sum * 10 + (long)w.f;
+	sum = sum * 10 + (long)w.d;
+	return sum;
+}
+static long where_shared_span_at_byte(void) {
+	struct shared_span_at_byte v;
+	long sum = (long)sizeof(struct shared_span_at_byte) * 1000;
+	sum += (long)((char *)&v.c - (char *)&v);
+	sum += (long)((char *)&v.d - (char *)&v);
+	// Every byte of the static object, read as bytes.
+	unsigned char *bytes = (unsigned char *)&g_shared_span_at_byte;
+	int i;
+	for (i = 0; i < (int)sizeof(struct shared_span_at_byte); i++) sum += (long)bytes[i];
+	return sum;
+}
+
+static long shared_full_unit(void) {
+	struct shared_full_unit v = g_shared_full_unit;
+	long sum = 0;
+	sum = sum * 10 + (long)v.a;
+	sum = sum * 10 + (long)v.b;
+	sum = sum * 10 + (long)v.c;
+	sum = sum * 10 + (long)v.t;
+	// The same members of the static object itself.
+	sum = sum * 10 + (long)g_shared_full_unit.a;
+	sum = sum * 10 + (long)g_shared_full_unit.b;
+	sum = sum * 10 + (long)g_shared_full_unit.c;
+	sum = sum * 10 + (long)g_shared_full_unit.t;
+	return sum;
+}
+static long returned_full_unit(void) {
+	struct shared_full_unit w = give_shared_full_unit();
+	long sum = 0;
+	sum = sum * 10 + (long)w.a;
+	sum = sum * 10 + (long)w.b;
+	sum = sum * 10 + (long)w.c;
+	sum = sum * 10 + (long)w.t;
+	return sum;
+}
+static long where_shared_full_unit(void) {
+	struct shared_full_unit v;
+	long sum = (long)sizeof(struct shared_full_unit) * 1000;
+	sum += (long)((char *)&v.t - (char *)&v);
+	// Every byte of the static object, read as bytes.
+	unsigned char *bytes = (unsigned char *)&g_shared_full_unit;
+	int i;
+	for (i = 0; i < (int)sizeof(struct shared_full_unit); i++) sum += (long)bytes[i];
+	return sum;
+}
+
 int main(void) {
+	mix(shared_unit_member());
+	mix(returned_unit_member());
+	mix(where_shared_unit_member());
+	mix(shared_after_byte());
+	mix(returned_after_byte());
+	mix(where_shared_after_byte());
+	mix(shared_three_bytes());
+	mix(returned_three_bytes());
+	mix(where_shared_three_bytes());
+	mix(shared_span_at_byte());
+	mix(returned_span_at_byte());
+	mix(where_shared_span_at_byte());
+	mix(shared_full_unit());
+	mix(returned_full_unit());
+	mix(where_shared_full_unit());
 	mix(check_fields_u_1());
 	mix(cut_fields_u_1());
 	mix(start_fields_u_1());

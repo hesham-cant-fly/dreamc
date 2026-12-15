@@ -126,7 +126,9 @@ llvm_int_type :: proc(l: ^Llvm, size: u64) -> llvm.LLVMTypeRef {
 	case 4:
 		return llvm.LLVMInt32TypeInContext(l.ctx)
 	case:
-		return llvm.LLVMInt64TypeInContext(l.ctx)
+		// A run of bit-fields can be any number of bytes long, so the rest of the
+		// widths come from their bit count.
+		return llvm.LLVMIntTypeInContext(l.ctx, u32(size * 8))
 	}
 }
 

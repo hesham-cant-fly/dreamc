@@ -178,7 +178,10 @@ llvm_bit_field_place :: proc(l: ^Llvm, node: NodeId) -> (place: BitFieldPlace, o
 	record := types_get(types, types_unqualified(types, type_strip_atomic(types, object_type))).data.(RecordType)
 	unit := bit_field_layout(types, record, llvm_member_index(l, object_type, member.name))
 	return BitFieldPlace {
-		unit_size = type_size(types, field.type),
+		// The bytes read are the run's, not the whole storage unit's: a member of
+		// the struct can sit in the unit's unused bytes, and the run is the part
+		// the field's bits are in.
+		unit_size = unit.span_start + unit.span_size,
 		bit_offset = unit.bit_offset,
 		width = unit.width,
 		signed = llvm_signed(types, field.type),
@@ -223,7 +226,16 @@ llvm_load_bit_field_at :: proc(l: ^Llvm, node: NodeId, address: llvm.LLVMValueRe
 			shifted = llvm.LLVMBuildLShr(l.builder, wide, llvm.LLVMConstInt(unit_type, shift, 0), "")
 		}
 	}
-	return llvm_convert(l, shifted, field_type_of(l, node), l.c.ast.nodes[node].type)
+	// The value came out of the run's own width, which can be narrower than the
+	// field's type, so it is extended by the field's signedness.
+	to := llvm_type(l, l.c.ast.nodes[node].type)
+	if llvm.LLVMTypeOf(shifted) == to {
+		return shifted
+	}
+	if place.signed {
+		return llvm.LLVMBuildSExt(l.builder, shifted, to, "")
+	}
+	return llvm.LLVMBuildZExt(l.builder, shifted, to, "")
 }
 
 // llvm_store_bit_field writes the value of a bit-field.

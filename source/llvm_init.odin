@@ -191,7 +191,7 @@ llvm_init_list :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, in
 llvm_init_bit_field :: proc(l: ^Llvm, value: NodeId, field_type: TypeId, address: llvm.LLVMValueRef, bits: BitField) {
 	types := &l.c.pool.types
 	place := BitFieldPlace {
-		unit_size  = type_size(types, field_type),
+		unit_size  = bits.span_start + bits.span_size,
 		bit_offset = bits.bit_offset,
 		width      = bits.width,
 		signed     = llvm_signed(types, field_type),

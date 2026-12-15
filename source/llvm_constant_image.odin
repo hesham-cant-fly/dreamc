@@ -57,13 +57,13 @@ llvm_record_constant :: proc(l: ^Llvm, record_type: RecordType, offset: u64, ima
 	for field, index in types_fields(types, record_type) {
 		if field.bit_width >= 0 {
 			unit := bit_field_layout(types, record_type, index)
-			if unit.byte_offset < cursor {
+			start := unit.byte_offset + unit.span_start
+			if start < cursor || unit.span_size == 0 {
 				continue
 			}
-			llvm_constant_padding(l, cursor, unit.byte_offset, &values)
-			unit_size := type_size(types, field.type)
-			append(&values, llvm.LLVMConstInt(llvm_int_type(l, unit_size), llvm_image_read(image, offset + unit.byte_offset, unit_size), 0))
-			cursor = unit.byte_offset + unit_size
+			llvm_constant_padding(l, cursor, start, &values)
+			append(&values, llvm_byte_array_constant(l, offset + start, unit.span_size, image))
+			cursor = start + unit.span_size
 			continue
 		}
 		at := field_offset(types, record_type, index)
@@ -73,6 +73,17 @@ llvm_record_constant :: proc(l: ^Llvm, record_type: RecordType, offset: u64, ima
 	}
 	llvm_constant_padding(l, cursor, layout.size, &values)
 	return llvm.LLVMConstStructInContext(l.ctx, raw_data(values), u32(len(values)), 0)
+}
+
+// llvm_byte_array_constant is the bytes at an offset as the array member a run of
+// bit-fields is described by.
+llvm_byte_array_constant :: proc(l: ^Llvm, offset, size: u64, image: ^Image) -> llvm.LLVMValueRef {
+	byte := llvm_int_type(l, 1)
+	bytes := make([]llvm.LLVMValueRef, size, context.temp_allocator)
+	for index in u64(0) ..< size {
+		bytes[index] = llvm.LLVMConstInt(byte, llvm_image_read(image, offset + index, 1), 0)
+	}
+	return llvm.LLVMConstArray2(byte, raw_data(bytes), size)
 }
 
 // llvm_constant_padding adds the zero of the padding member between two members.

@@ -186,6 +186,12 @@ BitField :: struct {
 	byte_offset: u64,
 	bit_offset:  u64,
 	width:       u64,
+	// The bytes the field's run of bit-fields uses, from the byte the run starts
+	// in: span_start bytes into the storage unit, span_size bytes long. A run is
+	// narrower than its storage unit whenever the fields in it do not use every
+	// bit, and another member may then sit in the unit's remaining bytes.
+	span_start: u64,
+	span_size:  u64,
 }
 
 // bit_field_mask is the bits a field of this width covers.
@@ -196,10 +202,54 @@ bit_field_mask :: proc(width: u64) -> u64 {
 	return (u64(1) << width) - 1
 }
 
-// bit_field_layout finds the storage unit of a bit-field member and the bit it
-// starts at. Fields that share a unit share its bytes and are told apart by the
-// bit offset, which is what reading or writing one of them needs.
+// bit_field_layout finds the storage unit of a bit-field member, the bit it
+// starts at, and the bytes of the run of bit-fields it belongs to. Fields that
+// share a unit share its bytes and are told apart by the bit offset, which is
+// what reading or writing one of them needs.
 bit_field_layout :: proc(types: ^Types, record: RecordType, index: int) -> BitField {
+	return bit_field_run(types, record, index, bit_field_raw(types, record, index))
+}
+
+// bit_field_run is the bytes a run of bit-fields uses: from the first byte any
+// field of the run touches to the last. The run starts at the unit and ends at
+// the byte after its highest used bit, so it is the unit's size only when the
+// fields fill it.
+bit_field_run :: proc(types: ^Types, record: RecordType, index: int, field_bits: BitField) -> BitField {
+	bits := field_bits
+	fields := types_fields(types, record)
+	if index < 0 || index >= len(fields) {
+		return bits
+	}
+	if types_record(types, record).kind == .Union {
+		// Every member of a union starts at its first byte (6.7.2.1), so the run
+		// covers the member's own type.
+		bits.span_start = 0
+		bits.span_size = type_size(types, fields[index].type)
+		return bits
+	}
+	start := bits.bit_offset / 8
+	end := start + (bits.bit_offset % 8 + bits.width + 7) / 8
+	for field, i in fields {
+		if i == index || field.bit_width < 0 {
+			continue
+		}
+		other := bit_field_raw(types, record, i)
+		if other.byte_offset != bits.byte_offset {
+			continue
+		}
+		other_start := other.bit_offset / 8
+		other_end := other_start + (other.bit_offset % 8 + other.width + 7) / 8
+		start = min(start, other_start)
+		end = max(end, other_end)
+	}
+	bits.span_start = start
+	bits.span_size = end - start
+	return bits
+}
+
+// bit_field_raw finds the storage unit of a bit-field member and the bit it
+// starts at, without the run's bytes.
+bit_field_raw :: proc(types: ^Types, record: RecordType, index: int) -> BitField {
 	fields := types_fields(types, record)
 	// Every bit-field of a union starts at bit 0 of the union (6.7.2.1).
 	if types_record(types, record).kind == .Union {

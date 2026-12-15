@@ -159,8 +159,11 @@ sema_check :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) -> boo
 sema_run :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) -> bool {
 	sema_init(s, ast, pool, diags)
 	unit := ast.nodes[ast.root].data.(TranslationUnit)
-	for decl in ast_list(ast, unit.decls) {
-		sema_external_declaration(s, decl)
+	// The declarations are read one at a time by index rather than through a slice:
+	// checking one can add nodes, adding a node can move the list array, and a slice
+	// taken before that would then name whatever moved into its place.
+	for index in 0 ..< unit.decls.count {
+		sema_external_declaration(s, ast.lists[unit.decls.start + index])
 	}
 	return !diag_has_errors(diags)
 }

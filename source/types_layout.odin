@@ -160,6 +160,14 @@ BitField :: struct {
 	width:       u64,
 }
 
+// bit_field_mask is the bits a field of this width covers.
+bit_field_mask :: proc(width: u64) -> u64 {
+	if width >= 64 {
+		return ~u64(0)
+	}
+	return (u64(1) << width) - 1
+}
+
 // bit_field_layout finds the storage unit of a bit-field member and the bit it
 // starts at. Fields that share a unit share its bytes and are told apart by the
 // bit offset, which is what reading or writing one of them needs.

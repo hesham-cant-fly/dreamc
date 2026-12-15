@@ -1511,9 +1511,39 @@ x86_init_list :: proc(f: ^X86, init: InitList, type_id: TypeId, offset: u64) {
 			init_cursor_descend(w, type_id, &cursor)
 			place, at = init_cursor_place(w, type_id, cursor)
 		}
-		x86_init_item(f, item_data.value, place, offset + at)
+		if bits, field_type, is_bit_field := init_cursor_bit_field(w, type_id, cursor); is_bit_field {
+			x86_init_bit_field(f, item_data.value, field_type, offset + at, bits)
+		} else {
+			x86_init_item(f, item_data.value, place, offset + at)
+		}
 		init_cursor_advance(w, type_id, &cursor)
 	}
+}
+
+// x86_init_bit_field writes one bit-field of an object being initialized: the
+// storage unit is read, the field's bits are replaced, and the unit is written
+// back, so the fields that share it keep their own bits (6.7.2.1).
+@(private = "file")
+x86_init_bit_field :: proc(f: ^X86, value: NodeId, field_type: TypeId, offset: u64, bits: BitField) {
+	unit_size := type_size(&f.c.pool.types, field_type)
+	x86_emit(f, "movq (%%rsp), %%rax")
+	if offset > 0 {
+		x86_emit(f, "addq $%d, %%rax", i64(offset))
+	}
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, value)
+	x86_emit(f, "movq %%rax, %%r8")
+	x86_emit(f, "popq %%rcx")
+	x86_load_unit(f, unit_size)
+	field_mask := bit_field_mask(bits.width) << bits.bit_offset
+	x86_emit(f, "andq $%d, %%rax", i64(~field_mask))
+	x86_emit(f, "movq %%r8, %%r9")
+	if bits.bit_offset > 0 {
+		x86_emit(f, "shlq $%d, %%r9", bits.bit_offset)
+	}
+	x86_emit(f, "andq $%d, %%r9", i64(field_mask))
+	x86_emit(f, "orq %%r9, %%rax")
+	x86_store_unit(f, unit_size)
 }
 
 // x86_init_has_designators says whether any item of a list carries a designator.
@@ -1738,8 +1768,8 @@ x86_global_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 // has to be written out byte for byte, padding included, because .data holds it
 // as it will be in memory; the walk is the same one a local initializer uses.
 x86_global_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
-	if x86_init_has_designators(f, init) {
-		return x86_global_designated_list(f, init, type_id)
+	if x86_init_has_designators(f, init) || x86_record_has_bit_field(f, type_id) {
+		return x86_global_buffer_list(f, init, type_id)
 	}
 	types := &f.c.pool.types
 	written := u64(0)
@@ -1784,10 +1814,11 @@ x86_global_item :: proc(f: ^X86, value: NodeId, type_id: TypeId) -> u64 {
 	return type_size(&f.c.pool.types, type_id)
 }
 
-// x86_global_designated_list writes a list whose items carry designators. .data is
-// written in order, so the object is built in a buffer first: a designator can name
-// a place before the one already written (6.7.8p6).
-x86_global_designated_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
+// x86_global_buffer_list writes a list into a buffer first: .data is written in
+// order, so a designator can name a place before the one already written (6.7.8p6),
+// and a bit-field can be put into a storage unit the fields after it share
+// (6.7.2.1).
+x86_global_buffer_list :: proc(f: ^X86, init: InitList, type_id: TypeId) -> u64 {
 	size := int(type_size(&f.c.pool.types, type_id))
 	bytes := make([]u8, size, context.temp_allocator)
 	fixups := make([dynamic]X86Fixup, context.temp_allocator)
@@ -1852,7 +1883,11 @@ x86_global_list_bytes :: proc(f: ^X86, init: InitList, type_id: TypeId, at: u64,
 			init_cursor_descend(w, type_id, &cursor)
 			place, offset = init_cursor_place(w, type_id, cursor)
 		}
-		x86_global_bytes(f, item_data.value, place, at + offset, bytes, fixups)
+		if bits, field_type, is_bit_field := init_cursor_bit_field(w, type_id, cursor); is_bit_field {
+			x86_global_bits(f, item_data.value, field_type, at + offset, bytes, bits)
+		} else {
+			x86_global_bytes(f, item_data.value, place, at + offset, bytes, fixups)
+		}
 		init_cursor_advance(w, type_id, &cursor)
 	}
 }
@@ -1903,6 +1938,46 @@ x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes:
 		return
 	}
 	x86_put_bits(bytes, at, u64(value), int(type_size(&f.c.pool.types, type_id)))
+}
+
+// x86_record_has_bit_field says whether a record, or an array of records, holds a
+// bit-field: a list that fills one is written through a buffer, where a field's
+// bits can be put into the storage unit the fields around it share (6.7.2.1).
+x86_record_has_bit_field :: proc(f: ^X86, type_id: TypeId) -> bool {
+	types := &f.c.pool.types
+	#partial switch data in types_get(types, types_unqualified(types, type_id)).data {
+	case ArrayType:
+		return x86_record_has_bit_field(f, data.element)
+	case RecordType:
+		for field in types_fields(types, data) {
+			if field.bit_width >= 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// x86_global_bits writes one bit-field of an object with static storage duration
+// into its buffer: the storage unit is read from the buffer, the field's bits are
+// replaced, and the unit is written back, so the fields that share it keep their
+// own bits (6.7.2.1).
+x86_global_bits :: proc(f: ^X86, init: NodeId, field_type: TypeId, at: u64, bytes: []u8, bits: BitField) {
+	unit_size := int(type_size(&f.c.pool.types, field_type))
+	value, ok := sema_constant(f.c.sema, init)
+	if !ok {
+		codegen_error(f.c, init, "the initial value of a global variable must be a constant")
+		return
+	}
+	unit := u64(0)
+	for index in 0 ..< unit_size {
+		if at + u64(index) < u64(len(bytes)) {
+			unit |= u64(bytes[at + u64(index)]) << (8 * u64(index))
+		}
+	}
+	mask := bit_field_mask(bits.width) << bits.bit_offset
+	unit = (unit & ~mask) | ((u64(value) << bits.bit_offset) & mask)
+	x86_put_bits(bytes, at, unit, unit_size)
 }
 
 // x86_put_bits writes the low bytes of a value into a buffer, least significant
@@ -2220,15 +2295,6 @@ x86_store_bit_field :: proc(f: ^X86, node: NodeId, expression: MemberExpr, value
 	x86_emit(f, "orq %%r9, %%rax")
 	x86_store_unit(f, type_size(types, field.type))
 	x86_emit(f, "movq %%r8, %%rax")
-}
-
-// bit_field_mask is the bits a field of this width covers.
-@(private = "file")
-bit_field_mask :: proc(width: u64) -> u64 {
-	if width >= 64 {
-		return ~u64(0)
-	}
-	return (u64(1) << width) - 1
 }
 
 // x86_copy_record writes "a = b" for a struct or a union: the bytes of b are

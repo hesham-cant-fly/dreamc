@@ -78,6 +78,44 @@ init_cursor_start :: proc(w: InitWalk, type_id: TypeId) -> InitCursor {
 	return cursor
 }
 
+// init_cursor_bit_field is the bit-field the walk's last step names, when that
+// step is a member of a record that is one. Such a place is not written over: it
+// has a bit offset and a width inside a storage unit that other fields share
+// (6.7.2.1), so the caller writes the bits rather than the bytes.
+init_cursor_bit_field :: proc(w: InitWalk, type_id: TypeId, cursor: InitCursor) -> (bits: BitField, field_type: TypeId, ok: bool) {
+	types := &w.pool.types
+	if cursor.depth <= 0 || cursor.depth > INIT_CURSOR_DEPTH {
+		return {}, TYPE_NONE, false
+	}
+	// Walk down to the record that holds the last step.
+	current := type_id
+	for level in 0 ..< cursor.depth - 1 {
+		index := cursor.positions[level]
+		#partial switch data in init_type(w, current).data {
+		case ArrayType:
+			current = data.element
+		case RecordType:
+			fields := types_fields(types, data)
+			if index < 0 || index >= len(fields) {
+				return {}, TYPE_NONE, false
+			}
+			current = fields[index].type
+		case:
+			return {}, TYPE_NONE, false
+		}
+	}
+	record, is_record := init_type(w, current).data.(RecordType)
+	if !is_record {
+		return {}, TYPE_NONE, false
+	}
+	index := cursor.positions[cursor.depth - 1]
+	fields := types_fields(types, record)
+	if index < 0 || index >= len(fields) || fields[index].bit_width < 0 {
+		return {}, TYPE_NONE, false
+	}
+	return bit_field_layout(types, record, index), fields[index].type, true
+}
+
 // init_cursor_place is the type the cursor names and its byte offset from the start
 // of the object the list initializes.
 init_cursor_place :: proc(w: InitWalk, type_id: TypeId, cursor: InitCursor) -> (TypeId, u64) {

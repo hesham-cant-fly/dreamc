@@ -240,6 +240,17 @@ llvm_store_bit_field_at :: proc(l: ^Llvm, node: NodeId, address: llvm.LLVMValueR
 	if !ok || address == nil {
 		return
 	}
+	llvm_store_bits_at(l, address, place, field_type_of(l, node), l.c.ast.nodes[node].type, value)
+}
+
+// llvm_store_bits_at puts the low bits of value into the bits of the storage unit
+// at address that a bit-field owns, and leaves the rest of the unit alone. It takes
+// the place itself, so an object being initialized, which has no member expression
+// to name the field, writes it the same way an assignment does.
+llvm_store_bits_at :: proc(l: ^Llvm, address: llvm.LLVMValueRef, place: BitFieldPlace, field_type: TypeId, from_type: TypeId, value: llvm.LLVMValueRef) {
+	if address == nil {
+		return
+	}
 	unit_type := llvm_int_type(l, place.unit_size)
 	unit_bits := place.unit_size * 8
 	old := llvm.LLVMBuildLoad2(l.builder, unit_type, address, "")
@@ -249,10 +260,10 @@ llvm_store_bit_field_at :: proc(l: ^Llvm, node: NodeId, address: llvm.LLVMValueR
 	// The value is narrowed to the field's own type first, so that a value too wide
 	// for the field keeps the bits C says it keeps, and then put in place in the
 	// storage unit.
-	narrowed := llvm_convert(l, value, l.c.ast.nodes[node].type, field_type_of(l, node))
-	wide := llvm_convert(l, narrowed, field_type_of(l, node), TYPE_ULLONG)
-	bits := llvm_convert(l, llvm.LLVMBuildAnd(l.builder, wide, llvm.LLVMConstInt(llvm_type(l, TYPE_ULLONG), mask_bits, 0), ""), TYPE_ULLONG, field_type_of(l, node))
-	moved := llvm_convert(l, llvm.LLVMBuildShl(l.builder, llvm_convert(l, bits, field_type_of(l, node), TYPE_ULLONG), llvm.LLVMConstInt(llvm_type(l, TYPE_ULLONG), place.bit_offset, 0), ""), TYPE_ULLONG, field_type_of(l, node))
+	narrowed := llvm_convert(l, value, from_type, field_type)
+	wide := llvm_convert(l, narrowed, field_type, TYPE_ULLONG)
+	bits := llvm_convert(l, llvm.LLVMBuildAnd(l.builder, wide, llvm.LLVMConstInt(llvm_type(l, TYPE_ULLONG), mask_bits, 0), ""), TYPE_ULLONG, field_type)
+	moved := llvm_convert(l, llvm.LLVMBuildShl(l.builder, llvm_convert(l, bits, field_type, TYPE_ULLONG), llvm.LLVMConstInt(llvm_type(l, TYPE_ULLONG), place.bit_offset, 0), ""), TYPE_ULLONG, field_type)
 	unit := llvm_convert_bits(l, moved, llvm.LLVMTypeOf(moved), unit_type)
 	llvm.LLVMBuildStore(l.builder, llvm.LLVMBuildOr(l.builder, kept, unit, ""), address)
 }

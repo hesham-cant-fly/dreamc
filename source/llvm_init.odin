@@ -160,9 +160,31 @@ llvm_init_list :: proc(l: ^Llvm, address: llvm.LLVMValueRef, type_id: TypeId, in
 			init_cursor_descend(w, type_id, &cursor)
 			place, at = init_cursor_place(w, type_id, cursor)
 		}
-		llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), place, item_data.value)
+		if bits, field_type, is_bit_field := init_cursor_bit_field(w, type_id, cursor); is_bit_field {
+			llvm_init_bit_field(l, item_data.value, field_type, llvm_byte_offset(l, address, i64(at)), bits)
+		} else {
+			llvm_init_item(l, llvm_byte_offset(l, address, i64(at)), place, item_data.value)
+		}
 		init_cursor_advance(w, type_id, &cursor)
 	}
+}
+
+// llvm_init_bit_field writes one bit-field of an object being initialized: the
+// storage unit is read, the field's bits are replaced, and the unit is written
+// back, so the fields that share it keep their own bits (6.7.2.1).
+llvm_init_bit_field :: proc(l: ^Llvm, value: NodeId, field_type: TypeId, address: llvm.LLVMValueRef, bits: BitField) {
+	types := &l.c.pool.types
+	place := BitFieldPlace {
+		unit_size  = type_size(types, field_type),
+		bit_offset = bits.bit_offset,
+		width      = bits.width,
+		signed     = llvm_signed(types, field_type),
+	}
+	from_type := l.c.ast.nodes[value].type
+	if from_type == TYPE_NONE {
+		from_type = field_type
+	}
+	llvm_store_bits_at(l, address, place, field_type, from_type, llvm_value(l, value))
 }
 
 // llvm_init_item stores one value at its place in the object.

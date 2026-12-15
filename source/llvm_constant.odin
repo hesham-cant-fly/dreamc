@@ -87,9 +87,28 @@ llvm_image_list :: proc(l: ^Llvm, image: ^Image, type_id: TypeId, offset: u64, i
 			init_cursor_descend(w, type_id, &cursor)
 			place, at = init_cursor_place(w, type_id, cursor)
 		}
-		llvm_image_item(l, image, place, offset + at, item_data.value)
+		if bits, field_type, is_bit_field := init_cursor_bit_field(w, type_id, cursor); is_bit_field {
+			llvm_image_bit_field(l, image, field_type, offset + at, bits, item_data.value)
+		} else {
+			llvm_image_item(l, image, place, offset + at, item_data.value)
+		}
 		init_cursor_advance(w, type_id, &cursor)
 	}
+}
+
+// llvm_image_bit_field writes one bit-field of an object the compiler fills in:
+// the storage unit's bytes are read, the field's bits are replaced, and the unit
+// is written back, so the fields that share it keep their own bits (6.7.2.1).
+llvm_image_bit_field :: proc(l: ^Llvm, image: ^Image, field_type: TypeId, offset: u64, bits: BitField, value: NodeId) {
+	unit_size := type_size(&l.c.pool.types, field_type)
+	raw, ok := sema_constant(l.c.sema, value)
+	if !ok {
+		codegen_error(l.c, value, "this is not a constant the program can start with")
+		return
+	}
+	mask := bit_field_mask(bits.width) << bits.bit_offset
+	unit := llvm_image_read(image, offset, unit_size)
+	llvm_image_integer(image, unit_size, offset, (unit & ~mask) | ((u64(raw) << bits.bit_offset) & mask))
 }
 
 // llvm_image_item writes one value at its place in the object: a list fills an

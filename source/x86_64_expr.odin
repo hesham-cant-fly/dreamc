@@ -1117,6 +1117,16 @@ x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 		return
 	}
+	// An aggregate that holds nothing but a long double comes back on the x87 stack
+	// as well, and the bytes the value does not cover are left at zero (3.2.3).
+	if x86_x87_aggregate(f, f.c.ast.nodes[node].type) {
+		x86_emit(f, "fstpt -%d(%%rbp)", slot)
+		for k in 10 ..< size {
+			x86_emit(f, "movb $0, -%d(%%rbp)", int(slot) - k)
+		}
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
+		return
+	}
 	if !x86_aggregate_in_registers(size) {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 		return

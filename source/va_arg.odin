@@ -89,6 +89,11 @@ va_arg_marks :: proc(
 		}
 		return true
 	case FloatType:
+		// A long double is class X87, and an aggregate that holds one is handed over
+		// in memory rather than in registers (3.2.3).
+		if type_size(types, type_id) > 8 {
+			return false
+		}
 		if eightbyte := offset / 8; eightbyte < 2 {
 			floats[eightbyte] = true
 		}

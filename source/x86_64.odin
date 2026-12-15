@@ -1041,6 +1041,44 @@ x86_by_value_size :: proc(f: ^X86, type_id: TypeId) -> int {
 	return 0
 }
 
+// x86_x87_aggregate says whether an aggregate is one that holds nothing but a long
+// double: class X87, which the ABI hands back on the x87 stack and hands over in
+// memory (3.2.3).
+x86_x87_aggregate :: proc(f: ^X86, type_id: TypeId) -> bool {
+	return x86_x87_leaf(&f.c.pool.types, type_id)
+}
+
+// x86_x87_leaf says whether a type is one long double, or an aggregate that holds
+// nothing but one: a struct of a single long double, or of a single array of one,
+// is class X87 as well (3.2.3).
+x86_x87_leaf :: proc(types: ^Types, type_id: TypeId) -> bool {
+	value := type_strip_atomic(types, type_id)
+	if x86_is_long_double(types, value) {
+		return true
+	}
+	#partial switch data in types_get(types, value).data {
+	case RecordType:
+		fields := types_fields(types, data)
+		if len(fields) == 0 {
+			return false
+		}
+		// Every member of a union starts at the same place, so a union of long
+		// doubles is one long double as well.
+		if types_record(types, data).kind == .Union {
+			for field in fields {
+				if !x86_x87_leaf(types, field.type) {
+					return false
+				}
+			}
+			return true
+		}
+		return len(fields) == 1 && x86_x87_leaf(types, fields[0].type)
+	case ArrayType:
+		return data.count == 1 && x86_x87_leaf(types, data.element)
+	}
+	return false
+}
+
 // x86_by_value_registers says how many integer registers an aggregate of this
 // size takes, and false when it goes on the stack instead. The ABI puts the
 // eightbytes of a struct that holds only floats in the SSE registers; this
@@ -1575,6 +1613,12 @@ x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
 	// A long double comes back on the x87 stack, so it is loaded from its object and
 	// left there for the caller, which stores it from st(0) (3.2.3).
 	if x86_is_long_double(&f.c.pool.types, value_type) {
+		x86_emit(f, "fldt (%%rax)")
+		return true
+	}
+	if x86_x87_aggregate(f, value_type) {
+		// The value is already the address of the long double it holds, so it is
+		// loaded from there and left on the x87 stack for the caller (3.2.3).
 		x86_emit(f, "fldt (%%rax)")
 		return true
 	}

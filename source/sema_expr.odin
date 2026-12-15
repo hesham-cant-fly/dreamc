@@ -316,12 +316,45 @@ sema_check_arguments :: proc(s: ^Sema, node: NodeId, call: CallExpr, function: F
 			sema_error(s, node, "this function takes %d argument%s, but %d were given", len(params), len(params) == 1 ? "" : "s", len(args))
 		}
 	}
+	converted := make([]NodeId, len(args), context.temp_allocator)
+	changed := false
 	for arg, i in args {
 		type_id := sema_value(s, arg)
-		if i < len(params) && function.has_prototype {
-			sema_check_assign(s, arg, params[i], type_id, "argument")
+		converted[i] = arg
+		if i >= len(params) || !function.has_prototype {
+			continue
+		}
+		sema_check_assign(s, arg, params[i], type_id, "argument")
+		if sema_needs_argument_cast(&s.pool.types, type_id, params[i]) {
+			converted[i] = sema_argument_cast(s, arg, params[i])
+			changed = true
 		}
 	}
+	// The arguments are converted where they are written, so that every generator
+	// converts them the same way, in the same place (6.5.2.2p6).
+	if changed {
+		updated := call
+		updated.args = ast_add_list(s.ast, converted)
+		s.ast.nodes[node].data = NodeData(updated)
+	}
+}
+
+// sema_needs_argument_cast says whether an argument of one scalar type passed to a
+// parameter of another has to be converted: the parameter type is what the callee
+// reads, whatever the argument's own type was (6.5.2.2p6).
+sema_needs_argument_cast :: proc(types: ^Types, from, to: TypeId) -> bool {
+	if type_same_unqualified(types, from, to) {
+		return false
+	}
+	return type_is_scalar(types, from) && type_is_scalar(types, to)
+}
+
+// sema_argument_cast puts a cast node around an argument, typed as the parameter it
+// is passed to. It has no type name of its own, which is how an implicit conversion
+// is told from one that was written out.
+sema_argument_cast :: proc(s: ^Sema, arg: NodeId, target: TypeId) -> NodeId {
+	span := ast_span(s.ast, arg)
+	return ast_add(s.ast, span, CastExpr{type = NULL_NODE, operand = arg}, target)
 }
 
 sema_member_expr :: proc(s: ^Sema, node: NodeId, expression: MemberExpr) -> TypeId {

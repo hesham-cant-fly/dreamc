@@ -342,6 +342,18 @@ x86_load_typed :: proc(f: ^X86, type_id: TypeId) {
 // the floating point cases as well as the integer ones.
 x86_cast :: proc(f: ^X86, node: NodeId, operand: NodeId, from, to: TypeId) {
 	types := &f.c.pool.types
+	// An array or a function converted to a pointer decays to the address of what it
+	// is rather than being loaded as a value (6.3.2.1).
+	if type_is_array(types, from) || type_is_function(types, from) {
+		x86_addr(f, operand)
+		return
+	}
+	// A long double is an object in the frame, so a value converted to one is built
+	// there and the expression is the address of that object (3.2.3).
+	if x86_is_long_double(types, to) {
+		x86_long_double_operand(f, operand)
+		return
+	}
 	if x86_is_complex(types, from) || x86_is_complex(types, to) {
 		x86_complex_cast(f, node, operand, from, to)
 		return

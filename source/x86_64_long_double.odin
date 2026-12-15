@@ -44,6 +44,16 @@ x86_long_double_operand :: proc(f: ^X86, node: NodeId) {
 		return
 	}
 	slot := x86_long_double_slot(f, node)
+	// A complex value is its real half: the imaginary one is dropped (6.3.1.7).
+	if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[node].type) {
+		x86_expr(f, node)
+		x86_complex_load_half(f, "%rax", x86_complex_half(&f.c.pool.types, f.c.ast.nodes[node].type), 0, "%xmm0")
+		x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", slot)
+		x86_emit(f, "fldl -%d(%%rbp)", slot)
+		x86_emit(f, "fstpt -%d(%%rbp)", slot)
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
+		return
+	}
 	if x86_is_float(&f.c.pool.types, f.c.ast.nodes[node].type) {
 		x86_expr_as_double(f, node)
 		x86_emit(f, "movsd %%xmm0, -%d(%%rbp)", slot)
@@ -61,7 +71,9 @@ x86_long_double_operand :: proc(f: ^X86, node: NodeId) {
 // x86_long_double_slot is the frame slot an expression of type long double works
 // in. It was reserved while the frame was laid out.
 x86_long_double_slot :: proc(f: ^X86, node: NodeId) -> u64 {
-	if slot, ok := f.temp_slots[node]; ok {
+	// A slot of the node's own is used only when it is room for sixteen bytes: the
+	// result slot of a call that returns a float complex value holds eight.
+	if slot, ok := f.temp_slots[node]; ok && type_size(&f.c.pool.types, f.c.ast.nodes[node].type) >= 16 {
 		return slot
 	}
 	// A value that the layout did not give a slot to works in the spare area, which
@@ -257,6 +269,11 @@ x86_long_double_cast :: proc(f: ^X86, node: NodeId, operand: NodeId, from, to: T
 	}
 	if x86_is_long_double(types, from) {
 		x86_long_double_expr(f, operand)
+		return
+	}
+	// A complex value becoming a long double is its real half (6.3.1.7).
+	if x86_is_complex(types, from) {
+		x86_long_double_operand(f, operand)
 		return
 	}
 	// An integer or a narrower floating point value becoming a long double.

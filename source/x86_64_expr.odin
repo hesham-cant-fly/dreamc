@@ -741,6 +741,21 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 		return
 	}
 	if x86_is_complex(&f.c.pool.types, target_type) {
+		value_type := f.c.ast.nodes[expression.value].type
+		if x86_is_complex(&f.c.pool.types, value_type) &&
+		   x86_complex_half(&f.c.pool.types, value_type) != x86_complex_half(&f.c.pool.types, target_type) {
+			// The two kinds of complex value hold halves of different widths, so the
+			// halves are converted rather than copied (6.3.1.5).
+			x86_addr(f, expression.target)
+			x86_emit(f, "pushq %%rax")
+			x86_complex_convert(f, expression.value, expression.value, value_type, target_type)
+			x86_emit(f, "movq %%rax, %%rsi")
+			x86_emit(f, "popq %%rdi")
+			x86_emit(f, "movq %%rdi, %%rax")
+			x86_emit(f, "movq $%d, %%rcx", type_size(&f.c.pool.types, target_type))
+			x86_emit(f, "rep movsb")
+			return
+		}
 		x86_copy_complex(f, expression)
 		return
 	}
@@ -763,10 +778,16 @@ x86_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr) {
 	}
 	x86_addr(f, expression.target)
 	x86_emit(f, "pushq %%rax")
-	if x86_is_complex(&f.c.pool.types, f.c.ast.nodes[expression.value].type) {
+	value_type := f.c.ast.nodes[expression.value].type
+	if x86_is_complex(&f.c.pool.types, value_type) {
 		x86_complex_to_real(f, expression.value, type_id)
 	} else {
 		x86_expr(f, expression.value)
+		// A floating point value assigned to an integer object is converted here,
+		// since what is in the register is a double (6.5.16.1).
+		if x86_is_float(&f.c.pool.types, value_type) || x86_is_long_double(&f.c.pool.types, value_type) {
+			x86_float_cast(f, value_type, type_id)
+		}
 	}
 	x86_emit(f, "popq %%rcx")
 	x86_bool_value(f, target_type)

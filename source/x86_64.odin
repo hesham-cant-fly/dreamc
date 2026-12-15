@@ -665,6 +665,7 @@ x86_allocate_frame :: proc(f: ^X86, function: FunctionDef) {
 	// taken from here rather than from below the stack pointer, where a call would
 	// write over them.
 	f.spare_start = x86_allocate_bytes(f, X86_SPARE_BYTES)
+	f.spare_used = 0
 	// Keep the stack 16 byte aligned, which the ABI wants at a call.
 	f.frame_size = align_up(f.frame_size, 16)
 }
@@ -1626,26 +1627,33 @@ x86_pop_loop :: proc(f: ^X86) {
 
 @(private = "file")
 x86_return :: proc(f: ^X86, statement: ReturnStmt) {
-	if statement.value != NULL_NODE && !x86_return_aggregate(f, statement.value) {
+	if statement.value != NULL_NODE {
 		// The value is converted to the type of the function as if by assignment
 		// (6.8.6.4p3), so an int handed back from a double function arrives as a
-		// double rather than as a count in %rax.
+		// double rather than as a count in %rax. The conversion comes before the
+		// value is placed, since what is handed back is the result type whatever
+		// kind of value the body produced.
 		value_type := f.c.ast.nodes[statement.value].type
-		if x86_is_long_double(&f.c.pool.types, f.result_type) {
+		if f.result_type == TYPE_NONE || value_type == f.result_type {
+			if !x86_return_aggregate(f, statement.value) {
+				x86_expr(f, statement.value)
+			}
+		} else if x86_is_long_double(&f.c.pool.types, f.result_type) {
 			// A long double comes back on the x87 stack, so the value is brought to
 			// that type and left there as the object it lives in (3.2.3).
 			x86_long_double_operand(f, statement.value)
 			x86_emit(f, "fldt (%%rax)")
-		} else if f.result_type != TYPE_NONE && value_type != f.result_type {
-			if x86_is_bool(&f.c.pool.types, f.result_type) {
-				// A _Bool is 1 for any value that is not zero, whatever the kind
-				// of value it came from (6.3.1.2).
-				x86_condition(f, statement.value)
-			} else {
-				x86_cast(f, statement.value, statement.value, value_type, f.result_type)
-			}
+		} else if x86_is_bool(&f.c.pool.types, f.result_type) {
+			// A _Bool is 1 for any value that is not zero, whatever the kind
+			// of value it came from (6.3.1.2).
+			x86_condition(f, statement.value)
 		} else {
-			x86_expr(f, statement.value)
+			x86_cast(f, statement.value, statement.value, value_type, f.result_type)
+			// A conversion to a complex type leaves the address of the value in %rax,
+			// which is handed back the way an aggregate is (3.2.3).
+			if x86_by_value_size(f, f.result_type) > 0 {
+				_ = x86_return_value(f, f.result_type)
+			}
 		}
 		// A float is handed back in the low half of %xmm0, so the value the body
 		// left as a double is rounded to the result type first (3.2.3).
@@ -1664,19 +1672,32 @@ x86_return :: proc(f: ^X86, statement: ReturnStmt) {
 // that the value is not loaded as a number as well.
 @(private = "file")
 x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
-	size := x86_by_value_size(f, f.c.ast.nodes[value].type)
-	if size == 0 {
+	value_type := f.c.ast.nodes[value].type
+	if x86_by_value_size(f, value_type) == 0 {
 		return false
 	}
 	// A complex value and a long double are already the address of what they hold;
 	// anything else has to be an object whose address can be taken.
-	value_type := f.c.ast.nodes[value].type
 	if x86_is_long_double(&f.c.pool.types, value_type) {
 		x86_long_double_operand(f, value)
 	} else if x86_is_complex(&f.c.pool.types, value_type) {
 		x86_expr(f, value)
 	} else {
 		x86_addr(f, value)
+	}
+	return x86_return_value(f, value_type)
+}
+
+// x86_return_value hands back the value of an aggregate type whose address is in
+// %rax: in %rax and %rdx when it is two eightbytes or less, on the x87 stack when it
+// holds a long double, and in the object the caller pointed at otherwise, with that
+// address in %rax. It says whether it did, so that the value is not loaded as a
+// number as well.
+@(private = "file")
+x86_return_value :: proc(f: ^X86, value_type: TypeId) -> bool {
+	size := x86_by_value_size(f, value_type)
+	if size == 0 {
+		return false
 	}
 	// A long double comes back on the x87 stack, so it is loaded from its object and
 	// left there for the caller, which stores it from st(0) (3.2.3).

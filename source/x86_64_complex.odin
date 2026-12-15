@@ -104,15 +104,31 @@ x86_complex_cast :: proc(f: ^X86, node, operand: NodeId, from, to: TypeId) {
 	}
 }
 
+// x86_complex_temp is the frame offset of the sixteen bytes a complex conversion
+// builds its result in. The layout gives a complex temporary a slot of its own; one
+// the scan did not foresee, such as the value of an initializer or of a return,
+// works in the spare area, which is inside the frame and so is not written over by
+// a call.
+@(private = "file")
+x86_complex_temp :: proc(f: ^X86, node: NodeId) -> int {
+	// A slot of the node's own is used only when it is room for sixteen bytes: the
+	// result slot of a call that returns a float complex value holds eight.
+	offset, known := f.temp_slots[node]
+	if known && type_size(&f.c.pool.types, f.c.ast.nodes[node].type) >= 16 {
+		return int(offset)
+	}
+	f.spare_used += 16
+	return int(f.spare_start - f.spare_used + 16)
+}
+
 // x86_complex_convert builds a complex value of another kind in the node's own
 // slot: each half is read as a double and written back as a half of the target
 // kind, so a double is rounded to a float and a float is widened exactly.
-@(private = "file")
 x86_complex_convert :: proc(f: ^X86, node, value: NodeId, from, to: TypeId) {
 	types := &f.c.pool.types
 	source := x86_complex_half(types, from)
 	target := x86_complex_half(types, to)
-	offset := f.temp_slots[node]
+	offset := x86_complex_temp(f, node)
 	x86_expr(f, value)
 	x86_emit(f, "pushq %%rax")
 	for half in 0 ..< 2 {
@@ -130,19 +146,18 @@ x86_complex_convert :: proc(f: ^X86, node, value: NodeId, from, to: TypeId) {
 x86_complex_from_real :: proc(f: ^X86, node, operand: NodeId, to: TypeId) {
 	types := &f.c.pool.types
 	half := x86_complex_half(types, to)
-	// The layout gives a complex temporary a slot of its own; one the scan did not
-	// foresee, such as the value of an initializer, works in the spare area, which
-	// is inside the frame and so is not written over by a call.
-	offset, known := f.temp_slots[node]
-	if !known {
-		f.spare_used += 16
-		offset = f.spare_start - f.spare_used + 16
-	}
+	offset := x86_complex_temp(f, node)
 	x86_expr_as_double(f, operand)
 	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
 	x86_emit(f, "movq %%rax, %%rcx")
 	x86_complex_store_half(f, "%xmm0", "%rcx", half, 0)
-	x86_emit(f, "movq $0, %d(%%rcx)", half)
+	// The imaginary half is zero, and only as wide as the half itself: a float
+	// half is four bytes, so a quadword write would reach past the value.
+	if half == 4 {
+		x86_emit(f, "movl $0, 4(%%rcx)")
+	} else {
+		x86_emit(f, "movq $0, 8(%%rcx)")
+	}
 	x86_emit(f, "movq %%rcx, %%rax")
 }
 
@@ -187,9 +202,7 @@ x86_complex_binary :: proc(f: ^X86, node: NodeId, expression: BinaryExpr) {
 	case .Div:
 		x86_complex_div(f, node, left_half, right_half, half)
 	case .Equal, .NotEqual:
-		// A comparison reads both sides as the wider kind, which a float half
-		// widens into exactly.
-		x86_complex_equal(f, max(left_half, right_half), expression.op == .NotEqual)
+		x86_complex_equal(f, left_half, right_half, expression.op == .NotEqual)
 	case:
 		codegen_error(f.c, node, "this operator is not supported on a complex value")
 	}
@@ -304,12 +317,13 @@ x86_complex_store_halves :: proc(f: ^X86, offset: int, half: int) {
 }
 
 // x86_complex_equal compares two complex values half by half; a NaN makes them
-// unequal, as it does for a real.
-x86_complex_equal :: proc(f: ^X86, half: int, different: bool) {
+// unequal, as it does for a real. Each side is read as the kind it holds, so a float
+// half widens into the double the comparison is made in (6.5.9p4).
+x86_complex_equal :: proc(f: ^X86, left_half, right_half: int, different: bool) {
 	x86_emit(f, "xorq %%r10, %%r10")
 	for index in 0 ..< 2 {
-		x86_complex_load_half(f, "%rax", half, index * half, "%xmm0")
-		x86_complex_load_half(f, "%rcx", half, index * half, "%xmm1")
+		x86_complex_load_half(f, "%rax", left_half, index * left_half, "%xmm0")
+		x86_complex_load_half(f, "%rcx", right_half, index * right_half, "%xmm1")
 		x86_emit(f, "ucomisd %%xmm1, %%xmm0")
 		x86_emit(f, "setne %%r8b")
 		x86_emit(f, "setp %%r9b")

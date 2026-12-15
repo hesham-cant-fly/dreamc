@@ -252,6 +252,9 @@ BuiltinSpec :: struct {
 // (for example "unsigned long long int") are checked by later phases.
 DeclSpecs :: struct {
 	storage:    StorageClass,
+	// _Thread_local, which is not a storage class of its own: a declaration may be
+	// "extern _Thread_local" or "static _Thread_local" (6.7.1p4).
+	thread_local: bool,
 	qualifiers: TypeQualifiers,
 	functions:  FunctionSpecifiers,
 	builtins:   List, // BuiltinSpec
@@ -934,4 +937,11 @@ ast_add_comma_expr :: proc(ast: ^Ast, span: Span, exprs: List, type_id := TYPE_N
 
 ast_add_compound_literal :: proc(ast: ^Ast, span: Span, type: NodeId, init: NodeId, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, CompoundLiteral{type = type, init = init}, type_id)
+}
+
+// declaration_is_thread_local says whether an object a declaration introduces is
+// found through the thread pointer: "_Thread_local", with or without a storage
+// class beside it.
+declaration_is_thread_local :: proc(specs: DeclSpecs) -> bool {
+	return specs.thread_local || specs.storage == .ThreadLocal
 }

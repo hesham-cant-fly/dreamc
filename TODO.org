@@ -40,130 +40,20 @@
    the suite has to stay green.
 ** NEXT Then the integration suite runs every program under both targets, and
    --target llvm becomes the default with x86_64-linux as the other choice.
-** TODO Thread-local storage: the x86-64 backend gives a thread-local object a real
-   thread pointer (%fs, set by _start through arch_prctl, with each variable at its
-   distance from the end of the block), and the LLVM backend makes it a plain
-   object, since the program has one thread. The two disagree, and the x86-64 one
-   breaks against gcc: a gcc-built object addresses a __thread variable as
-   "%fs:name@tpoff", an offset the linker works out from the end of the whole TLS
-   segment, while _start sets %fs to dreamc's own __tls_end marker. A dreamc-built
-   main calling a gcc-built function that reads its own __thread variable reads the
-   wrong address (measured with a counter defined by the gcc object: returns 1,
-   while the other direction passes because the only variable in the block sits at
-   distance zero either way). What the fix needs is %fs set to the end of the
-   segment the linker built - the marker after every object's TLS rather than at
-   the end of dreamc's own, or the linker's segment copied into a buffer with %fs
-   at the same distance from its end - and then the LLVM backend giving a
-   thread-local object a real thread pointer as well, so the two agree.
-
-* Variable length arrays
-** DONE sizeof of a VLA of five ints said thirty two on the x86-64 backend: the size
-   slot held the room the stack was lowered by, rounded up to sixteen bytes, where
-   sizeof asks for the size of the object (6.5.3.4). The rounded size is now only
-   what the stack pointer moves by.
-** DONE A variable length array with more than one dimension: the bound is kept on
-   the type, the size of the object and of a row are worked out from it, and the
-   stride from one row to the next is a value in both backends. "int a[3][n]" is
-   now 3 * n * sizeof(int) bytes and a[i][j] reads the element the layout puts
-   there.
-
-* The x86_64 backend
-** DONE A _Complex value compared with a real one read the imaginary half at the
-   distance of the type of the comparison, which is int, and a real side of the
-   comparison had no slot to be built in, so it was written over the saved frame
-   pointer and the return address. The distance now comes from the side that is
-   complex and the slot from either side being complex.
-** DONE A complex value now travels in the SSE registers, where the ABI puts a
-   _Complex double in two of them and a _Complex float in one, and the callee reads
-   it back from there. Checked against gcc in both directions, a dreamc caller with
-   a gcc callee and a gcc caller with a dreamc callee. Doing it turned up the fit
-   test of the callee side counting every eightbyte against the integer registers,
-   which is fixed with it.
-
-* The rule by rule audit: 6.5 expressions
-** DONE 6.5.2.1 "1[a]" is "a[1]": the tree is turned round when the index is the
-   array and the array is the index.
-** DONE 6.5.2.2 a call through a declaration with no prototype takes any
-   arguments, and "int f()" is such a declaration; a function is declared with the
-   type its definition has before any body is written, so a call made earlier sees
-   it.
-** DONE 6.5.2.4, 6.5.14 and 6.3.1.1 writing to a const object, by assignment or
-   by ++ or --, is an error.
-** DONE 6.5.3.4 sizeof of a function is an error.
-** DONE 6.5.16 "p += n" on a pointer steps by whole elements in the LLVM backend
-   too, which does it as integer arithmetic on the address.
-** DONE 46 probes for 6.5 in /tmp/audit3/run3.sh all pass.
-
-* The rule by rule audit: 6.8 statements (in progress)
-** DONE 25 of 31 probes in /tmp/audit4/run4.sh pass: labels, if, loops, break
-   and continue in and out of place, return with and without a value, switch on a
-   non-integer, duplicate cases, a non-constant case, _Static_assert.
-** DONE A goto to a label later in the function, and a goto into a loop body,
-   both verify and run on the LLVM backend: llvm_statement_block puts a statement
-   that follows one which ended its block into a fresh block of its own.
-** DONE Two default labels in one switch are reported (6.8.4.2).
-** DONE A switch that falls through runs each case in turn on the LLVM backend:
-   llvm_case fills in the block a case starts and branches on to the next label
-   when the body runs out.
-** DONE The probes for the three of them, and for a variable length array
-   parameter whose size names an earlier parameter, all pass on both targets; the
-   entries above were stale.
-** NOTE A block may declare a variable after a statement in C99 (6.8.2); the
-   probe that expected an error there was wrong, and the compiler accepts it.
-
-* Where the work stands (restart note)
-** DONE C99 and C11 are complete, and the rule by rule audit the user asked for has
-   gone through 6.7.8 (initialization), 6.7.9 (tentative definitions and composite
-   types) and 6.3 (conversions). Every rule it checked has a line in
-   CONFORMANCE.org, DONE or not.
-** DONE The audit found and closed: brace elision, designators in an initializer
-   with static storage duration, "2 + arr" scaling, _Bool conversion, the constant
-   check for static initializers, VLA initialization and storage, a float member of
-   a struct or union written from the wrong register, a floating point initial value
-   of a static object, a string literal in braces, an empty initializer list,
-   designator chains, an address constant with a subscript, tentative definitions
-   and composite array types, a linkage conflict, the truncation of a double to an
-   integer, a float literal written as a double, and a signed/unsigned comparison.
-** DONE An item with no designator after one that has it carries on from the place
-   the designator named (6.7.8p17): "[2] = 5, 6" fills element three, and
-   ".b = 2, 3" fills the member after b. It used to start again at the first item.
-** DONE A designator that names a place inside a nested aggregate leaves a path,
-   not one index, so the items after it fill the rest of the sub-aggregate and then
-   go on in the one that holds it (6.7.8p17, p20): "{.a[0] = 1, 2}" fills a[1] and
-   "{[1][0] = 5, 6}" fills h[1][1]. The walk lives in source/init_cursor.odin and
-   the checker and both backends use it, which also collapsed five copies of the
-   same designator code into one loop each. test/integration/programs/
-   nested_designators.c checks it for locals and globals.
-** DONE __func__ is declared inside every function definition, as a static array of
-   const char holding the function's name (6.4.2.2). The checker defines a symbol
-   for it and each backend hands back the address of the string, which keeps the
-   --ast dump free of a declaration the source never wrote. Reaching for it also
-   turned up "sizeof(x)" of an object not being a constant expression, which is
-   fixed with it.
-** DONE Aggregates with floating point eightbytes now go in the SSE registers on the
-   sending side and are read back by the callee, and a variadic call sets %al to the
-   number of vector registers used. What is left of that family: complex values
-   still travel as an address in the integer registers, and va_arg of a struct whose
-   members are floating point needs a copy into a frame slot first, since the save
-   area keeps each SSE register sixteen bytes apart.
-** DONE A complex value whose operands mix the kinds is built as the kind the
-   checker gives the expression, each side is read as the kind it holds, and a cast
-   from one complex kind to another converts both halves. The checker also kept a
-   float side a float now: sema_wider_float started from double, so "float + float
-   complex" and "int + float" came out double. Complex arguments and results
-   already went in the SSE registers the ABI wants, which the gcc cross-check
-   confirms in both directions, so the note that said otherwise was stale.
-   test/integration/programs/complex_conversions.c runs the cases.
-** TODO A long double argument and result are the ABI's on the LLVM backend and not
-   on the x86-64 one: a gcc-built callee called from a dreamc-built main returns
-   the wrong value, and so does a gcc-built caller calling a dreamc-built callee
-   (probe: lhalf(3.0L), lsum(1.5L, 2.5L), lmix(1, 2.5, 3.0L), and a third through
-   lhalf and back). The argument itself is placed right - the value goes at 0(%rsp)
-   and the callee reads it at 16(%rbp), which is what gcc does - so what is wrong
-   is the result: dreamc's caller reads it from %xmm0 and %rax, where the ABI puts
-   an x87 value in st(0), so the call has to end with fstpt into the call's slot.
-   The callee's own return path and the va_arg of a long double need the same
-   audit at the same time.
+** DONE Thread-local storage is the ELF one on both backends, so a gcc-built object
+   reaches the same objects. A thread-local object is emitted into .tdata or .tbss
+   under its own label and reached through the thread pointer at the distance the
+   linker works out (name@tpoff), which is what the LLVM backend's local exec model
+   gives for free. The block the linker describes is a template - its .tbss part
+   takes no space in the file and shares addresses with .bss - so _start builds a
+   block of its own: it reads the PT_TLS program header out of the auxiliary vector
+   the kernel leaves on the stack, copies the image into the reserve at the end of
+   .bss, zeroes the rest, and sets %fs to the end of the block with arch_prctl. An
+   anchor object makes the block exist even when a file has no thread-local object
+   of its own. Checked against gcc in both directions on both targets. The parser
+   also keeps "extern _Thread_local" as both now, so such a declaration no longer
+   writes an object of its own, and the LLVM backend no longer writes one for an
+   extern declaration without an initializer at all.
 ** NEXT What CONFORMANCE.org still marks open after that: nothing else in the
    initialization rules. ("3[arr]" works now, and so do the two headers C11 4p6
    adds to the freestanding set.)

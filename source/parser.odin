@@ -529,7 +529,16 @@ parse_one_spec :: proc(p: ^Parser, specs: ^DeclSpecs, builtins: ^[dynamic]NodeId
 	}
 	#partial switch p.tok.kind {
 	case .KwTypedef, .KwExtern, .KwStatic, .KwAuto, .KwRegister, .KwThreadLocal:
-		specs.storage = storage_class(p.tok.kind)
+		// _Thread_local says where the object lives and not how it is linked, so it
+		// is recorded on its own and leaves the storage class alone (6.7.1p4).
+		if p.tok.kind == .KwThreadLocal {
+			specs.thread_local = true
+			if specs.storage == .None {
+				specs.storage = .ThreadLocal
+			}
+		} else {
+			specs.storage = storage_class(p.tok.kind)
+		}
 		parser_advance(p)
 	case .KwInline, .KwNoreturn:
 		specs.functions += function_specifier(p.tok.kind)

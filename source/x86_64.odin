@@ -26,6 +26,9 @@ X86_SLOT :: 8
 
 // How much room the frame keeps for the long double slots that were not foreseen
 // while it was laid out.
+// X86_TLS_RESERVE is how much room the block of thread-local objects is built in.
+X86_TLS_RESERVE :: 4096
+
 X86_SPARE_BYTES :: 256
 
 // The registers of the first six integer arguments, in order.
@@ -79,7 +82,7 @@ X86 :: struct {
 	static_locals: [dynamic]SymbolId,
 	// The initial value of each of them, as the declaration gave it.
 	static_local_inits: map[SymbolId]NodeId,
-	tls:       map[string]int,
+	tls:       map[string]bool,
 	// Where the register save area of a variadic function is, as a positive offset
 	// below %rbp, and how many of its named parameters arrived in an integer and
 	// in a floating point register, which is where the arguments after them begin.
@@ -153,9 +156,7 @@ x86_label_line :: proc(f: ^X86, label: string) {
 x86_emit_start :: proc(f: ^X86) {
 	strings.write_string(f.b, "\t.globl _start\n")
 	x86_label_line(f, "_start")
-	if len(f.tls_items) > 0 {
-		x86_emit_thread_pointer(f)
-	}
+	x86_emit_thread_pointer(f)
 	x86_emit(f, "xorl %%edi, %%edi")
 	x86_emit(f, "xorl %%esi, %%esi")
 	x86_emit(f, "call main")
@@ -164,23 +165,110 @@ x86_emit_start :: proc(f: ^X86) {
 	x86_emit(f, "syscall")
 }
 
-// x86_emit_thread_pointer points %fs at the end of the block of thread-local
-// objects, which is what makes them thread-local: every access goes through %fs.
-// arch_prctl is system call 158 and ARCH_SET_FS is 0x1002. When the kernel
-// refuses, the program can not be thread-local at all, so it stops instead of
-// running into a fault.
+// x86_emit_thread_pointer builds the block of thread-local objects and points %fs
+// at its end, which is what makes them thread-local and what the linker's
+// distances are measured from. The block the linker describes is a template: the
+// .tbss part of it takes no space in the file, and its symbols share their
+// addresses with .bss, so the objects have to be copied into a block of their own.
+// The template is the PT_TLS program header, which the kernel describes in the
+// auxiliary vector on the stack at the entry point. arch_prctl is system call 158
+// and ARCH_SET_FS is 0x1002; when the kernel refuses, the program can not be
+// thread-local at all, so it stops instead of running into a fault.
 @(private = "file")
 x86_emit_thread_pointer :: proc(f: ^X86) {
-	x86_emit(f, "movq $0x1002, %%rdi")
-	x86_emit(f, "leaq __tls_end(%%rip), %%rsi")
-	x86_emit(f, "movq $158, %%rax")
-	x86_emit(f, "syscall")
+	// The auxiliary vector follows argv and its null: at %rsp + 16 + 8 * argc.
+	x86_emit(f, "movq (%%rsp), %%rdi")
+	x86_emit(f, "leaq 16(%%rsp,%%rdi,8), %%r8")
+	x86_emit(f, "xorl %%r9d, %%r9d")
+	x86_emit(f, "xorl %%r10d, %%r10d")
+	x86_emit(f, "movq $56, %%r11")
+	x86_label_line(f, "1")
+	x86_emit(f, "movq (%%r8), %%rax")
 	x86_emit(f, "testq %%rax, %%rax")
-	x86_emit(f, "jz 1f")
+	x86_emit(f, "jz 2f")
+	x86_emit(f, "cmpq $3, %%rax")
+	x86_emit(f, "jne 11f")
+	x86_emit(f, "movq 8(%%r8), %%r9") // AT_PHDR
+	x86_label_line(f, "11")
+	x86_emit(f, "cmpq $5, %%rax")
+	x86_emit(f, "jne 12f")
+	x86_emit(f, "movq 8(%%r8), %%r10") // AT_PHNUM
+	x86_label_line(f, "12")
+	x86_emit(f, "cmpq $4, %%rax")
+	x86_emit(f, "jne 13f")
+	x86_emit(f, "movq 8(%%r8), %%r11") // AT_PHENT
+	x86_label_line(f, "13")
+	x86_emit(f, "addq $16, %%r8")
+	x86_emit(f, "jmp 1b")
+	x86_label_line(f, "2")
+	// The header whose type is PT_TLS, which is 7.
+	x86_emit(f, "xorl %%r8d, %%r8d")
+	x86_label_line(f, "3")
+	x86_emit(f, "cmpq %%r10, %%r8")
+	x86_emit(f, "jge 4f")
+	x86_emit(f, "movq %%r8, %%rax")
+	x86_emit(f, "imulq %%r11, %%rax")
+	x86_emit(f, "addq %%r9, %%rax")
+	x86_emit(f, "cmpl $7, (%%rax)")
+	x86_emit(f, "je 5f")
+	x86_emit(f, "incq %%r8")
+	x86_emit(f, "jmp 3b")
+	x86_label_line(f, "5")
+	x86_emit(f, "movq 16(%%rax), %%rsi") // where the image of the block is
+	x86_emit(f, "movq 32(%%rax), %%rcx") // how many bytes of it there are
+	x86_emit(f, "movq 40(%%rax), %%r8") // how long the block is
+	x86_emit(f, "movq 48(%%rax), %%r10") // how strictly it is aligned
+	x86_emit(f, "testq %%r10, %%r10")
+	x86_emit(f, "jnz 51f")
+	x86_emit(f, "movq $16, %%r10")
+	x86_label_line(f, "51")
+	// The block is the length the linker gives the segment rounded up to that
+	// alignment, which is where the distances are measured from.
+	x86_emit(f, "leaq -1(%%r8,%%r10), %%r8")
+	x86_emit(f, "negq %%r10")
+	x86_emit(f, "andq %%r10, %%r8")
+	x86_emit(f, "jmp 6f")
+	x86_label_line(f, "4")
+	x86_emit(f, "xorl %%esi, %%esi")
+	x86_emit(f, "xorl %%ecx, %%ecx")
+	x86_emit(f, "xorl %%r8d, %%r8d")
+	x86_emit(f, "movq $-16, %%r10")
+	x86_label_line(f, "6")
+	// The block is the last bytes of the reserve, and it stops instead of running
+	// over the reserve when the program asks for more room than it has.
+	x86_emit(f, "cmpq $%d, %%r8", X86_TLS_RESERVE)
+	x86_emit(f, "jbe 61f")
 	x86_emit(f, "movq $99, %%rdi")
 	x86_emit(f, "movq $60, %%rax")
 	x86_emit(f, "syscall")
-	x86_label_line(f, "1")
+	x86_label_line(f, "61")
+	x86_emit(f, "leaq __tls_reserve_end(%%rip), %%rdx")
+	x86_emit(f, "subq %%r8, %%rdx")
+	x86_emit(f, "andq %%r10, %%rdx")
+	// The image of .tdata goes at the start of the block, and the rest is zero.
+	x86_emit(f, "movq %%rcx, %%r9")
+	x86_emit(f, "movq %%rdx, %%rdi")
+	x86_emit(f, "rep movsb")
+	x86_emit(f, "movq %%rdx, %%rdi")
+	x86_emit(f, "addq %%r9, %%rdi")
+	x86_emit(f, "movq %%r8, %%rcx")
+	x86_emit(f, "subq %%r9, %%rcx")
+	x86_emit(f, "xorl %%eax, %%eax")
+	x86_emit(f, "rep stosb")
+	// The thread pointer is the end of the block, and the distances the linker
+	// worked out are measured from there.
+	x86_emit(f, "movq %%rdx, %%rsi")
+	x86_emit(f, "addq %%r8, %%rsi")
+	x86_emit(f, "movq %%rsi, __tls_thread_pointer(%%rip)")
+	x86_emit(f, "movq $0x1002, %%rdi")
+	x86_emit(f, "movq $158, %%rax")
+	x86_emit(f, "syscall")
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jz 7f")
+	x86_emit(f, "movq $99, %%rdi")
+	x86_emit(f, "movq $60, %%rax")
+	x86_emit(f, "syscall")
+	x86_label_line(f, "7")
 }
 
 // x86_collect_initialized notes which objects have an initial value somewhere, so
@@ -213,18 +301,15 @@ x86_collect_tls :: proc(f: ^X86) {
 	unit := f.c.ast.nodes[f.c.ast.root].data.(TranslationUnit)
 	for decl in ast_list(f.c.ast, unit.decls) {
 		data, is_declaration := f.c.ast.nodes[decl].data.(Declaration)
-		if is_declaration && data.specs.storage == .ThreadLocal {
+		if is_declaration && declaration_is_thread_local(data.specs) {
 			x86_collect_tls_declaration(f, data)
 		}
 	}
-	total: u64 = 0
+	// An access names the object and lets the linker work out how far it is from the
+	// thread pointer, which is what makes the object shared with code another
+	// compiler built.
 	for item in f.tls_items {
-		total += align_up(item.size, X86_SLOT)
-	}
-	written: u64 = 0
-	for item in f.tls_items {
-		f.tls[item.label] = -int(total - written)
-		written += align_up(item.size, X86_SLOT)
+		f.tls[item.label] = true
 	}
 }
 
@@ -247,34 +332,47 @@ x86_collect_tls_declaration :: proc(f: ^X86, declaration: Declaration) {
 	}
 }
 
-// x86_emit_tls writes the thread-local objects as one block of slots in .data,
-// ending in a slot that holds its own address: an access reads the thread pointer
-// from %fs:0, and the segment register can not be read directly.
+// x86_emit_tls writes the thread-local objects into the block the linker builds
+// for them: .tdata for the ones with an initial value and .tbss for the rest, each
+// under its own label, so that an access can be a distance from the thread pointer
+// the linker works out (%tpoff) and code another compiler built reaches the same
+// objects. The anchor at the end makes the block exist even when this file has no
+// thread-local object of its own, and gives _start something to work the end of the
+// block out from.
 @(private = "file")
 x86_emit_tls :: proc(f: ^X86) {
-	if len(f.tls_items) == 0 {
-		return
-	}
-	strings_write_line(f.b, "\t.data")
-	strings_write_line(f.b, "\t.align 16")
-	strings_write_line(f.b, "__tls_block:")
+	strings_write_line(f.b, "\t.section .tbss,\"awT\",@nobits")
+	strings_write_line(f.b, "\t.align 8")
+	strings_write_line(f.b, "__tls_anchor:")
+	strings_write_line(f.b, "\t.zero 1")
 	for item in f.tls_items {
-		// The slot is a whole number of eightbytes, so an item of less than that is
-		// padded up to the next one, which is where the next label goes.
-		fmt.sbprintf(f.b, "\t.align 8\n%s:\n", item.label)
 		if item.init == NULL_NODE {
-			fmt.sbprintf(f.b, "\t.zero %d\n", item.size)
-		} else if list, is_list := f.c.ast.nodes[item.init].data.(InitList); is_list {
+			strings_write_line(f.b, "\t.section .tbss,\"awT\",@nobits")
+			fmt.sbprintf(f.b, "\t.align 8\n%s:\n\t.zero %d\n", item.label, align_up(item.size, X86_SLOT))
+			continue
+		}
+		strings_write_line(f.b, "\t.section .tdata,\"awT\",@progbits")
+		fmt.sbprintf(f.b, "\t.align 8\n%s:\n", item.label)
+		if list, is_list := f.c.ast.nodes[item.init].data.(InitList); is_list {
 			x86_global_list(f, list, item.type_id)
 		} else {
 			x86_global_value(f, item.init, item.type_id)
 		}
 	}
-	// The last object is padded to its whole slot as well, since the distances were
-	// worked out in whole slots.
+	// The thread pointer of this program, kept where an access can read it: the
+	// segment register itself can not be read, and %fs:0 is not this program's to
+	// define.
+	strings_write_line(f.b, "\t.data")
 	strings_write_line(f.b, "\t.align 8")
-	strings_write_line(f.b, "__tls_end:")
-	strings_write_line(f.b, "\t.quad __tls_end")
+	strings_write_line(f.b, "__tls_thread_pointer:")
+	strings_write_line(f.b, "\t.quad 0")
+	// The room the block of thread-local objects is built in.
+	strings_write_line(f.b, "\t.bss")
+	strings_write_line(f.b, "\t.align 16")
+	strings_write_line(f.b, "__tls_reserve:")
+	fmt.sbprintf(f.b, "\t.zero %d\n", X86_TLS_RESERVE)
+	strings_write_line(f.b, "__tls_reserve_end:")
+	strings_write_line(f.b, "\t.zero 1")
 }
 
 // x86_emit_static_locals writes the objects with static storage duration that

@@ -170,6 +170,15 @@ LLVMLinkage :: enum c.int {
 	DLLExport = 16,
 }
 
+// LLVMThreadLocalMode is how a thread-local object is found at run time.
+LLVMThreadLocalMode :: enum c.int {
+	NotThreadLocal,
+	GeneralDynamic,
+	LocalDynamic,
+	InitialExec,
+	LocalExec,
+}
+
 // LLVMInlineAsmDialect, which assembler reads an inline assembly string.
 LLVMInlineAsmDialect :: enum c.int {
 	ATT = 0,
@@ -268,6 +277,7 @@ foreign {
 	LLVMSetLinkage :: proc(global: LLVMValueRef, linkage: LLVMLinkage) ---
 	LLVMSetAlignment :: proc(value: LLVMValueRef, bytes: c.uint) ---
 	LLVMSetThreadLocal :: proc(global: LLVMValueRef, is_thread_local: LLVMBool) ---
+	LLVMSetThreadLocalMode :: proc(global: LLVMValueRef, mode: LLVMThreadLocalMode) ---
 
 	// ---- Functions ----
 

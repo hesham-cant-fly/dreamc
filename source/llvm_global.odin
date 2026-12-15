@@ -16,9 +16,14 @@ llvm_alignment :: proc(l: ^Llvm, symbol: SymbolId, type_id: TypeId) -> u64 {
 
 // llvm_global writes one global object: its type, its starting value, and
 // whether anything outside this file can see it.
-llvm_global :: proc(l: ^Llvm, symbol: SymbolId, storage: StorageClass, init: NodeId) {
+llvm_global :: proc(l: ^Llvm, symbol: SymbolId, specs: DeclSpecs, init: NodeId) {
 	symbol_data := l.c.sema.symbols[symbol]
-	if symbol_data.kind == .Function || storage == .Typedef {
+	if symbol_data.kind == .Function || specs.storage == .Typedef {
+		return
+	}
+	// An extern declaration without an initializer only promises that another file
+	// has the object, so this one writes nothing for it (6.9.2p2).
+	if specs.storage == .Extern && init == NULL_NODE {
 		return
 	}
 	name := llvm_name(l, symbol)
@@ -34,12 +39,16 @@ llvm_global :: proc(l: ^Llvm, symbol: SymbolId, storage: StorageClass, init: Nod
 	c_name := clone_cstring(name)
 	global := llvm.LLVMAddGlobal(l.module, llvm_type(l, type_id), c_name)
 	llvm.LLVMSetInitializer(global, llvm_constant_initializer(l, type_id, init))
-	if storage == .Static {
+	if specs.storage == .Static {
 		llvm.LLVMSetLinkage(global, .Internal)
 	}
-	// A thread-local object is a plain object here: the program has one thread, so
-	// nothing else could see a second copy of it, and the object needs no thread
-	// pointer to be found through.
+	// A thread-local object is found through the thread pointer, the way the ABI
+	// looks one up, so that code another compiler built reaches the same object: the
+	// local exec model is a distance the linker works out from the end of the block.
+	if declaration_is_thread_local(specs) {
+		llvm.LLVMSetThreadLocal(global, 1)
+		llvm.LLVMSetThreadLocalMode(global, .LocalExec)
+	}
 	llvm.LLVMSetAlignment(global, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 	l.globals[name] = global
 }

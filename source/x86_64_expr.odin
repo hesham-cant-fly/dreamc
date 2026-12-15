@@ -154,9 +154,9 @@ x86_addr :: proc(f: ^X86, node: NodeId) {
 
 // x86_tls_address leaves the address of a thread-local object in %rax: the thread
 // pointer, which is at %fs:0, plus the object's distance from the end of the block.
-x86_tls_address :: proc(f: ^X86, offset: int) {
-	x86_emit(f, "movq %%fs:0, %%rax")
-	x86_emit(f, "addq $%d, %%rax", offset)
+x86_tls_address :: proc(f: ^X86, label: string) {
+	x86_emit(f, "movq __tls_thread_pointer(%%rip), %%rax")
+	x86_emit(f, "leaq %s@tpoff(%%rax), %%rax", label)
 }
 
 x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
@@ -178,8 +178,8 @@ x86_ident_addr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 	}
 	// A thread-local object is a distance from the thread pointer, which %fs:0
 	// holds: the segment register itself can not be read.
-	if offset, is_tls := f.tls[expression.name]; is_tls {
-		x86_tls_address(f, offset)
+	if _, is_tls := f.tls[expression.name]; is_tls {
+		x86_tls_address(f, expression.name)
 		return
 	}
 	// A global variable, a string literal or a function: its name is its label, and
@@ -427,8 +427,8 @@ x86_ident_expr :: proc(f: ^X86, node: NodeId, expression: IdentExpr) {
 		x86_load_local(f, type_id, symbol)
 		return
 	}
-	if offset, is_tls := f.tls[expression.name]; is_tls {
-		x86_tls_address(f, offset)
+	if _, is_tls := f.tls[expression.name]; is_tls {
+		x86_tls_address(f, expression.name)
 		x86_load_typed(f, type_id)
 		return
 	}
@@ -1631,7 +1631,7 @@ x86_global_declaration :: proc(f: ^X86, declaration: Declaration) {
 // the object (6.9.2p2).
 @(private = "file")
 x86_global_written :: proc(f: ^X86, declaration: Declaration) -> bool {
-	if declaration.specs.storage == .Typedef || declaration.specs.storage == .ThreadLocal {
+	if declaration.specs.storage == .Typedef || declaration_is_thread_local(declaration.specs) {
 		return false
 	}
 	return declaration.specs.storage != .Extern || x86_declaration_initializes(f, declaration)

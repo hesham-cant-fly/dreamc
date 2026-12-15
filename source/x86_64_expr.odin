@@ -646,6 +646,7 @@ x86_integer_operator :: proc(f: ^X86, expression: BinaryExpr, operand_type: Type
 	case .Mul:
 		x86_emit(f, "imulq %%rcx, %%rax")
 	case .Div, .Mod:
+		x86_narrow_operands(f, operand_type)
 		x86_divmod(f, expression.op, unsigned)
 	case .BitAnd:
 		x86_emit(f, "andq %%rcx, %%rax")
@@ -658,8 +659,25 @@ x86_integer_operator :: proc(f: ^X86, expression: BinaryExpr, operand_type: Type
 	case .ShiftRight:
 		x86_emit(f, unsigned ? "shrq %%cl, %%rax" : "sarq %%cl, %%rax")
 	case .Equal, .NotEqual, .Less, .Greater, .LessEqual, .GreaterEqual:
+		x86_narrow_operands(f, operand_type)
 		x86_compare(f, expression.op, unsigned)
 	}
+}
+
+// x86_narrow_operands brings both integer operands to the width of the type they
+// are combined in. Every value is held in a 64 bit register, so an unsigned int
+// and a negative int look far apart there even when C says they are equal, as
+// -2 and 4294967294u are (6.3.1.8).
+x86_narrow_operands :: proc(f: ^X86, operand_type: TypeId) {
+	if type_size(&f.c.pool.types, operand_type) >= 8 {
+		return
+	}
+	x86_emit(f, "pushq %%rax")
+	x86_emit(f, "movq %%rcx, %%rax")
+	x86_convert(f, operand_type, operand_type)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "popq %%rax")
+	x86_convert(f, operand_type, operand_type)
 }
 
 // x86_add adds %rcx to %rax, stepping by whole elements when the left side is a

@@ -92,6 +92,17 @@ def value_expr(depth, rnd):
     return "(%s %s %s)" % (value_expr(depth - 1, rnd), op, value_expr(depth - 1, rnd))
 
 
+def value_for(target_type, depth, rnd):
+    """An expression an object of that type can hold without undefined behaviour.
+
+    Converting a negative floating point value to an unsigned integer type is
+    undefined (6.3.1.4p1), so an unsigned object is filled from an integer
+    expression masked to a value that fits."""
+    if target_type in UNSIGNED:
+        return "((%s)((%s) & 0x7fffffff))" % (target_type, integer_expr(depth, rnd))
+    return value_expr(depth, rnd)
+
+
 def compound_expr(rnd, target_type):
     """An expression a compound assignment on an object of that type can apply."""
     if target_type in ("float", "double", "long double"):
@@ -109,10 +120,11 @@ def function(name, rnd):
         lines.append("\ttable[%d] = %d;" % (i, rnd.randint(-20, 20)))
     names = ["c", "d", "e", "g"]
     for name in names:
-        lines.append("\t%s %s = %s;" % (rnd.choice(TYPES), name, value_expr(2, rnd)))
+        t = rnd.choice(TYPES)
+        lines.append("\t%s %s = %s;" % (t, name, value_for(t, 2, rnd)))
     for _ in range(6):
         t = rnd.choice(TYPES)
-        lines.append("\t{ %s v = %s; mix((long)v); mix((long)(%s)(%s)); }" % (t, value_expr(3, rnd), t, value_expr(2, rnd)))
+        lines.append("\t{ %s v = %s; mix((long)v); mix((long)(%s)(%s)); }" % (t, value_for(t, 3, rnd), t, value_for(t, 2, rnd)))
     for _ in range(4):
         t = rnd.choice(TYPES)
         op, value = compound_expr(rnd, t)

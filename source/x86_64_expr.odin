@@ -515,7 +515,9 @@ x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 		x86_emit(f, "notq %%rax")
 		x86_convert(f, f.c.ast.nodes[node].type, f.c.ast.nodes[node].type)
 	case .LogicalNot:
-		x86_expr(f, expression.operand)
+		// A floating point or complex operand is not in %rax, so its truth value is
+		// worked out the same way a condition is (6.5.3.3p5).
+		x86_condition(f, expression.operand)
 		x86_emit(f, "testq %%rax, %%rax")
 		x86_emit(f, "sete %%al")
 		x86_emit(f, "movzbq %%al, %%rax")

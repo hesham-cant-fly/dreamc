@@ -141,8 +141,36 @@ sema_integer_arithmetic :: proc(s: ^Sema, left, right: TypeId) -> TypeId {
 	if int_rank(unsigned_int) >= int_rank(signed_int) {
 		return unsigned
 	}
-	// The signed type is wider, so it can hold every value of the unsigned one.
-	return signed
+	// The signed type has the higher rank. It holds every value of the unsigned one
+	// only when it is also wider: long long and unsigned long are both 64 bits, so
+	// neither holds the other and both sides become unsigned long long (6.3.1.8).
+	if type_size(types, signed) > type_size(types, unsigned) {
+		return signed
+	}
+	return sema_unsigned_counterpart(s, signed)
+}
+
+// sema_unsigned_counterpart is the unsigned type of the same rank and width, which
+// is what both sides of an operator become when neither the unsigned type's rank
+// nor the signed type's width settles it (6.3.1.8).
+sema_unsigned_counterpart :: proc(s: ^Sema, type_id: TypeId) -> TypeId {
+	value, ok := types_get(&s.pool.types, type_id).data.(IntType)
+	if !ok {
+		return type_id
+	}
+	switch value.kind {
+	case .Char:
+		return TYPE_UCHAR
+	case .Short:
+		return TYPE_USHORT
+	case .Int:
+		return TYPE_UINT
+	case .Long:
+		return TYPE_ULONG
+	case .LongLong:
+		return TYPE_ULLONG
+	}
+	return type_id
 }
 
 int_rank :: proc(value: IntType) -> int {

@@ -10,6 +10,7 @@ Usage:
   random_check.py --seeds 1-80          check the seeds in that range
   random_check.py --record --seeds 1-80 check and write the results to the list
   random_check.py --recorded            check only the seeds in the list
+  random_check.py --recorded --seeds 1-1000   the recorded seeds inside a range
 """
 
 import argparse
@@ -101,6 +102,11 @@ def main():
     known = read_seeds()
     if arguments.recorded:
         seeds = sorted(known)
+        # A range may be given as well, which checks the recorded seeds inside it:
+        # the whole list takes more than one sitting.
+        if arguments.seeds:
+            wanted = set(parse_range(arguments.seeds))
+            seeds = [seed for seed in seeds if seed in wanted]
     else:
         seeds = parse_range(arguments.seeds or "1-20")
     failures = 0

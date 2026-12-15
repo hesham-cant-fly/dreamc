@@ -286,7 +286,28 @@ init_item_whole :: proc(w: InitWalk, value: NodeId, place: TypeId) -> bool {
 	if _, is_string := w.ast.nodes[value].data.(StringLiteral); is_string {
 		return init_is_char_array(w, place)
 	}
-	return false
+	// A value of the place's own type fills the whole place: a call that hands back
+	// a struct, or a compound literal of an aggregate type, is that value, and the
+	// braces around the sub-object it fills are not needed (6.7.8p13).
+	value_type := w.ast.nodes[value].type
+	if value_type == TYPE_NONE {
+		return false
+	}
+	types := &w.pool.types
+	return types_unqualified(types, type_strip_atomic(types, value_type)) ==
+		types_unqualified(types, type_strip_atomic(types, place))
+}
+
+// init_same_type says whether two types are the same once the qualifiers and the
+// atomic qualifier are taken off: a value of the place's own type fills the whole
+// place (6.7.8p13).
+init_same_type :: proc(w: InitWalk, a, b: TypeId) -> bool {
+	if a == TYPE_NONE || b == TYPE_NONE {
+		return false
+	}
+	types := &w.pool.types
+	return types_unqualified(types, type_strip_atomic(types, a)) ==
+		types_unqualified(types, type_strip_atomic(types, b))
 }
 
 // init_has_designators says whether any item of a list carries a designator.

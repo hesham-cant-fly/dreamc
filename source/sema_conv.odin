@@ -579,10 +579,19 @@ sema_init_list :: proc(s: ^Sema, type_id: TypeId, init: InitList) {
 		}
 		place, _ := init_cursor_place(w, type_id, cursor)
 		// Braces left out of a nested aggregate: the value fills its first leaf, and
-		// the items after it fill the rest (6.7.8p20).
+		// the items after it fill the rest (6.7.8p20). A value whose type is the
+		// place's own type fills the whole place instead, which is what a call that
+		// hands back a struct gives (6.7.8p13); its type is worked out once, here,
+		// because which place it fills depends on it.
 		if !init_item_whole(w, data.value, place) {
-			init_cursor_descend(w, type_id, &cursor)
-			place, _ = init_cursor_place(w, type_id, cursor)
+			value_type := sema_value(s, data.value)
+			if !init_same_type(w, value_type, place) {
+				init_cursor_descend(w, type_id, &cursor)
+				place, _ = init_cursor_place(w, type_id, cursor)
+			}
+			sema_check_assign(s, data.value, place, value_type, "initializer")
+			init_cursor_advance(w, type_id, &cursor)
+			continue
 		}
 		sema_init_item(s, place, data.value)
 		init_cursor_advance(w, type_id, &cursor)

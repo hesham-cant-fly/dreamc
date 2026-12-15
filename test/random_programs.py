@@ -92,15 +92,29 @@ def value_expr(depth, rnd):
     return "(%s %s %s)" % (value_expr(depth - 1, rnd), op, value_expr(depth - 1, rnd))
 
 
+FLOATS = ["float", "double", "long double"]
+INTEGERS = [name for name in TYPES if name not in FLOATS]
+
+
 def value_for(target_type, depth, rnd):
     """An expression an object of that type can hold without undefined behaviour.
 
-    Converting a negative floating point value to an unsigned integer type is
-    undefined (6.3.1.4p1), so an unsigned object is filled from an integer
-    expression masked to a value that fits."""
-    if target_type in UNSIGNED:
+    A floating point value converted to an integer type is undefined when its
+    integral part does not fit (6.3.1.4p1), and a negative one converted to an
+    unsigned type is undefined as well, so an integer object is filled from an
+    integer expression masked to a value every type here holds."""
+    if target_type in INTEGERS:
         return "((%s)((%s) & 0x7fffffff))" % (target_type, integer_expr(depth, rnd))
     return value_expr(depth, rnd)
+
+
+def long_of(name, type_name):
+    """The value of an object as a long. A floating point one is clamped first,
+    because converting a value outside the range of long is undefined (6.3.1.4p1)
+    and an integer expression here can be as large as an unsigned long."""
+    if type_name in FLOATS:
+        return "((long)((%s) > 1000 ? 1000 : ((%s) < -1000 ? -1000 : (%s))))" % (name, name, name)
+    return "((long)%s)" % name
 
 
 def compound_expr(rnd, target_type):
@@ -118,21 +132,23 @@ def function(name, rnd):
              "\tint i;"]
     for i in range(8):
         lines.append("\ttable[%d] = %d;" % (i, rnd.randint(-20, 20)))
-    names = ["c", "d", "e", "g"]
-    for name in names:
+    types = {}
+    for name in ["c", "d", "e", "g"]:
         t = rnd.choice(TYPES)
+        types[name] = t
         lines.append("\t%s %s = %s;" % (t, name, value_for(t, 2, rnd)))
     for _ in range(6):
         t = rnd.choice(TYPES)
-        lines.append("\t{ %s v = %s; mix((long)v); mix((long)(%s)(%s)); }" % (t, value_for(t, 3, rnd), t, value_for(t, 2, rnd)))
+        cast = "(%s)(%s)" % (t, value_for(t, 2, rnd))
+        lines.append("\t{ %s v = %s; mix(%s); mix(%s); }" % (t, value_for(t, 3, rnd), long_of("v", t), long_of(cast, t)))
     for _ in range(4):
         t = rnd.choice(TYPES)
         op, value = compound_expr(rnd, t)
-        lines.append("\t{ %s v = %d; v %s %s; mix((long)v); }" % (t, rnd.randint(-4, 4), op, value))
+        lines.append("\t{ %s v = %d; v %s %s; mix(%s); }" % (t, rnd.randint(-4, 4), op, value, long_of("v", t)))
     lines.append("\tfor (i = 0; i < 8; i++) { mix(table[i]); table[i] += (int)(a - b); }")
     lines.append("\tfor (i = 0; i < 4; i++) { mix((long)table[i * 2] * (long)table[i * 2 + 1]); }")
-    lines.append("\tmix((long)c + (long)d);")
-    lines.append("\treturn (long)c * 3 + (long)d;")
+    lines.append("\tmix(%s + %s);" % (long_of("c", types["c"]), long_of("d", types["d"])))
+    lines.append("\treturn %s * 3 + %s;" % (long_of("c", types["c"]), long_of("d", types["d"])))
     lines.append("}")
     return lines
 

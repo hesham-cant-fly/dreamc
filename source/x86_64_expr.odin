@@ -661,7 +661,12 @@ x86_integer_operator :: proc(f: ^X86, expression: BinaryExpr, operand_type: Type
 	case .Equal, .NotEqual, .Less, .Greater, .LessEqual, .GreaterEqual:
 		x86_narrow_operands(f, operand_type)
 		x86_compare(f, expression.op, unsigned)
+		return
 	}
+	// The result of an arithmetic or bitwise operation has the type the operation
+	// was made in, so a value that grew past that width is cut back to it: in
+	// unsigned int, 1 - 4294967295u is 2, not -4294967294 (6.5.5).
+	x86_convert(f, operand_type, operand_type)
 }
 
 // x86_narrow_operands brings both integer operands to the width of the type they

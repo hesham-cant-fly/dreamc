@@ -55,7 +55,11 @@ sema_expr_statement :: proc(s: ^Sema, statement: ExprStmt) {
 
 @(private = "file")
 sema_goto :: proc(s: ^Sema, stmt: NodeId, statement: GotoStmt) {
-	append(&s.gotos, Goto{label = pool_intern_string(s.pool, statement.label), node = stmt})
+	append(&s.gotos, Goto{
+		label = pool_intern_string(s.pool, statement.label),
+		node = stmt,
+		vlas = clone_vla_scope(s),
+	})
 }
 
 @(private = "file")
@@ -202,7 +206,7 @@ sema_label :: proc(s: ^Sema, node: NodeId, statement: LabeledStmt) {
 		sema_error(s, node, "the label '%s' is defined twice", statement.label)
 		_ = previous
 	}
-	s.labels[name] = node
+	s.labels[name] = Label{node = node, vlas = clone_vla_scope(s)}
 	sema_statement(s, statement.body)
 }
 
@@ -210,10 +214,49 @@ sema_label :: proc(s: ^Sema, node: NodeId, statement: LabeledStmt) {
 // defined.
 sema_check_gotos :: proc(s: ^Sema) {
 	for jump in s.gotos {
-		if !(jump.label in s.labels) {
+		label, known := s.labels[jump.label]
+		if !known {
 			sema_error(s, jump.node, "the label '%s' is not defined in this function", sema_name(s, jump.label))
+			continue
 		}
+		// A jump may not enter the scope of a variable length array it stands
+		// outside of, since the array has no size there (6.8.6.1p1).
+		for vla in label.vlas {
+			if !sema_contains(vla, jump.vlas) {
+				sema_error(s, jump.node, "'goto' jumps into the scope of a variable length array")
+				break
+			}
+		}
+	}
+	for _, label in s.labels {
+		delete(label.vlas)
+	}
+	for jump in s.gotos {
+		delete(jump.vlas)
 	}
 	clear(&s.gotos)
 	clear(&s.labels)
+}
+
+// clone_vla_scope copies the variable length arrays in scope, which is what a
+// label and a jump keep to compare with each other.
+@(private = "file")
+clone_vla_scope :: proc(s: ^Sema) -> []SymbolId {
+	if len(s.vla_scope) == 0 {
+		return nil
+	}
+	copied := make([]SymbolId, len(s.vla_scope))
+	copy(copied, s.vla_scope[:])
+	return copied
+}
+
+// sema_contains says whether a scope holds one of the symbols.
+@(private = "file")
+sema_contains :: proc(symbol: SymbolId, scope: []SymbolId) -> bool {
+	for other in scope {
+		if other == symbol {
+			return true
+		}
+	}
+	return false
 }

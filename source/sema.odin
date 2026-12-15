@@ -27,6 +27,14 @@ SymbolId :: distinct u32
 Goto :: struct {
 	label: StringId,
 	node:  NodeId,
+	// The variable length arrays in scope where the jump stands: a jump may not
+	// enter the scope of one it is outside of (6.8.6.1p1).
+	vlas: []SymbolId,
+}
+
+Label :: struct {
+	node: NodeId,
+	vlas: []SymbolId,
 }
 
 NO_SYMBOL :: SymbolId(max(u32))
@@ -84,8 +92,12 @@ Sema :: struct {
 	in_sizeof: bool,
 	// The labels of the function being checked, and its gotos, which are
 	// matched once the whole body was seen.
-	labels: map[StringId]NodeId,
+	labels: map[StringId]Label,
 	gotos:  [dynamic]Goto,
+	// The variable length arrays whose scope is open, and where each scope began,
+	// so that leaving a block forgets the ones it declared.
+	vla_scope: [dynamic]SymbolId,
+	vla_marks: [dynamic]int,
 	// How many static objects declared in blocks have been named.
 	static_count: int,
 	// The case values and the default of every switch being checked, innermost
@@ -101,8 +113,10 @@ sema_init :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) {
 	s.scopes = make([dynamic]map[StringId]SymbolId)
 	s.type_names = make(map[NodeId]TypeId)
 	s.tags = make(map[StringId]TypeId)
-	s.labels = make(map[StringId]NodeId)
+	s.labels = make(map[StringId]Label)
 	s.gotos = make([dynamic]Goto)
+	s.vla_scope = make([dynamic]SymbolId)
+	s.vla_marks = make([dynamic]int)
 	s.function = NO_SYMBOL
 	sema_push_scope(s)
 }
@@ -115,8 +129,16 @@ sema_destroy :: proc(s: ^Sema) {
 	delete(s.type_names)
 	delete(s.symbols)
 	delete(s.tags)
+	for _, label in s.labels {
+		delete(label.vlas)
+	}
 	delete(s.labels)
+	for jump in s.gotos {
+		delete(jump.vlas)
+	}
 	delete(s.gotos)
+	delete(s.vla_scope)
+	delete(s.vla_marks)
 	for state in s.switch_labels {
 		delete(state.values)
 	}
@@ -149,6 +171,7 @@ sema_run :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) -> bool 
 
 sema_push_scope :: proc(s: ^Sema) {
 	append(&s.scopes, make(map[StringId]SymbolId))
+	append(&s.vla_marks, len(s.vla_scope))
 }
 
 sema_pop_scope :: proc(s: ^Sema) {
@@ -157,6 +180,14 @@ sema_pop_scope :: proc(s: ^Sema) {
 	}
 	delete(s.scopes[len(s.scopes) - 1])
 	pop(&s.scopes)
+	// A variable length array declared in the block goes out of scope with it.
+	if len(s.vla_marks) > 0 {
+		mark := s.vla_marks[len(s.vla_marks) - 1]
+		if mark <= len(s.vla_scope) {
+			resize(&s.vla_scope, mark)
+		}
+		pop(&s.vla_marks)
+	}
 }
 
 // sema_lookup finds a symbol by name, innermost scope first.
@@ -307,17 +338,44 @@ sema_declared_item :: proc(s: ^Sema, declaration: Declaration, item: NodeId, bas
 			sema_error(s, declarator, "a static object declared without a value must have a complete type, and %s is not", type_string(s, type_id))
 		}
 	}
-	sema_check_vla(s, item, type_id, declaration.specs.storage, init_declarator.init != NULL_NODE)
+	sema_check_vla(s, id, item, type_id, declaration.specs.storage, init_declarator.init != NULL_NODE)
 	if init_declarator.init != NULL_NODE {
 		sema_initializer(s, id, type_id, init_declarator.init)
 	}
 }
 
+// sema_variably_modified says whether a type is one whose size is only known while
+// the program runs: a variable length array, an array or pointer of one, or a
+// function taking one (6.7.6p3, 6.10.8.3).
+sema_variably_modified :: proc(types: ^Types, type_id: TypeId) -> bool {
+	#partial switch data in types_get(types, type_strip_atomic(types, type_id)).data {
+	case ArrayType:
+		return data.kind == .Variable || sema_variably_modified(types, data.element)
+	case PointerType:
+		return sema_variably_modified(types, data.pointee)
+	case FunctionType:
+		for param in types_params(types, data) {
+			if sema_variably_modified(types, param) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // sema_check_vla reports a variable length array that is initialized, or that has
 // static storage: C allows neither, since its size is only known while the block
 // runs (6.7.8p3, 6.7.9p2).
-sema_check_vla :: proc(s: ^Sema, node: NodeId, type_id: TypeId, storage: StorageClass, has_init: bool) {
+sema_check_vla :: proc(s: ^Sema, id: SymbolId, node: NodeId, type_id: TypeId, storage: StorageClass, has_init: bool) {
 	types := &s.pool.types
+	if !sema_variably_modified(types, type_id) {
+		return
+	}
+	// An object whose size is only known while the block runs is in scope from
+	// here on, which a jump into its scope has to know about (6.8.6.1p1).
+	if id != NO_SYMBOL && len(s.scopes) > 1 {
+		append(&s.vla_scope, id)
+	}
 	array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
 	if !is_array || array.kind != .Variable {
 		return

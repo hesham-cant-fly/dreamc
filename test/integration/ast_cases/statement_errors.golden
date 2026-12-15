@@ -1,0 +1,21 @@
+# diagnostics
+test/integration/ast_cases/statement_errors.c:6:2: Error: 'goto' jumps into the scope of a variable length array
+  |
+6 | 	goto inside;
+  | 	^^^^^^^^^^^^
+
+test/integration/ast_cases/statement_errors.c:15:2: Error: another case of this switch already has the value 1
+   |
+15 | 	case 1: return 2;
+   | 	^^^^^^^^^^^^^^^^^
+
+test/integration/ast_cases/statement_errors.c:21:2: Error: 'break' outside of a loop or a switch
+   |
+21 | 	break;
+   | 	^^^^^^
+
+test/integration/ast_cases/statement_errors.c:26:2: Error: 'case' outside of a switch
+   |
+26 | 	case 1: return 0;
+   | 	^^^^^^^^^^^^^^^^^
+

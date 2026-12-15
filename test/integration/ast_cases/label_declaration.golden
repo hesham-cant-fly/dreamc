@@ -1,0 +1,6 @@
+# diagnostics
+test/integration/ast_cases/label_declaration.c:4:8: Error: expected an expression, found KwInt
+  |
+4 | 	here: int value = 1;
+  | 	      ^^^
+

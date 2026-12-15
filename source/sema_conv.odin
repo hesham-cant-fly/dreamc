@@ -647,6 +647,28 @@ sema_init_designators :: proc(s: ^Sema, type_id: TypeId, item: NodeId) -> bool {
 	return true
 }
 
+// sema_designated_field is the type of the member a name picks out of a record,
+// walking through the members that have no name of their own: the names inside one
+// belong to the record that holds it (6.7.2.1p13).
+@(private = "file")
+sema_designated_field :: proc(s: ^Sema, record: RecordType, name: string) -> (TypeId, bool) {
+	types := &s.pool.types
+	key := pool_intern_string(s.pool, name)
+	for field in types_fields(types, record) {
+		if field.name == key {
+			return field.type, true
+		}
+		inner, is_record := types_get(types, type_strip_atomic(types, field.type)).data.(RecordType)
+		if field.name != NULL_STRING || !is_record {
+			continue
+		}
+		if found, ok := sema_designated_field(s, inner, name); ok {
+			return found, true
+		}
+	}
+	return TYPE_NONE, false
+}
+
 // sema_designated_member is the type a designator picks inside a type, and it
 // reports a designator that names nothing there (6.7.8p6).
 @(private = "file")
@@ -659,11 +681,10 @@ sema_designated_member :: proc(s: ^Sema, type_id: TypeId, designator: NodeId, it
 			sema_error(s, item, "'%s' is not a member of %s", data.name, type_string(s, type_id))
 			return TYPE_INT, false
 		}
-		name := pool_intern_string(s.pool, data.name)
-		for field in types_fields(types, record) {
-			if field.name == name {
-				return field.type, true
-			}
+		// A name inside a member with no name of its own belongs to the record that
+		// holds it, so the search walks through those (6.7.2.1p13).
+		if field_type, found := sema_designated_field(s, record, data.name); found {
+			return field_type, true
 		}
 		sema_error(s, item, "there is no member named '%s'", data.name)
 		return TYPE_INT, false

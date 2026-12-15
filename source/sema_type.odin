@@ -247,7 +247,7 @@ sema_record_fields :: proc(s: ^Sema, record: StructType) -> [dynamic]RecordField
 		case FieldDecl:
 			base := sema_specs_type(s, data.specs)
 			if len(ast_list(s.ast, data.fields)) == 0 {
-				sema_anonymous_member(s, &fields, base)
+				sema_anonymous_member(s, &fields, base, record.kind)
 				continue
 			}
 			sema_fields(s, &fields, member, base, data)
@@ -261,22 +261,23 @@ sema_record_fields :: proc(s: ^Sema, record: StructType) -> [dynamic]RecordField
 // sema_anonymous_member adds the members of a member that has no name to the
 // record that holds it: C11 (6.7.2.1) says they are members of the enclosing
 // record, reached without a name in between, so they are added in its place.
-sema_anonymous_member :: proc(s: ^Sema, fields: ^[dynamic]RecordField, type_id: TypeId) {
+sema_anonymous_member :: proc(s: ^Sema, fields: ^[dynamic]RecordField, type_id: TypeId, parent: StructKind) {
 	types := &s.pool.types
 	record, is_record := types_get(types, type_strip_atomic(types, type_id)).data.(RecordType)
 	if !is_record {
 		return
 	}
-	// The members of an anonymous struct follow one another exactly as the flat
-	// list lays them out, so they are added in its place. The members of an
-	// anonymous union share one offset, which a flat list can not say, so the
-	// union stays a member of its own for now and its members are not reachable
-	// by name yet.
-	if types_record(types, record).kind == .Union {
-		append(fields, RecordField{name = NULL_STRING, type = type_id, bit_width = -1})
-		return
-	}
-	append(fields, ..types_fields(types, record))
+	// The members of an anonymous struct follow one another exactly as the flat list
+	// lays them out, so a struct adds them in its place. Nothing else can be said
+	// flat: the members of a union share one offset, and a struct inside a union
+	// starts at the union's offset but its own members follow one another inside it,
+	// so either stays a member of its own with no name, and the walk through members
+	// with no name reaches what it holds (6.7.2.1p13).
+	_ = parent
+	// A member with no name of its own stays one member, with no name: a name inside
+	// it is reached through it (6.7.2.1p13), and braces around its own values group
+	// them for it, so the flat list would lose where each one belongs.
+	append(fields, RecordField{name = NULL_STRING, type = type_id, bit_width = -1})
 }
 
 // sema_fields adds the members of one field declaration to the fields of a

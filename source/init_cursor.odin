@@ -67,6 +67,36 @@ init_field_index :: proc(w: InitWalk, record: RecordType, name: string) -> int {
 	return -1
 }
 
+// init_field_designate places a member designator in the cursor and says the type of
+// the place it names. A member with no name of its own is walked through, because
+// the names inside it belong to the record that holds it (6.7.2.1p13), so one
+// designator can stand for more than one step of the path.
+init_field_designate :: proc(w: InitWalk, record: RecordType, name: string, cursor: ^InitCursor) -> (TypeId, bool) {
+	types := &w.pool.types
+	key := pool_intern_string(w.pool, name)
+	for field, index in types_fields(types, record) {
+		if cursor.depth >= INIT_CURSOR_DEPTH {
+			return TYPE_NONE, false
+		}
+		if field.name == key {
+			cursor.positions[cursor.depth] = index
+			cursor.depth += 1
+			return field.type, true
+		}
+		inner, is_record := types_get(types, type_strip_atomic(types, field.type)).data.(RecordType)
+		if field.name != NULL_STRING || !is_record {
+			continue
+		}
+		cursor.positions[cursor.depth] = index
+		cursor.depth += 1
+		if found, ok := init_field_designate(w, inner, name, cursor); ok {
+			return found, true
+		}
+		cursor.depth -= 1
+	}
+	return TYPE_NONE, false
+}
+
 // init_cursor_start is where the first item of a list goes: the first subobject of
 // the object, or the object itself when it is not an aggregate.
 init_cursor_start :: proc(w: InitWalk, type_id: TypeId) -> InitCursor {
@@ -206,13 +236,11 @@ init_cursor_designate :: proc(w: InitWalk, type_id: TypeId, designators: List, c
 			if !is_record {
 				return false
 			}
-			index := init_field_index(w, record, data.name)
-			if index < 0 {
+			field_type, found := init_field_designate(w, record, data.name, &next)
+			if !found {
 				return false
 			}
-			next.positions[next.depth] = index
-			next.depth += 1
-			current = types_fields(types, record)[index].type
+			current = field_type
 		case IndexDesignator:
 			array, is_array := init_type(w, current).data.(ArrayType)
 			if !is_array {

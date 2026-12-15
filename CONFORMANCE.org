@@ -4,8 +4,8 @@ The target is ISO/IEC 9899:1999 (C99), the language, with no standard library:
 the compiler builds freestanding programs. C11 features that are already here
 (_Static_assert, _Generic, _Alignas, _Alignof, _Atomic, _Thread_local,
 _Noreturn, // comments) stay as extensions and are not what this list measures.
-Anonymous struct members are listed under Deviations instead: a member with no
-name of its own is not walked through yet.
+Anonymous struct members are covered: a member with no name of its own is walked
+through by name and keeps its own place in the object.
 
 Each line says what the compiler does today: DONE, PART, or TODO.
 
@@ -667,10 +667,10 @@ names another static, and a struct that holds a long double or a complex value.
    compiler built. The block of thread-local objects is taken from brk at run time,
    as large as the PT_TLS header says, so no size is assumed (6.2.2p3, 6.9.2)
 
-** TODO A name inside a member with no name of its own is not found: "struct { int
-   tag; struct { int a, b; }; }" with "{1, {2, 3}}" is reported as excess elements in
-   a scalar initializer, and a designator that names such a member is refused. The
-   lookup has to walk through those members in the checker and in both backends, which
-   the C11 list above should not have claimed as already there (6.7.2.1p13)
+** DONE A name inside a member with no name of its own is found, and such a member
+   keeps its own place in the object: it is one member with no name rather than a
+   flat list of its members, so a name is reached through it, braces group its own
+   values for it, and a struct inside an anonymous union keeps its own offsets
+   (6.7.2.1p13)
 ** TODO The imaginary suffix on a floating constant ("2.5i", C99 6.4.4.2) is not
    lexed, and __real__ and __imag__ are not supported

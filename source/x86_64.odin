@@ -595,6 +595,12 @@ x86_function :: proc(f: ^X86, function: FunctionDef) {
 	}
 	x86_align_locals(f)
 	x86_statement(f, function.body)
+	// Reaching the } that ends main returns 0 (5.1.2.2.3), so what the last
+	// statement happened to leave in %eax is not good enough. A body that ends
+	// with a return has already jumped to the label below.
+	if pool_string(f.c.pool, name) == "main" {
+		x86_emit(f, "xorl %%eax, %%eax")
+	}
 	x86_label_line(f, f.return_label)
 	x86_emit(f, "movq %%rbp, %%rsp")
 	x86_emit(f, "popq %%rbp")

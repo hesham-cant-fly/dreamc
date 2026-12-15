@@ -922,6 +922,14 @@ Include :: struct {
 read_include :: proc(pp: ^Preprocessor, span: Span, name_token: Token) -> Include {
 	start := skip_blanks(pp.lexer.source, name_token.span.end)
 	if include, handled := include_quoted_name(pp, start); handled {
+		// The file name is the whole directive: anything after it is a constraint
+		// violation (6.10.2p4).
+		if include.ok {
+			pp.lexer.pos = include.span.end
+			if len(collect_line(pp)) > 0 {
+				diag_error(pp.diags, include.span, "extra tokens at the end of the #include directive")
+			}
+		}
 		return include
 	}
 	line := collect_line(pp)
@@ -998,6 +1006,9 @@ include_from_tokens :: proc(pp: ^Preprocessor, line: []Token) -> Include {
 	defer delete(tokens)
 	if len(tokens) > 0 && tokens[0].kind == .String {
 		if include, ok := include_string_name(pp, tokens[0]); ok {
+			if len(tokens) > 1 {
+				diag_error(pp.diags, tokens[1].span, "extra tokens at the end of the #include directive")
+			}
 			return include
 		}
 	}

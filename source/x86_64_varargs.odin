@@ -63,14 +63,14 @@ x86_va_arg :: proc(f: ^X86, node: NodeId, data: VaArgExpr) {
 	type_id := f.c.ast.nodes[node].type
 	value := type_strip_atomic(types, type_id)
 	_, is_record := types_get(types, value).data.(RecordType)
+	x86_expr(f, data.ap)
 	if x86_is_complex(types, value) {
-		// A complex value travels as the address of the object that holds it, so
-		// reading one out of a va_list needs a place of its own, which is not built
-		// yet (3.5.7).
-		codegen_error(f.c, node, "va_arg of a complex value is not supported yet")
+		// A complex value travels as the address of the object that holds it, and its
+		// two halves come from the registers or the area of the call the way a struct
+		// of two reals does (3.5.7).
+		x86_va_arg_aggregate(f, node, value)
 		return
 	}
-	x86_expr(f, data.ap)
 	if is_record {
 		x86_va_arg_aggregate(f, node, value)
 		return

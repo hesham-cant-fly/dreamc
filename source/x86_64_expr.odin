@@ -1066,6 +1066,13 @@ x86_call_result :: proc(f: ^X86, node: NodeId, size: int) {
 		return
 	}
 	slot := f.temp_slots[node]
+	// A long double comes back on the x87 stack, so it goes into the slot from st(0)
+	// rather than from a register (3.2.3).
+	if x86_is_long_double(&f.c.pool.types, f.c.ast.nodes[node].type) {
+		x86_emit(f, "fstpt -%d(%%rbp)", slot)
+		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
+		return
+	}
 	if !x86_aggregate_in_registers(size) {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 		return

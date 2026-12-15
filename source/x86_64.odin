@@ -1465,6 +1465,12 @@ x86_return_aggregate :: proc(f: ^X86, value: NodeId) -> bool {
 	} else {
 		x86_addr(f, value)
 	}
+	// A long double comes back on the x87 stack, so it is loaded from its object and
+	// left there for the caller, which stores it from st(0) (3.2.3).
+	if x86_is_long_double(&f.c.pool.types, value_type) {
+		x86_emit(f, "fldt (%%rax)")
+		return true
+	}
 	if x86_aggregate_in_registers(size) {
 		// Each eightbyte comes back in the register of its own class: %rax then
 		// %rdx for the integer ones, and %xmm0 then %xmm1 for the vector ones

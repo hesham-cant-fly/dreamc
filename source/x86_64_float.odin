@@ -45,6 +45,13 @@ x86_expr_as_double :: proc(f: ^X86, node: NodeId) {
 
 // x86_int_to_double converts the integer in %rax to a double in %xmm0.
 x86_int_to_double :: proc(f: ^X86, type_id: TypeId) {
+	// cvtsi2sdq reads the whole 64 bit register as a signed number, and an unsigned
+	// int reaches it sign-extended from 32 bits, so (unsigned int)-6 would convert
+	// as -6 instead of 4294967290 (6.3.1.4p1). Clearing the top half first makes
+	// the register hold the unsigned value.
+	if !x86_is_signed(&f.c.pool.types, type_id) && type_size(&f.c.pool.types, type_id) == 4 {
+		x86_emit(f, "movl %%eax, %%eax")
+	}
 	if !x86_is_signed(&f.c.pool.types, type_id) && type_size(&f.c.pool.types, type_id) == 8 {
 		// cvtsi2sd takes a signed 64 bit integer, so an unsigned one that does
 		// not fit goes through the same path as a signed one and is exact for

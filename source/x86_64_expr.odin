@@ -283,6 +283,20 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	if node == NULL_NODE {
 		return
 	}
+	x86_expr_innermost(f, node)
+	// A float is held in %xmm0 as a double here, so its value is rounded to single
+	// precision after every operation. Rounding at each step is what makes float
+	// arithmetic come out the way C says: the exact result of +, - and * on two
+	// float values fits in a double, so rounding once from there is rounding once
+	// from the exact value (6.3.1.1p2, 6.5.5).
+	if x86_is_float(&f.c.pool.types, f.c.ast.nodes[node].type) && type_size(&f.c.pool.types, f.c.ast.nodes[node].type) == 4 {
+		x86_emit(f, "cvtsd2ss %%xmm0, %%xmm0")
+		x86_emit(f, "cvtss2sd %%xmm0, %%xmm0")
+	}
+}
+
+// x86_expr_innermost is x86_expr without the rounding a float value gets.
+x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 	// A long double does not fit in a register here: its value is the object it
 	// lives in, so what an expression of that type leaves is its address.
 	if x86_is_long_double(&f.c.pool.types, f.c.ast.nodes[node].type) {

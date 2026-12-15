@@ -1654,6 +1654,19 @@ x86_init_item :: proc(f: ^X86, value: NodeId, type_id: TypeId, offset: u64) {
 		}
 		return
 	}
+	// A long double and a complex value are objects of their own, even as members,
+	// so their bytes are copied into the place: writing a double there would lose
+	// the bits that do not fit in one (6.7.8p13).
+	if x86_by_value_size(f, type_id) > 0 {
+		x86_init_object_address(f, value, type_id)
+		x86_emit(f, "movq %%rax, %%r10")
+		x86_emit(f, "movq (%%rsp), %%r11")
+		if offset > 0 {
+			x86_emit(f, "addq $%d, %%r11", i64(offset))
+		}
+		x86_copy_bytes(f, int(type_size(&f.c.pool.types, type_id)))
+		return
+	}
 	if x86_is_float(&f.c.pool.types, type_id) {
 		// A floating point member is written from %xmm0, not from %rax.
 		x86_expr_as_double(f, value)
@@ -2086,6 +2099,12 @@ x86_global_float :: proc(f: ^X86, node: NodeId, literal: FloatLiteral, type_id: 
 	if x86_is_long_double(&f.c.pool.types, type_id) {
 		text := strings.trim_right(literal.text, "lL")
 		fmt.sbprintf(f.b, "\t.tfloat %s\n", text)
+		// The assembler writes ten bytes for a .tfloat, and the object gives the
+		// value sixteen, so the rest is written out here: what follows would
+		// otherwise start six bytes too early.
+		if rest := type_size(&f.c.pool.types, type_id) - 10; rest > 0 {
+			fmt.sbprintf(f.b, "\t.zero %d\n", rest)
+		}
 		return
 	}
 	value, ok := number_parse_float(literal.text)

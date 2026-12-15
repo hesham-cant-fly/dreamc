@@ -788,6 +788,29 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 		x86_complex_compound(f, node, expression, type_id)
 		return
 	}
+	// A bit-field is read with its own bits and written back with them, so the fields
+	// that share its storage unit keep their own (6.5.16).
+	if x86_is_bit_field(f, expression.target) {
+		member := f.c.ast.nodes[expression.target].data.(MemberExpr)
+		record, index, field, ok := x86_member_field(f, member, x86_member_object(f, member))
+		if !ok {
+			codegen_error(f.c, node, "there is no member named '%s'", member.name)
+			return
+		}
+		bits := bit_field_layout(&f.c.pool.types, record, index)
+		x86_addr(f, expression.target)
+		x86_emit(f, "pushq %%rax")
+		x86_load_bit_field(f, expression.target, member)
+		x86_emit(f, "pushq %%rax")
+		x86_expr(f, expression.value)
+		x86_emit(f, "movq %%rax, %%rcx")
+		x86_emit(f, "popq %%rax")
+		x86_compound_apply(f, expression.op, type_id)
+		x86_emit(f, "movq %%rax, %%r8")
+		x86_emit(f, "popq %%rcx")
+		x86_store_bits(f, field.type, bits)
+		return
+	}
 	if x86_is_long_double(&f.c.pool.types, type_id) {
 		x86_long_double_compound(f, expression, type_id)
 		return
@@ -2334,9 +2357,17 @@ x86_store_bit_field :: proc(f: ^X86, node: NodeId, expression: MemberExpr, value
 	x86_expr(f, value)
 	x86_emit(f, "movq %%rax, %%r8")
 	x86_emit(f, "popq %%rcx")
-	x86_load_unit(f, type_size(types, field.type))
-	// The bits of the field, where it sits in the unit: they are cleared in the
-	// unit and taken from the value, so the fields that share it keep theirs.
+	x86_store_bits(f, field.type, bits)
+}
+
+// x86_store_bits writes the value in %r8 into the bits a field owns in the storage
+// unit at the address in %rcx, and answers with the value stored, in %rax. The
+// bits of the field are cleared in the unit and taken from the value, so the fields
+// that share the unit keep theirs.
+@(private = "file")
+x86_store_bits :: proc(f: ^X86, field_type: TypeId, bits: BitField) {
+	unit_size := type_size(&f.c.pool.types, field_type)
+	x86_load_unit(f, unit_size)
 	field_mask := bit_field_mask(bits.width) << bits.bit_offset
 	x86_emit(f, "andq $%d, %%rax", i64(~field_mask))
 	x86_emit(f, "movq %%r8, %%r9")
@@ -2345,7 +2376,7 @@ x86_store_bit_field :: proc(f: ^X86, node: NodeId, expression: MemberExpr, value
 	}
 	x86_emit(f, "andq $%d, %%r9", i64(field_mask))
 	x86_emit(f, "orq %%r9, %%rax")
-	x86_store_unit(f, type_size(types, field.type))
+	x86_store_unit(f, unit_size)
 	x86_emit(f, "movq %%r8, %%rax")
 }
 

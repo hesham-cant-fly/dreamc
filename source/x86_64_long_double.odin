@@ -61,11 +61,42 @@ x86_long_double_operand :: proc(f: ^X86, node: NodeId) {
 		x86_emit(f, "fstpt -%d(%%rbp)", slot)
 	} else {
 		x86_expr(f, node)
+		x86_long_double_from_integer(f, f.c.ast.nodes[node].type, slot)
+	}
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
+}
+
+// x86_long_double_from_integer turns the integer in %rax into a long double in the
+// slot. fildq reads the register as a signed number, so an unsigned long long at or
+// above 2^63 is halved, loaded and doubled, which is exact to the last bit
+// (6.3.1.4p2).
+x86_long_double_from_integer :: proc(f: ^X86, type_id: TypeId, slot: u64) {
+	types := &f.c.pool.types
+	if x86_is_signed(types, type_id) || type_size(types, type_id) < 8 {
 		x86_emit(f, "movq %%rax, -%d(%%rbp)", slot)
 		x86_emit(f, "fildq -%d(%%rbp)", slot)
 		x86_emit(f, "fstpt -%d(%%rbp)", slot)
+		return
 	}
-	x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
+	small := codegen_label(f.c, "ld_u64_small")
+	done := codegen_label(f.c, "ld_u64_done")
+	x86_emit(f, "pushq %%rcx")
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jns %s", small)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "andl $1, %%eax")
+	x86_emit(f, "shrq $1, %%rcx")
+	x86_emit(f, "orq %%rax, %%rcx")
+	x86_emit(f, "movq %%rcx, -%d(%%rbp)", slot)
+	x86_emit(f, "fildq -%d(%%rbp)", slot)
+	x86_emit(f, "fadd %%st(0), %%st(0)")
+	x86_emit(f, "jmp %s", done)
+	x86_label_line(f, small)
+	x86_emit(f, "movq %%rax, -%d(%%rbp)", slot)
+	x86_emit(f, "fildq -%d(%%rbp)", slot)
+	x86_label_line(f, done)
+	x86_emit(f, "fstpt -%d(%%rbp)", slot)
+	x86_emit(f, "popq %%rcx")
 }
 
 // x86_long_double_slot is the frame slot an expression of type long double works
@@ -319,9 +350,7 @@ x86_long_double_cast :: proc(f: ^X86, node: NodeId, operand: NodeId, from, to: T
 		x86_emit(f, "fstpt -%d(%%rbp)", slot)
 	} else {
 		x86_expr(f, operand)
-		x86_emit(f, "movq %%rax, -%d(%%rbp)", slot)
-		x86_emit(f, "fildq -%d(%%rbp)", slot)
-		x86_emit(f, "fstpt -%d(%%rbp)", slot)
+		x86_long_double_from_integer(f, from, slot)
 	}
 	x86_emit(f, "leaq -%d(%%rbp), %%rax", slot)
 }

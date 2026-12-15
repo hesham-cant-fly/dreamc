@@ -129,13 +129,11 @@ llvm_va_registers_hold :: proc(l: ^Llvm, state: LlvmVaList, gp_bytes, sse_bytes:
 	fits := llvm.LLVMConstInt(llvm.LLVMIntTypeInContext(l.ctx, 1), 1, 0)
 	if gp_bytes > 0 {
 		room := llvm_va_room(l, state.gp, gp_bytes, X86_VARARG_FLOAT_BASE)
-		used := llvm.LLVMBuildICmp(l.builder, .ULT, state.fp, llvm.LLVMConstInt(i32, X86_VARARG_SAVE, 0), clone_cstring(""))
-		fits = llvm.LLVMBuildAnd(l.builder, llvm.LLVMBuildAnd(l.builder, fits, room, clone_cstring("")), used, clone_cstring(""))
+		fits = llvm.LLVMBuildAnd(l.builder, fits, room, clone_cstring(""))
 	}
 	if sse_bytes > 0 {
 		room := llvm_va_room(l, state.fp, sse_bytes, X86_VARARG_SAVE)
-		used := llvm.LLVMBuildICmp(l.builder, .ULT, state.gp, llvm.LLVMConstInt(i32, X86_VARARG_FLOAT_BASE, 0), clone_cstring(""))
-		fits = llvm.LLVMBuildAnd(l.builder, llvm.LLVMBuildAnd(l.builder, fits, room, clone_cstring("")), used, clone_cstring(""))
+		fits = llvm.LLVMBuildAnd(l.builder, fits, room, clone_cstring(""))
 	}
 	return fits
 }
@@ -166,11 +164,15 @@ llvm_va_copy_eightbytes :: proc(l: ^Llvm, state: LlvmVaList, slot: llvm.LLVMValu
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
 	gp64 := llvm.LLVMBuildZExt(l.builder, state.gp, i64, clone_cstring("gp64"))
 	fp64 := llvm.LLVMBuildZExt(l.builder, state.fp, i64, clone_cstring("fp64"))
+	gp_index, sse_index := 0, 0
 	for k in 0 ..< count {
-		stride := floating[k] ? 16 : 8
-		offset := floating[k] ? fp64 : gp64
-		if k > 0 {
-			offset = llvm.LLVMBuildAdd(l.builder, offset, llvm.LLVMConstInt(i64, u64(k * stride), 0), clone_cstring(""))
+		offset: llvm.LLVMValueRef
+		if floating[k] {
+			offset = llvm.LLVMBuildAdd(l.builder, fp64, llvm.LLVMConstInt(i64, u64(16 * sse_index), 0), clone_cstring(""))
+			sse_index += 1
+		} else {
+			offset = llvm.LLVMBuildAdd(l.builder, gp64, llvm.LLVMConstInt(i64, u64(8 * gp_index), 0), clone_cstring(""))
+			gp_index += 1
 		}
 		from_save := llvm.LLVMBuildGEP2(l.builder, byte, state.save, &offset, 1, clone_cstring(""))
 		stack_index := [1]llvm.LLVMValueRef{llvm.LLVMConstInt(i64, u64(k * 8), 0)}

@@ -22,6 +22,7 @@ LLVMBuilderRef :: distinct rawptr
 LLVMTargetRef :: distinct rawptr
 LLVMTargetMachineRef :: distinct rawptr
 LLVMTargetDataRef :: distinct rawptr
+LLVMAttributeRef :: distinct rawptr
 
 LLVMBool :: c.int
 
@@ -342,6 +343,16 @@ foreign {
 	LLVMBuildSelect :: proc(builder: LLVMBuilderRef, condition, then_value, else_value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildVAArg :: proc(builder: LLVMBuilderRef, list: LLVMValueRef, type: LLVMTypeRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildCall2 :: proc(builder: LLVMBuilderRef, type: LLVMTypeRef, function: LLVMValueRef, args: [^]LLVMValueRef, count: c.uint, name: cstring) -> LLVMValueRef ---
+
+	// ---- Attributes ----
+	//
+	// The attribute of an argument that is copied into the area of the call, which
+	// is how an aggregate the ABI puts in memory goes over.
+
+	LLVMGetEnumAttributeKindForName :: proc(name: cstring, name_len: c.size_t) -> c.uint ---
+	LLVMCreateEnumAttribute :: proc(ctx: LLVMContextRef, kind_id: c.uint, value: u64) -> LLVMAttributeRef ---
+	LLVMCreateTypeAttribute :: proc(ctx: LLVMContextRef, kind_id: c.uint, type_ref: LLVMTypeRef) -> LLVMAttributeRef ---
+	LLVMAddCallSiteAttribute :: proc(call: LLVMValueRef, index: c.uint, attribute: LLVMAttributeRef) ---
 	LLVMBuildIsNull :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildIsNotNull :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildExtractValue :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, index: c.uint, name: cstring) -> LLVMValueRef ---

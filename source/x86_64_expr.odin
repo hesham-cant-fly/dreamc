@@ -873,8 +873,8 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	// the slot is the first integer argument and the others move up one register.
 	hidden := result > 0 && !x86_aggregate_in_registers(result)
 	first_integer := hidden ? 1 : 0
-	popped := x86_call_register_count(f, args, first_integer)
-	offsets, total := x86_call_layout(f, args[popped:])
+	placements := x86_call_placements(f, args, first_integer)
+	offsets, total := x86_call_layout(f, args, placements)
 	// The stack pointer is kept in the frame and put back after the call, and the
 	// area is taken from a sixteen byte boundary below it. The ABI wants the stack
 	// aligned at the call whatever the area holds, and an operand of an expression
@@ -882,17 +882,23 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	x86_emit(f, "movq %%rsp, -%d(%%rbp)", f.stack_slots[node])
 	x86_emit(f, "subq $%d, %%rsp", total + 16)
 	x86_emit(f, "andq $-16, %%rsp")
-	for arg, index in args[popped:] {
-		x86_place_argument(f, arg, offsets[index])
+	for arg, index in args {
+		if !placements[index].in_registers {
+			x86_place_argument(f, arg, offsets[index])
+		}
 	}
-	for index := len(args[:popped]); index > 0; index -= 1 {
-		x86_push_argument(f, args[index - 1])
+	// The arguments that go in registers are pushed in reverse, since they are
+	// popped off in order.
+	for index := len(args); index > 0; index -= 1 {
+		if placements[index - 1].in_registers {
+			x86_push_argument(f, args[index - 1])
+		}
 	}
 	if hidden {
 		x86_emit(f, "leaq -%d(%%rbp), %%rax", f.temp_slots[node])
 		x86_emit(f, "pushq %%rax")
 	}
-	floats_used := x86_load_arguments(f, args, popped, node, first_integer)
+	floats_used := x86_load_arguments(f, args, placements, first_integer)
 	// A variadic callee is told how many vector registers carried arguments, so that
 	// it knows whether it has to save them; the count goes in %al (3.5.7). An
 	// indirect call takes its target in %r11 here, since %al is part of %rax.
@@ -930,9 +936,12 @@ x86_call_is_variadic :: proc(f: ^X86, callee: NodeId) -> bool {
 // Each argument starts on its own alignment, sixteen bytes for a long double and
 // eight for everything else (3.5.7), so the place of one follows from the sizes
 // of the ones before it rather than from the order pushes would fall in.
-x86_call_layout :: proc(f: ^X86, args: []NodeId) -> (offsets: []int, total: int) {
+x86_call_layout :: proc(f: ^X86, args: []NodeId, placements: []X86ArgumentPlacement) -> (offsets: []int, total: int) {
 	offsets = make([]int, len(args), context.temp_allocator)
 	for arg, index in args {
+		if placements[index].in_registers {
+			continue
+		}
 		size, alignment := x86_stack_argument_size(f, f.c.ast.nodes[arg].type)
 		total = int(align_up(u64(total), u64(alignment)))
 		offsets[index] = total
@@ -1104,73 +1113,85 @@ x86_push_by_value :: proc(f: ^X86, node: NodeId, size: int) {
 	}
 }
 
-// x86_call_register_count is how many arguments fit in registers, counting from
-// the first: an integer and a floating point argument have their own sequence,
-// so a call can run out of one and still have room in the other, and everything
-// from there on goes on the stack. An aggregate takes as many integer registers
-// as it has eightbytes, and none at all when it is too big for them.
-x86_call_register_count :: proc(f: ^X86, args: []NodeId, first_integer: int) -> int {
+// X86ArgumentPlacement is where one argument of a call goes: in the registers of
+// its class, taking so many of each, or in the area on the stack.
+X86ArgumentPlacement :: struct {
+	in_registers: bool,
+	integers:     int,
+	floats:       int,
+}
+
+// x86_call_placements decides where each argument of a call goes. The integer and
+// the floating point registers are counted apart, and every argument is decided on
+// its own: one that does not fit in the registers of its class goes into the area on
+// the stack while a later one of the other class still goes in a register, which is
+// what the ABI says (3.2.3, 3.5.7) and what gcc does.
+x86_call_placements :: proc(f: ^X86, args: []NodeId, first_integer: int) -> []X86ArgumentPlacement {
+	types := &f.c.pool.types
+	placements := make([]X86ArgumentPlacement, len(args), context.temp_allocator)
 	integers := first_integer
 	floats := 0
-	for arg, i in args {
-		type_id := type_decay(&f.c.pool.types, f.c.ast.nodes[arg].type)
-		if x86_is_long_double(&f.c.pool.types, type_id) {
-			// A long double is an X87 class argument, which the ABI hands over on
-			// the stack (3.5.7), so nothing from here on goes in a register.
-			return i
+	for arg, index in args {
+		type_id := type_decay(types, f.c.ast.nodes[arg].type)
+		// A long double is an X87 class argument, which the ABI hands over on the
+		// stack (3.5.7).
+		if x86_is_long_double(types, type_id) {
+			continue
 		}
 		if size := x86_by_value_size(f, type_id); size > 0 {
 			// An aggregate takes a register of its own class for each of its
-			// eightbytes, and none at all when it does not fit (3.5.7).
+			// eightbytes, and none at all when one of them does not fit.
 			floating: [2]bool
-			count := va_arg_eightbytes(&f.c.pool.types, type_id, &floating)
-			if count < 0 {
-				return i
-			}
+			count := va_arg_eightbytes(types, type_id, &floating)
 			sse := 0
-			for k in 0 ..< count {
+			for k in 0 ..< max(count, 0) {
 				if floating[k] {
 					sse += 1
 				}
 			}
-			if integers + count - sse > len(X86_ARG_REGS) || floats + sse > len(X86_FLOAT_ARG_REGS) {
-				return i
+			if count < 0 || integers + count - sse > len(X86_ARG_REGS) || floats + sse > len(X86_FLOAT_ARG_REGS) {
+				continue
 			}
+			placements[index] = X86ArgumentPlacement{in_registers = true, integers = count - sse, floats = sse}
 			integers += count - sse
 			floats += sse
 			continue
 		}
-		if x86_is_float(&f.c.pool.types, type_id) {
-			if floats >= len(X86_FLOAT_ARG_REGS) {
-				return i
+		if x86_is_float(types, type_id) {
+			if floats < len(X86_FLOAT_ARG_REGS) {
+				placements[index] = X86ArgumentPlacement{in_registers = true, floats = 1}
+				floats += 1
 			}
-			floats += 1
 			continue
 		}
-		if integers >= len(X86_ARG_REGS) {
-			return i
+		if integers < len(X86_ARG_REGS) {
+			placements[index] = X86ArgumentPlacement{in_registers = true, integers = 1}
+			integers += 1
 		}
-		integers += 1
 	}
-	return len(args)
+	return placements
 }
 
 // x86_load_arguments pops the arguments that fit in registers, in order, into
 // the registers of their class. first_integer is 1 when the hidden pointer of a
 // big aggregate result took %rdi.
-x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, first_integer: int) -> (floats_used: int) {
+x86_load_arguments :: proc(f: ^X86, args: []NodeId, placements: []X86ArgumentPlacement, first_integer: int) -> (floats_used: int) {
+	types := &f.c.pool.types
 	integers := first_integer
 	floats := 0
 	if first_integer == 1 {
 		x86_emit(f, "popq %%rdi")
 	}
-	for arg in args[:count] {
-		type_id := type_decay(&f.c.pool.types, f.c.ast.nodes[arg].type)
+	for arg, index in args {
+		if !placements[index].in_registers {
+			continue
+		}
+		type_id := type_decay(types, f.c.ast.nodes[arg].type)
 		if size := x86_by_value_size(f, type_id); size > 0 {
 			// Each eightbyte goes into the next register of its own class, and they
 			// were pushed in reverse, so they come off the stack in order (3.5.7).
 			floating: [2]bool
-			eightbytes := va_arg_eightbytes(&f.c.pool.types, type_id, &floating)
+			eightbytes := va_arg_eightbytes(types, type_id, &floating)
 			for k in 0 ..< eightbytes {
 				if floating[k] {
 					x86_emit(f, "movsd (%%rsp), %s", X86_FLOAT_ARG_REGS[floats])
@@ -1183,7 +1204,7 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, fi
 			}
 			continue
 		}
-		if x86_is_float(&f.c.pool.types, type_id) {
+		if x86_is_float(types, type_id) {
 			x86_emit(f, "movsd (%%rsp), %s", X86_FLOAT_ARG_REGS[floats])
 			x86_emit(f, "addq $8, %%rsp")
 			floats += 1
@@ -1192,7 +1213,6 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, count: int, node: NodeId, fi
 		x86_emit(f, "popq %s", X86_ARG_REGS[integers])
 		integers += 1
 	}
-	_ = node
 	return floats
 }
 

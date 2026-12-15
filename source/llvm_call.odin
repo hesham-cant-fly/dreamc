@@ -19,8 +19,9 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValu
 		return nil
 	}
 	made, callee := llvm_call_target(l, expression.callee, function_type)
-	values := llvm_call_arguments(l, function_type, ast_list(l.c.ast, expression.args))
+	values, copies := llvm_call_arguments(l, function_type, ast_list(l.c.ast, expression.args))
 	result := llvm.LLVMBuildCall2(l.builder, made, callee, raw_data(values), u32(len(values)), "")
+	llvm_call_copies(l, result, copies)
 	if l.c.ast.nodes[node].type == TYPE_VOID {
 		return nil
 	}
@@ -66,12 +67,20 @@ llvm_call_target :: proc(l: ^Llvm, callee: NodeId, function_type: FunctionType) 
 	return made, value
 }
 
+// LlvmCopy is an argument that goes over as a copy in the area of the call: the
+// index it ended up at among the arguments, and the type it is a copy of.
+LlvmCopy :: struct {
+	index:   int,
+	type_id: TypeId,
+}
+
 // llvm_call_arguments converts the arguments of a call and hands back the values to
-// pass, in order.
-llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeId) -> [dynamic]llvm.LLVMValueRef {
+// pass, in order, with the ones that are a copy in the area of the call.
+llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeId) -> (values: [dynamic]llvm.LLVMValueRef, copies: [dynamic]LlvmCopy) {
 	types := &l.c.pool.types
 	params := types_params(types, function_type)
-	values := make([dynamic]llvm.LLVMValueRef, 0, len(args), context.temp_allocator)
+	values = make([dynamic]llvm.LLVMValueRef, 0, len(args), context.temp_allocator)
+	copies = make([dynamic]LlvmCopy, 0, 0, context.temp_allocator)
 	for arg, index in args {
 		value := llvm_value(l, arg)
 		arg_type := l.c.ast.nodes[arg].type
@@ -84,14 +93,12 @@ llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeI
 		// eightbyte, in the register of its class, which is what the ABI and gcc do
 		// with it (3.5.7); LLVM would spread a struct of two ints over two integer
 		// registers instead, and the callee would read a different place.
-		if function_type.is_variadic {
-			if count := llvm_variadic_eightbytes(l, value, arg_type, &values); count > 0 {
-				continue
-			}
+		if function_type.is_variadic && llvm_variadic_argument(l, value, arg_type, &values, &copies) {
+			continue
 		}
 		append(&values, value)
 	}
-	return values
+	return values, copies
 }
 
 // llvm_callee is the function a call goes to: the function itself when the name
@@ -305,17 +312,33 @@ clone_cstring :: proc(name: string) -> cstring {
 	return strings.clone_to_cstring(name, context.temp_allocator)
 }
 
-// llvm_variadic_eightbytes hands the eightbytes of an aggregate argument to a
-// variadic call as values of their own: an integer one as an i64 and a floating
-// point one as a double, in the order the ABI puts them in registers (3.5.7). It
-// is the count it handed over, and 0 for a value that is not passed that way.
-llvm_variadic_eightbytes :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, values: ^[dynamic]llvm.LLVMValueRef) -> int {
+// llvm_variadic_argument hands an aggregate argument to a variadic call over the
+// way the ABI does (3.5.7) and says whether it did. An aggregate of two eightbytes
+// or less goes in the registers as one value per eightbyte, in the register of its
+// class, which is what gcc does with one and what LLVM's own lowering of a struct
+// argument does not: it spreads a struct of two ints over two integer registers. A
+// bigger one is in memory, which is a copy in the area of the call.
+llvm_variadic_argument :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, values: ^[dynamic]llvm.LLVMValueRef, copies: ^[dynamic]LlvmCopy) -> bool {
 	types := &l.c.pool.types
-	floating: [2]bool
-	count := va_arg_eightbytes(types, type_id, &floating)
-	if count <= 0 {
-		return 0
+	value_type := type_strip_atomic(types, type_id)
+	_, is_record := types_get(types, value_type).data.(RecordType)
+	if !is_record && !x86_is_complex(types, value_type) {
+		return false
 	}
+	floating: [2]bool
+	count := va_arg_eightbytes(types, value_type, &floating)
+	if count < 0 {
+		llvm_variadic_copy(l, value, value_type, values, copies)
+		return true
+	}
+	llvm_variadic_eightbytes(l, value, value_type, count, floating, values)
+	return true
+}
+
+// llvm_variadic_eightbytes hands the eightbytes of an aggregate over as values of
+// their own: an integer one as an i64 and a floating point one as a double, in the
+// order the ABI puts them in registers.
+llvm_variadic_eightbytes :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, count: int, floating: [2]bool, values: ^[dynamic]llvm.LLVMValueRef) {
 	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
 	byte := llvm.LLVMInt8TypeInContext(l.ctx)
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
@@ -331,5 +354,29 @@ llvm_variadic_eightbytes :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: Ty
 		}
 		append(values, llvm.LLVMBuildLoad2(l.builder, i64, eightbyte, clone_cstring("")))
 	}
-	return count
+}
+
+// llvm_variadic_copy passes an aggregate the ABI puts in memory as the address of an
+// object that holds it, which the byval attribute tells LLVM to copy into the area
+// of the call.
+llvm_variadic_copy :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, values: ^[dynamic]llvm.LLVMValueRef, copies: ^[dynamic]LlvmCopy) {
+	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("argument"))
+	llvm.LLVMBuildStore(l.builder, value, slot)
+	append(copies, LlvmCopy{index = len(values), type_id = type_id})
+	append(values, llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring("")))
+}
+
+// llvm_call_copies marks the arguments that go over as a copy in the area of the
+// call. The attribute of an argument is counted from one, since the return value is
+// the one before it.
+llvm_call_copies :: proc(l: ^Llvm, call: llvm.LLVMValueRef, copies: [dynamic]LlvmCopy) {
+	if len(copies) == 0 {
+		return
+	}
+	kind := llvm.LLVMGetEnumAttributeKindForName(clone_cstring("byval"), 5)
+	for copy in copies {
+		attribute := llvm.LLVMCreateTypeAttribute(l.ctx, kind, llvm_type(l, copy.type_id))
+		llvm.LLVMAddCallSiteAttribute(call, u32(copy.index + 1), attribute)
+	}
 }

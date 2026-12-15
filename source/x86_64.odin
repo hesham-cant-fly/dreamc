@@ -795,10 +795,6 @@ ParameterState :: struct {
 	integers: int,
 	floats:   int,
 	stack:    int,
-	// spilled is set once an argument went on the stack. The ABI fills the
-	// registers from the first arguments, so everything after that one is on the
-	// stack too, and the caller decided the same way (x86_call_register_count).
-	spilled:  bool,
 }
 
 @(private = "file")
@@ -827,7 +823,6 @@ x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
 	type_id := f.c.sema.symbols[symbol].type
 	if x86_is_long_double(&f.c.pool.types, type_id) {
 		// A long double arrives on the stack, on a sixteen byte boundary.
-		state.spilled = true
 		state.stack = int(align_up(u64(state.stack), 16))
 		slot := int(f.frame[symbol])
 		x86_emit(f, "movq %d(%%rbp), %%rcx", state.stack)
@@ -841,17 +836,16 @@ x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
 		x86_spill_aggregate(f, symbol, size, state)
 		return
 	}
-	if !state.spilled && x86_is_float(&f.c.pool.types, type_id) && state.floats < len(X86_FLOAT_ARG_REGS) {
+	if x86_is_float(&f.c.pool.types, type_id) && state.floats < len(X86_FLOAT_ARG_REGS) {
 		x86_emit(f, "movsd %s, %%xmm0", X86_FLOAT_ARG_REGS[state.floats])
 		x86_store_float_local(f, type_id, symbol)
 		state.floats += 1
 		return
 	}
-	if !state.spilled && state.integers < len(X86_ARG_REGS) {
+	if state.integers < len(X86_ARG_REGS) {
 		x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[state.integers])
 		state.integers += 1
 	} else {
-		state.spilled = true
 		x86_emit(f, "movq %d(%%rbp), %%rax", state.stack)
 		state.stack += 8
 	}
@@ -877,7 +871,7 @@ x86_spill_aggregate :: proc(f: ^X86, symbol: SymbolId, size: int, state: ^Parame
 	}
 	// An eightbyte of the SSE class takes a vector register, not an integer one, so
 	// the two classes are counted apart (3.5.7).
-	if !state.spilled && count >= 0 && state.integers + count - sse <= len(X86_ARG_REGS) && state.floats + sse <= len(X86_FLOAT_ARG_REGS) {
+	if count >= 0 && state.integers + count - sse <= len(X86_ARG_REGS) && state.floats + sse <= len(X86_FLOAT_ARG_REGS) {
 		for k in 0 ..< count {
 			if floating[k] {
 				x86_emit(f, "movsd %s, -%d(%%rbp)", X86_FLOAT_ARG_REGS[state.floats], slot - k * 8)
@@ -889,7 +883,6 @@ x86_spill_aggregate :: proc(f: ^X86, symbol: SymbolId, size: int, state: ^Parame
 		}
 		return
 	}
-	state.spilled = true
 	// A slot holds the object from its low byte at -slot upward, so byte k of the
 	// object is at -(slot - k). The bytes are copied one at a time because the
 	// size need not be a multiple of eight and the last bytes must not be read
@@ -1074,7 +1067,7 @@ x86_scan_expression :: proc(f: ^X86, node: NodeId) {
 		type_id := f.c.ast.nodes[node].type
 		if type_id != TYPE_NONE && x86_by_value_size(f, type_id) > 0 {
 			#partial switch _ in types_get(&f.c.pool.types, type_strip_atomic(&f.c.pool.types, type_id)).data {
-			case RecordType:
+			case RecordType, ComplexType:
 				x86_reserve_temp(f, node, x86_by_value_size(f, type_id))
 			}
 		}

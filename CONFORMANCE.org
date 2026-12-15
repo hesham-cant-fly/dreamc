@@ -215,6 +215,17 @@ Each line says what the compiler does today: DONE, PART, or TODO.
 ** DONE Variable length arrays: a declaration lowers %rsp by the bound in bytes
    rounded to 16 and stores the pointer and the size in the frame; the frame is
    restored from %rbp on return, so the space goes with the frame
+** DONE A thread-local object is an ELF one: it goes in .tdata or .tbss under its
+   own label and is reached through the thread pointer at the distance the linker
+   works out, so a gcc-built object that reads the same object agrees, and _start
+   builds the block from the PT_TLS program header the kernel describes in the
+   auxiliary vector, copies the image into a reserve and sets %fs with arch_prctl.
+   "extern _Thread_local" is a declaration of an object another file has, and is
+   not written here (6.7.1p4, 6.9.2p2)
+** DONE A long double argument travels in the area of the call and a long double
+   result comes back on the x87 stack: the callee ends with fldt and the caller
+   stores the value from st(0), so a gcc-built callee and caller agree in both
+   directions (3.2.3)
 ** DONE #pragma directives are read and an unknown one is ignored
 ** DONE The target has no standard library, and C99 4p6 lets a freestanding
    implementation stop there, but not at nothing: it must still accept a program

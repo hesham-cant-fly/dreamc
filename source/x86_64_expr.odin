@@ -554,6 +554,8 @@ x86_inc_dec :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 	} else {
 		x86_emit(f, "subq $%d, %%rax", step)
 	}
+	// A _Bool keeps 0 or 1 whatever the step was (6.3.1.2, 6.5.2.4).
+	x86_bool_value(f, type_id)
 	x86_store(f, type_id)
 	if postfix {
 		x86_emit(f, "movq %%rdx, %%rax")

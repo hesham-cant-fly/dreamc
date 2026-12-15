@@ -88,6 +88,10 @@ llvm_increment :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> llvm.LL
 		amount = llvm.LLVMConstInt(llvm_type(l, operand_type), u64(step), 1)
 	}
 	made := adding ? llvm.LLVMBuildAdd(l.builder, old, amount, "") : llvm.LLVMBuildSub(l.builder, old, amount, "")
+	// A _Bool keeps 0 or 1 whatever the step was (6.3.1.2, 6.5.2.4).
+	if llvm_bool(types, operand_type) {
+		made = llvm_build_bool(l, made, operand_type)
+	}
 	llvm_store_object(l, expression.operand, address, made, operand_type)
 	return llvm_increment_result(expression.op, old, made, operand_type)
 }

@@ -42,5 +42,17 @@ int main(void) {
 	int j = 3;
 	if ((j -= 1.5) != 1) return 11;
 	if (take(j -= 0.5) != 0) return 12;
+	/* A _Bool keeps 0 or 1 through the stepping operators (6.3.1.2, 6.5.2.4). */
+	_Bool flag = 3;
+	if (flag != 1) return 13;
+	flag++;
+	if (flag != 1) return 14;
+	++flag;
+	if (flag != 1) return 15;
+	flag = 1;
+	flag--;
+	if (flag != 0) return 16;
+	flag--;
+	if (flag != 1) return 17;
 	return 0;
 }

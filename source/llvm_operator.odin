@@ -58,16 +58,18 @@ llvm_unary :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> llvm.LLVMVa
 llvm_increment :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	operand_type := l.c.ast.nodes[expression.operand].type
-	before := expression.op == .PreIncrement || expression.op == .PostIncrement
+	// The sign is the operator's: one step is added by ++ and taken away by --, so
+	// the step itself is always one.
+	adding := expression.op == .PreIncrement || expression.op == .PostIncrement
 	if llvm_is_atomic(types, operand_type) && llvm_is_integer(types, operand_type) {
 		return llvm_atomic_increment(l, expression, type_strip_atomic(types, operand_type))
 	}
-	step: i64 = before ? 1 : -1
+	step: i64 = 1
 	address := llvm_address(l, expression.operand)
 	old := llvm_load_object(l, expression.operand, address)
 	if llvm_is_float(types, operand_type) {
 		amount := llvm.LLVMConstReal(llvm_type(l, operand_type), f64(step))
-		made := before ? llvm.LLVMBuildFAdd(l.builder, old, amount, "") : llvm.LLVMBuildFSub(l.builder, old, amount, "")
+		made := adding ? llvm.LLVMBuildFAdd(l.builder, old, amount, "") : llvm.LLVMBuildFSub(l.builder, old, amount, "")
 		llvm_store_object(l, expression.operand, address, made, operand_type)
 		return llvm_increment_result(expression.op, old, made, operand_type)
 	}
@@ -78,14 +80,14 @@ llvm_increment :: proc(l: ^Llvm, node: NodeId, expression: UnaryExpr) -> llvm.LL
 		integer_type := llvm_type(l, TYPE_LLONG)
 		base := llvm.LLVMBuildPtrToInt(l.builder, old, integer_type, "")
 		amount = llvm.LLVMConstInt(integer_type, u64(step * size), 1)
-		sum := before ? llvm.LLVMBuildAdd(l.builder, base, amount, "") : llvm.LLVMBuildSub(l.builder, base, amount, "")
+		sum := adding ? llvm.LLVMBuildAdd(l.builder, base, amount, "") : llvm.LLVMBuildSub(l.builder, base, amount, "")
 		made := llvm.LLVMBuildIntToPtr(l.builder, sum, llvm_type(l, operand_type), "")
 		llvm_store_object(l, expression.operand, address, made, operand_type)
 		return llvm_increment_result(expression.op, old, made, operand_type)
 	} else {
 		amount = llvm.LLVMConstInt(llvm_type(l, operand_type), u64(step), 1)
 	}
-	made := before ? llvm.LLVMBuildAdd(l.builder, old, amount, "") : llvm.LLVMBuildSub(l.builder, old, amount, "")
+	made := adding ? llvm.LLVMBuildAdd(l.builder, old, amount, "") : llvm.LLVMBuildSub(l.builder, old, amount, "")
 	llvm_store_object(l, expression.operand, address, made, operand_type)
 	return llvm_increment_result(expression.op, old, made, operand_type)
 }

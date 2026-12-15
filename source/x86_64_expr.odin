@@ -474,7 +474,9 @@ x86_unary :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 		x86_addr(f, expression.operand)
 	case .Deref:
 		x86_expr(f, expression.operand)
-		if type_size(types, f.c.ast.nodes[node].type) > 0 {
+		// An array is not loaded: its value is the address of its first element, which
+		// is what the pointer already holds (6.3.2.1).
+		if !type_is_array(types, f.c.ast.nodes[node].type) && type_size(types, f.c.ast.nodes[node].type) > 0 {
 			x86_load_typed(f, f.c.ast.nodes[node].type)
 		}
 	case .Plus:
@@ -510,6 +512,10 @@ x86_inc_dec :: proc(f: ^X86, node: NodeId, expression: UnaryExpr) {
 	type_id := f.c.ast.nodes[node].type
 	if x86_is_atomic(&f.c.pool.types, type_id) && type_is_integer(&f.c.pool.types, type_id) {
 		x86_atomic_inc_dec(f, node, expression, type_id)
+		return
+	}
+	if x86_is_float(&f.c.pool.types, type_id) {
+		x86_inc_dec_float(f, node, expression, type_id)
 		return
 	}
 	// A pointer steps by whole elements, anything else by one.
@@ -2221,4 +2227,29 @@ x86_copy_record :: proc(f: ^X86, expression: AssignExpr) {
 	x86_emit(f, "movq %%rdi, %%rax")
 	x86_emit(f, "movq $%d, %%rcx", size)
 	x86_emit(f, "rep movsb")
+}
+
+// x86_inc_dec_float writes ++ and -- on a floating point object: the value is read
+// as a double, one is added or subtracted there, and the result goes back as the
+// kind of the object. The old value is what a postfix operator gives back.
+@(private = "file")
+x86_inc_dec_float :: proc(f: ^X86, node: NodeId, expression: UnaryExpr, type_id: TypeId) {
+	postfix := expression.op == .PostIncrement || expression.op == .PostDecrement
+	increment := expression.op == .PreIncrement || expression.op == .PostIncrement
+	x86_addr(f, expression.operand)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_load_float(f, type_id)
+	if postfix {
+		x86_emit(f, "movapd %%xmm0, %%xmm1")
+	}
+	x86_emit(f, "movsd %s(%%rip), %%xmm2", codegen_float_label(f.c, 1.0))
+	if increment {
+		x86_emit(f, "addsd %%xmm2, %%xmm0")
+	} else {
+		x86_emit(f, "subsd %%xmm2, %%xmm0")
+	}
+	x86_store_float(f, type_id)
+	if postfix {
+		x86_emit(f, "movapd %%xmm1, %%xmm0")
+	}
 }

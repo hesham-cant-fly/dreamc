@@ -47,5 +47,27 @@ int main(void) {
 	if (side != 0) return 14;
 	side = pick ? &one.a : 0;
 	if (side != &one.a) return 15;
+	// ++ and -- on a floating point object step by one of its kind, not by one of
+	// the bits (6.5.2.4).
+	double d = 2.5;
+	d++;
+	if (d != 3.5) return 16;
+	--d;
+	if (d != 2.5) return 17;
+	double old = d++;
+	if (old != 2.5 || d != 3.5) return 18;
+	// A pointer steps back by whole elements too.
+	int *back = &arr[1];
+	back--;
+	if (back != arr) return 19;
+	// An array is not read out of a pointer: it is the address of its first element
+	// (6.3.2.1).
+	int grid[2][3] = {{1, 2, 3}, {4, 5, 6}};
+	if (*(*(grid + 1) + 1) != 5) return 20;
+	int i = 0, j = 10;
+	for (i = 0, j = 10; i < 3; i++, j--) {
+		;
+	}
+	if (i != 3 || j != 7) return 21;
 	return 0;
 }

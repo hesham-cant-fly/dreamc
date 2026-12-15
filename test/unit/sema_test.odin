@@ -70,6 +70,21 @@ sema_reports_undeclared_name :: proc(t: ^testing.T) {
 }
 
 @(test)
+sema_reports_case_values_that_meet_after_conversion :: proc(t: ^testing.T) {
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	// Both labels are 0 once they are converted to the type of the switch (6.8.4.2p3).
+	report, ok := check_source(&f, "int main(void) { switch (0) { case 0: return 0; case 4294967296LL: return 1; } return 2; }\n")
+	defer delete(report)
+	testing.expect(t, !ok)
+	testing.expect(t, strings.contains(report, "already has the value 0"), report)
+	// A label of its own is fine, even when it is out of the type's range.
+	report2, ok2 := check_source(&f, "int main(void) { switch (0) { case 2147483648: return 0; } return 1; }\n")
+	defer delete(report2)
+	testing.expect(t, ok2, report2)
+}
+
+@(test)
 sema_reports_wrong_argument_count :: proc(t: ^testing.T) {
 	f: ParseFixture
 	defer parse_fixture_destroy(&f)

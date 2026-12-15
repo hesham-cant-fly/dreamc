@@ -130,9 +130,30 @@ sema_for :: proc(s: ^Sema, loop: ForStmt) {
 
 // SwitchLabels is what one switch has already used: the values of its cases and
 // whether it has a default.
+// sema_convert_constant is an integer constant converted to a type, the way a cast
+// would convert it: cut to the type's width, and sign extended when the type is
+// signed (6.3.1.3).
+sema_convert_constant :: proc(s: ^Sema, value: i64, type_id: TypeId) -> i64 {
+	types := &s.pool.types
+	size := type_size(types, type_id)
+	if size >= 8 || size <= 0 {
+		return value
+	}
+	bits := u64(size) * 8
+	mask := (u64(1) << bits) - 1
+	truncated := u64(value) & mask
+	if int, ok := types_get(types, type_id).data.(IntType); ok && int.is_signed && (truncated >> (bits - 1)) & 1 == 1 {
+		return i64(truncated | ~mask)
+	}
+	return i64(truncated)
+}
+
 SwitchLabels :: struct {
 	values:      map[i64]bool,
 	has_default: bool,
+	// The type a case value is converted to before it is compared with the others,
+	// which is the promoted type of the controlling expression (6.8.4.2p3).
+	type_id:     TypeId,
 }
 
 sema_switch :: proc(s: ^Sema, statement: SwitchStmt) {
@@ -142,7 +163,7 @@ sema_switch :: proc(s: ^Sema, statement: SwitchStmt) {
 		sema_error(s, statement.cond, "the condition of 'switch' must be an integer, not %s", type_string(s, type_id))
 	}
 	s.switches += 1
-	append(&s.switch_labels, SwitchLabels{})
+	append(&s.switch_labels, SwitchLabels{type_id = sema_promote(s, statement.cond, integer)})
 	sema_statement(s, statement.body)
 	state := pop(&s.switch_labels)
 	delete(state.values)
@@ -178,10 +199,14 @@ sema_case :: proc(s: ^Sema, node: NodeId, statement: CaseStmt) {
 		sema_error(s, statement.value, "a case label must be an integer constant")
 	} else if len(s.switch_labels) > 0 {
 		state := &s.switch_labels[len(s.switch_labels) - 1]
-		if _, seen := state.values[value]; seen {
-			sema_error(s, node, "another case of this switch already has the value %d", value)
+		// Two labels are the same when they are the same after both are converted to
+		// the type of the controlling expression: in a switch on an int, 0 and
+		// 4294967296 are the same label (6.8.4.2p3).
+		converted := sema_convert_constant(s, value, state.type_id)
+		if _, seen := state.values[converted]; seen {
+			sema_error(s, node, "another case of this switch already has the value %d", converted)
 		}
-		state.values[value] = true
+		state.values[converted] = true
 	}
 	sema_statement(s, statement.body)
 }

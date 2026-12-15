@@ -781,6 +781,14 @@ sema_cond_expr :: proc(s: ^Sema, node: NodeId, expression: CondExpr) -> TypeId {
 	if type_is_pointer(types, then_type) && type_is_pointer(types, else_type) {
 		return then_type
 	}
+	// A null pointer constant beside a pointer gives that pointer type, and the
+	// constant is converted to it (6.5.15p6).
+	if type_is_pointer(types, then_type) && sema_is_null_constant(s, expression.else_expr, else_type) {
+		return then_type
+	}
+	if type_is_pointer(types, else_type) && sema_is_null_constant(s, expression.then_expr, then_type) {
+		return else_type
+	}
 	if type_is_void(&s.pool.types, then_type) && type_is_void(&s.pool.types, else_type) {
 		return TYPE_VOID
 	}
@@ -821,3 +829,4 @@ sema_generic_expr :: proc(s: ^Sema, node: NodeId, expression: GenericExpr) -> Ty
 	sema_error(s, node, "_Generic has no association for %s", type_string(s, control))
 	return TYPE_INT
 }
+

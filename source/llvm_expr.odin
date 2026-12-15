@@ -48,7 +48,7 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	case AssignExpr:
 		return llvm_assign(l, node, data)
 	case CondExpr:
-		return llvm_conditional(l, data)
+		return llvm_conditional(l, node, data)
 	case CommaExpr:
 		value: llvm.LLVMValueRef
 		for item in ast_list(l.c.ast, data.exprs) {

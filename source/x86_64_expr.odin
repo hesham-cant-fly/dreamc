@@ -129,6 +129,13 @@ x86_addr :: proc(f: ^X86, node: NodeId) {
 		// %rax, so the result can be read or copied like any other object.
 		x86_call(f, node, data)
 		return
+	case CondExpr:
+		// A conditional whose sides are aggregates is the object the chosen side
+		// names, and writing it leaves that object's address in %rax (6.5.15).
+		if x86_by_value_size(f, f.c.ast.nodes[node].type) > 0 {
+			x86_expr(f, node)
+			return
+		}
 	case StringLiteral:
 		// The characters of a string literal are an array, and its label is its
 		// address, which is what indexing one needs.
@@ -305,7 +312,7 @@ x86_expr :: proc(f: ^X86, node: NodeId) {
 	case AssignExpr:
 		x86_assign(f, node, data)
 	case CondExpr:
-		x86_cond(f, data)
+		x86_cond(f, node, data)
 	case CommaExpr:
 		x86_comma_expr(f, data)
 	case CallExpr:
@@ -631,11 +638,14 @@ x86_sub :: proc(f: ^X86, expression: BinaryExpr, operand_type: TypeId) {
 	// A pointer minus an integer steps back by whole elements; a pointer minus a
 	// pointer is a count of elements, which is a division (6.5.6).
 	pointer := type_is_pointer(types, operand_type) || type_is_array(types, operand_type)
-	if pointer && !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
+	// An array on either side stands for the address of its first element (6.3.2.1).
+	right_type := f.c.ast.nodes[expression.right].type
+	right_pointer := type_is_pointer(types, right_type) || type_is_array(types, right_type)
+	if pointer && !right_pointer {
 		x86_scale_by_type(f, x86_element_type(types, operand_type))
 	}
 	x86_emit(f, "subq %%rcx, %%rax")
-	if !type_is_pointer(types, operand_type) || !type_is_pointer(types, f.c.ast.nodes[expression.right].type) {
+	if !pointer || !right_pointer {
 		return
 	}
 	step := type_size(types, x86_element_type(types, operand_type))
@@ -846,16 +856,27 @@ x86_compound_divide :: proc(f: ^X86, op: AssignOp, unsigned: bool) {
 	}
 }
 
-x86_cond :: proc(f: ^X86, expression: CondExpr) {
+x86_cond :: proc(f: ^X86, node: NodeId, expression: CondExpr) {
 	else_label := codegen_label(f.c, "cond_else")
 	end := codegen_label(f.c, "cond_end")
+	// The value of a conditional whose sides are aggregates is the object the chosen
+	// side names, so the address of it is what is left in %rax (6.5.15).
+	aggregate := x86_by_value_size(f, f.c.ast.nodes[node].type) > 0
 	x86_condition(f, expression.cond)
 	x86_emit(f, "testq %%rax, %%rax")
 	x86_emit(f, "jz %s", else_label)
-	x86_expr(f, expression.then_expr)
+	if aggregate {
+		x86_addr(f, expression.then_expr)
+	} else {
+		x86_expr(f, expression.then_expr)
+	}
 	x86_emit(f, "jmp %s", end)
 	x86_label_line(f, else_label)
-	x86_expr(f, expression.else_expr)
+	if aggregate {
+		x86_addr(f, expression.else_expr)
+	} else {
+		x86_expr(f, expression.else_expr)
+	}
 	x86_label_line(f, end)
 }
 

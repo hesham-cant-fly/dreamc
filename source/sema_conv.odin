@@ -341,15 +341,45 @@ constant_compare :: proc(op: BinaryOp, left, right: i64) -> (i64, bool) {
 
 @(private = "file")
 sema_constant_cast :: proc(s: ^Sema, expression: CastExpr) -> (i64, bool) {
-	operand, ok := sema_constant(s, expression.operand)
-	if !ok {
-		return 0, false
-	}
 	target := sema_type_name_type(s, expression.type)
 	if !type_is_integer(&s.pool.types, target) {
 		return 0, false
 	}
+	// A floating constant is one of the operands an integer constant expression may
+	// have, as long as it is the immediate operand of a cast (6.6p6).
+	if value, is_float := sema_constant_float(s, expression.operand); is_float {
+		return truncate_to_type(s, i64(value), target), true
+	}
+	operand, ok := sema_constant(s, expression.operand)
+	if !ok {
+		return 0, false
+	}
 	return truncate_to_type(s, operand, target), true
+}
+
+// sema_constant_float reads a floating constant, with a sign in front of it, which
+// is the one floating point operand an integer constant expression may have
+// (6.6p6).
+@(private = "file")
+sema_constant_float :: proc(s: ^Sema, node: NodeId) -> (value: f64, ok: bool) {
+	if node == NULL_NODE {
+		return 0, false
+	}
+	#partial switch data in s.ast.nodes[node].data {
+	case FloatLiteral:
+		return number_parse_float(data.text)
+	case ParenExpr:
+		return sema_constant_float(s, data.inner)
+	case UnaryExpr:
+		if data.op == .Minus || data.op == .Plus {
+			inner, inner_ok := sema_constant_float(s, data.operand)
+			if !inner_ok {
+				return 0, false
+			}
+			return data.op == .Minus ? -inner : inner, true
+		}
+	}
+	return 0, false
 }
 
 // truncate_to_type keeps the bits of an integer that fit in a type, which is

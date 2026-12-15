@@ -105,8 +105,10 @@ llvm_binary_op :: proc(op: AssignOp) -> BinaryOp {
 
 // llvm_conditional builds "a ? b : c". Both sides write their value to one slot,
 // which is then read: the two are only different paths through the same code.
-llvm_conditional :: proc(l: ^Llvm, expression: CondExpr) -> llvm.LLVMValueRef {
-	type_id := l.c.ast.nodes[expression.then_expr].type
+llvm_conditional :: proc(l: ^Llvm, node: NodeId, expression: CondExpr) -> llvm.LLVMValueRef {
+	// The type of the conditional itself: a pointer beside a null pointer constant is
+	// a pointer, and a struct beside a struct is a struct (6.5.15).
+	type_id := l.c.ast.nodes[node].type
 	if type_id == TYPE_VOID {
 		// A conditional whose arms are void has no value to carry: both sides are
 		// built for what they do, and nothing is stored or loaded.

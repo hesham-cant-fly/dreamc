@@ -17,6 +17,11 @@ llvm_local_declaration :: proc(l: ^Llvm, declaration: Declaration) {
 		if symbol == NO_SYMBOL {
 			continue
 		}
+		if l.c.sema.symbols[symbol].kind == .Function {
+			// A function declared inside a block names a function the module has
+			// already, or one another file has: there is no object to make (6.2.2p4).
+			continue
+		}
 		type_id := l.c.sema.symbols[symbol].type
 		if bound := llvm_vla_bound(l, init_declarator.declarator); bound != NULL_NODE {
 			llvm_declare_vla(l, symbol, type_id, bound)

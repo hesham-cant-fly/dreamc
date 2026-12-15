@@ -154,6 +154,9 @@ LlvmAbiResult :: struct {
 	memory:   bool,
 	count:    int,
 	floating: [2]bool,
+	// Set when the result is one long double, or an aggregate that holds nothing but
+	// one: it comes back on the x87 stack, which is a value of its own type here.
+	x87:      bool,
 }
 
 // llvm_abi_result describes the result of a function of a C type.
@@ -166,6 +169,11 @@ llvm_abi_result :: proc(l: ^Llvm, type_id: TypeId) -> LlvmAbiResult {
 	_, is_record := types_get(types, value).data.(RecordType)
 	if !is_record && !x86_is_complex(types, value) {
 		return LlvmAbiResult{type = llvm_type(l, type_id)}
+	}
+	// An aggregate that holds nothing but a long double is class X87, which comes
+	// back on the x87 stack rather than in registers or through a pointer (3.2.3).
+	if x86_x87_leaf(types, value) {
+		return LlvmAbiResult{type = llvm.LLVMX86FP80TypeInContext(l.ctx), x87 = true}
 	}
 	floating: [2]bool
 	count := va_arg_eightbytes(types, value, &floating)
@@ -188,6 +196,15 @@ llvm_abi_result :: proc(l: ^Llvm, type_id: TypeId) -> LlvmAbiResult {
 // llvm_abi_result_value turns the value a function handed back into a value of the C
 // type: the eightbytes are written side by side and read back as the type.
 llvm_abi_result_value :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmAbiResult, type_id: TypeId) -> llvm.LLVMValueRef {
+	// The long double that came back is the object's first member, so it is stored
+	// at the front of an object of the C type and the object is read back whole.
+	if result.x87 {
+		pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+		at := llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring(""))
+		llvm.LLVMBuildStore(l.builder, value, at)
+		return llvm.LLVMBuildLoad2(l.builder, llvm_type(l, type_id), at, clone_cstring(""))
+	}
 	if result.count == 0 {
 		return value
 	}
@@ -200,6 +217,15 @@ llvm_abi_result_value :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmAb
 // llvm_abi_result_handed is the other way round: the value of a C type as the
 // eightbytes the ABI hands back.
 llvm_abi_result_handed :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmAbiResult, type_id: TypeId) -> llvm.LLVMValueRef {
+	// An aggregate that holds nothing but a long double goes back as that long
+	// double, which is what the ABI asks for (3.2.3).
+	if result.x87 {
+		pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+		llvm.LLVMBuildStore(l.builder, value, slot)
+		at := llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring(""))
+		return llvm.LLVMBuildLoad2(l.builder, result.type, at, clone_cstring(""))
+	}
 	if result.count == 0 {
 		return value
 	}

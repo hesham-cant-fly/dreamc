@@ -61,6 +61,10 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 	case SizeofTypeExpr:
 		return sema_sizeof_type_expr(s, node, data)
 	case AlignofExpr:
+		// The type name is checked here, while the function is in scope, so that a
+		// bound naming an object inside the function is found; the alignment itself
+		// is a number the code generator reads from the type.
+		sema_type_name_type(s, data.type)
 		return TYPE_ULONG
 	case VaStartExpr:
 		sema_expr(s, data.ap)

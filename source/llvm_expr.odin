@@ -70,7 +70,10 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	case SizeofExpr:
 		return llvm_sizeof(l, data)
 	case SizeofTypeExpr:
-		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_size(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+		// The name may be a variable length array, whose size is a value worked out
+		// from its bounds while the program runs, not a number the compiler knows.
+		size := llvm_type_size(l, sema_type_name_type(l.c.sema, data.type))
+		return llvm_convert(l, size, TYPE_LLONG, TYPE_ULONG)
 	case AlignofExpr:
 		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
 	case CompoundLiteral:

@@ -60,9 +60,14 @@ sema_typedef_type :: proc(s: ^Sema, id: NodeId, name: TypedefName) -> TypeId {
 
 // sema_type_name_type is the type of a type-name, as in a cast or sizeof.
 sema_type_name_type :: proc(s: ^Sema, id: NodeId) -> TypeId {
+	if resolved, ok := s.type_names[id]; ok {
+		return resolved
+	}
 	type_name := s.ast.nodes[id].data.(TypeName)
 	base := sema_specs_type(s, type_name.specs)
-	return sema_declarator_type(s, base, type_name.declarator)
+	type_id := sema_declarator_type(s, base, type_name.declarator)
+	s.type_names[id] = type_id
+	return type_id
 }
 
 // sema_declarator_type applies a declarator to the type its specifiers give.

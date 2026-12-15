@@ -66,6 +66,11 @@ Sema :: struct {
 	symbols: [dynamic]Symbol,
 	// One map per open scope, innermost last.
 	scopes:  [dynamic]map[StringId]SymbolId,
+	// The type each type name was worked out to, so that a later phase asking again
+	// gets the answer the checker gave instead of checking the name a second time:
+	// the bound of a variable length array names an object that is only in scope
+	// while the function runs.
+	type_names: map[NodeId]TypeId,
 	// Tags (struct, union and enum names) share one namespace in C, and one
 	// table for the whole file is enough for now.
 	tags:    map[StringId]TypeId,
@@ -94,6 +99,7 @@ sema_init :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) {
 	s.diags = diags
 	s.symbols = make([dynamic]Symbol)
 	s.scopes = make([dynamic]map[StringId]SymbolId)
+	s.type_names = make(map[NodeId]TypeId)
 	s.tags = make(map[StringId]TypeId)
 	s.labels = make(map[StringId]NodeId)
 	s.gotos = make([dynamic]Goto)
@@ -106,6 +112,7 @@ sema_destroy :: proc(s: ^Sema) {
 		delete(scope)
 	}
 	delete(s.scopes)
+	delete(s.type_names)
 	delete(s.symbols)
 	delete(s.tags)
 	delete(s.labels)

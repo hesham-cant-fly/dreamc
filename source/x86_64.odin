@@ -186,7 +186,19 @@ x86_emit_start :: proc(f: ^X86) {
 x86_emit_thread_pointer :: proc(f: ^X86) {
 	// The auxiliary vector follows argv and its null: at %rsp + 16 + 8 * argc.
 	x86_emit(f, "movq (%%rsp), %%rdi")
+	// envp follows argv, and the auxiliary vector follows the null that ends envp.
+	// How many variables the environment holds is not known here, so the null is
+	// looked for: reading the vector from where argv ends would read the environment
+	// as pairs of its own.
 	x86_emit(f, "leaq 16(%%rsp,%%rdi,8), %%r8")
+	x86_label_line(f, "8")
+	x86_emit(f, "movq (%%r8), %%rax")
+	x86_emit(f, "testq %%rax, %%rax")
+	x86_emit(f, "jz 9f")
+	x86_emit(f, "addq $8, %%r8")
+	x86_emit(f, "jmp 8b")
+	x86_label_line(f, "9")
+	x86_emit(f, "addq $8, %%r8")
 	x86_emit(f, "xorl %%r9d, %%r9d")
 	x86_emit(f, "xorl %%r10d, %%r10d")
 	x86_emit(f, "movq $56, %%r11")
@@ -375,9 +387,15 @@ x86_emit_thread_locals :: proc(f: ^X86) {
 		fmt.sbprintf(f.b, "\t.align 8\n%s:\n", item.label)
 		if list, is_list := f.c.ast.nodes[item.init].data.(InitList); is_list {
 			x86_global_list(f, list, item.type_id)
-		} else {
-			x86_global_value(f, item.init, item.type_id)
+			continue
 		}
+		// A string literal fills an array of char with its characters here as it does
+		// anywhere else (6.7.8p14).
+		if literal, is_string := f.c.ast.nodes[item.init].data.(StringLiteral); is_string && x86_is_char_array(f, item.type_id) {
+			x86_global_string(f, literal, item.type_id)
+			continue
+		}
+		x86_global_value(f, item.init, item.type_id)
 	}
 }
 

@@ -202,7 +202,12 @@ llvm_emit_start :: proc(l: ^Llvm) {
 	// Only registers the ABI lets a call clobber are used here: a callee-saved one
 	// would make LLVM push it before the block below runs, and the stack at the entry
 	// point is where the kernel put argc, argv and the auxiliary vector.
-	text := "movq (%rsp), %rdi\n\tleaq 16(%rsp,%rdi,8), %r8\n\txorl %r9d, %r9d\n\txorl %r10d, %r10d\n\tmovq $$56, %r11\n" +
+	// envp follows argv and the auxiliary vector follows the null that ends envp: how
+	// many variables the environment holds is not known here, so the null is looked
+	// for rather than read past.
+	text := "movq (%rsp), %rdi\n\tleaq 16(%rsp,%rdi,8), %r8\n" +
+		"8:\tmovq (%r8), %rax\n\ttestq %rax, %rax\n\tjz 9f\n\taddq $$8, %r8\n\tjmp 8b\n" +
+		"9:\taddq $$8, %r8\n\txorl %r9d, %r9d\n\txorl %r10d, %r10d\n\tmovq $$56, %r11\n" +
 		"1:\tmovq (%r8), %rax\n\ttestq %rax, %rax\n\tjz 2f\n\tcmpq $$3, %rax\n\tjne 11f\n\tmovq 8(%r8), %r9\n" +
 		"11:\tcmpq $$5, %rax\n\tjne 12f\n\tmovq 8(%r8), %r10\n" +
 		"12:\tcmpq $$4, %rax\n\tjne 13f\n\tmovq 8(%r8), %r11\n" +

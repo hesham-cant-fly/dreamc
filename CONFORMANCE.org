@@ -56,14 +56,26 @@ Each line says what the compiler does today: DONE, PART, or TODO.
    a struct, so the LLVM backend reads one by hand as well, and
    test/integration/programs/va_arg_aggregates.c runs the pair and the two doubles
    on both targets.
-** TODO A variadic aggregate bigger than two eightbytes, and a struct of doubles
-   read after six integers, on the LLVM backend: LLVM spreads a struct argument of
-   a variadic call over registers, so a struct of three longs goes over in three
-   integer registers where the ABI and gcc put it in the caller's area, and the
-   rule that arguments after a spilled one stop using registers goes with the same
-   expansion. The x86-64 backend does both the way the ABI asks. Nothing dreamc
-   compiles alone is wrong, since the two halves of a call it makes agree; a
-   gcc-compiled callee would see those two shapes differently.
+** DONE A variadic aggregate of any size and any class reaches a callee the way the
+   ABI says, and a callee built by gcc reads it: the classes are counted apart and
+   every argument is decided on its own, so a struct that has to go in the area on
+   the stack does not stop a later struct of the vector class from using the vector
+   registers. An aggregate of two eightbytes or less goes over as one value per
+   eightbyte, in the register of its class, and a bigger one as a copy in the area
+   of the call. On the LLVM backend the value is coerced at the call and the copy is
+   a byval pointer, since LLVM's own lowering of a struct argument spreads it over
+   integer registers instead of following the ABI. Checked by linking gcc against
+   dreamc in both directions, for a pair of ints, a struct of two doubles, a struct
+   of an int and a double, a struct of three longs, and a pair followed by a struct
+   of doubles after six integer arguments, on both targets.
+** TODO An aggregate argument of a call that is not variadic, and an aggregate a
+   function hands back, are not the ABI's yet. LLVM spreads a struct argument over
+   integer registers whatever the ABI says, which a call to a gcc-built function
+   would see differently, and the x86-64 backend hands back a struct of the vector
+   class in %rax and %rdx where the ABI wants %xmm0 and %xmm1. Measured against gcc
+   in both directions: a pair of ints and a struct of three longs go over correctly
+   as variadic arguments and not as plain ones, and a function returning a pair
+   works from the x86-64 backend to gcc but not back.
 ** DONE Trigraphs (??=, ??/, ??', ??(, ??), ??!, ??<, ??>, ??-) are not replaced,
    which is what gcc and clang do unless they are asked for them. C99 5.2.1.1
    requires them, so this is a deviation from the letter of the standard.

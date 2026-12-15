@@ -845,8 +845,15 @@ x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
 		return
 	}
 	if x86_is_float(&f.c.pool.types, type_id) && state.floats < len(X86_FLOAT_ARG_REGS) {
-		x86_emit(f, "movsd %s, %%xmm0", X86_FLOAT_ARG_REGS[state.floats])
-		x86_store_float_local(f, type_id, symbol)
+		register := X86_FLOAT_ARG_REGS[state.floats]
+		if type_size(&f.c.pool.types, type_id) == 4 {
+			// A float parameter arrives as a float in the low half of its register,
+			// so it goes into the slot as it is, with no rounding (3.2.3).
+			x86_emit(f, "movss %s, %s", register, x86_local_operand(f, symbol, "%r10"))
+		} else {
+			x86_emit(f, "movsd %s, %%xmm0", register)
+			x86_store_float_local(f, type_id, symbol)
+		}
 		state.floats += 1
 		return
 	}
@@ -1426,6 +1433,13 @@ x86_return :: proc(f: ^X86, statement: ReturnStmt) {
 			}
 		} else {
 			x86_expr(f, statement.value)
+		}
+		// A float is handed back in the low half of %xmm0, so the value the body
+		// left as a double is rounded to the result type first (3.2.3).
+		if f.result_type != TYPE_NONE &&
+		   x86_is_float(&f.c.pool.types, f.result_type) &&
+		   type_size(&f.c.pool.types, f.result_type) == 4 {
+			x86_emit(f, "cvtsd2ss %%xmm0, %%xmm0")
 		}
 	}
 	x86_emit(f, "jmp %s", f.return_label)

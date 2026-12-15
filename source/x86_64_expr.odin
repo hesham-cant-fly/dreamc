@@ -913,6 +913,24 @@ x86_call :: proc(f: ^X86, node: NodeId, expression: CallExpr) {
 	x86_emit(f, "call %s", target)
 	x86_emit(f, "movq -%d(%%rbp), %%rsp", f.stack_slots[node])
 	x86_call_result(f, node, result)
+	if result == 0 {
+		x86_call_float_result(f, node)
+	}
+}
+
+// x86_call_float_result widens a float that a call handed back in the low half of
+// %xmm0 to the double the expression model keeps, which is what every read of the
+// value expects (3.2.3).
+@(private = "file")
+x86_call_float_result :: proc(f: ^X86, node: NodeId) {
+	types := &f.c.pool.types
+	type_id := f.c.ast.nodes[node].type
+	if type_id == TYPE_NONE || !x86_is_float(types, type_id) {
+		return
+	}
+	if type_size(types, type_id) == 4 {
+		x86_emit(f, "cvtss2sd %%xmm0, %%xmm0")
+	}
 }
 
 // x86_call_is_variadic says whether the function a call names takes more arguments
@@ -1215,7 +1233,13 @@ x86_load_arguments :: proc(f: ^X86, args: []NodeId, placements: []X86ArgumentPla
 			continue
 		}
 		if x86_is_float(types, type_id) {
+			// A float travels in the low half of the register, so the value the
+			// expression left as a double is rounded to the parameter's type before
+			// it goes in (3.2.3).
 			x86_emit(f, "movsd (%%rsp), %s", X86_FLOAT_ARG_REGS[floats])
+			if type_size(types, type_id) == 4 {
+				x86_emit(f, "cvtsd2ss %s, %s", X86_FLOAT_ARG_REGS[floats], X86_FLOAT_ARG_REGS[floats])
+			}
 			x86_emit(f, "addq $8, %%rsp")
 			floats += 1
 			continue

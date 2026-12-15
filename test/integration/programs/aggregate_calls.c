@@ -7,6 +7,11 @@ struct pair { int a, b; };
 struct two_doubles { double x, y; };
 struct mixed { int i; double d; };
 struct three { long a, b, c; };
+// An eightbyte that holds a float and a member that is not one travels in an
+// integer register, since the ABI hands over its bits and not the value of one
+// member (3.2.3).
+struct packed { float f; int i; };
+struct two_floats { float a, b; };
 
 long take_three_double(struct three t, double x) {
 	return t.a + t.b + t.c + (long)x;
@@ -36,6 +41,20 @@ struct mixed make_mixed(int i, double d) {
 	return m;
 }
 
+struct packed make_packed(float f, int i) {
+	struct packed r = {f, i};
+	return r;
+}
+
+struct two_floats make_two_floats(float a, float b) {
+	struct two_floats r = {a, b};
+	return r;
+}
+
+float take_floats(struct two_floats t, float scale) {
+	return (t.a + t.b) * scale;
+}
+
 int main(void) {
 	struct three th = {5, 6, 7};
 	struct pair p = {1, 2};
@@ -50,5 +69,10 @@ int main(void) {
 	if (d.x != 1.5 || d.y != 2.5) return 5;
 	struct mixed mixed = make_mixed(9, 1.5);
 	if (mixed.i != 9 || mixed.d != 1.5) return 6;
+	struct packed pk = make_packed(4.5f, 6);
+	if (pk.f != 4.5f || pk.i != 6) return 7;
+	struct two_floats tf = make_two_floats(1.5f, 2.5f);
+	if (tf.a != 1.5f || tf.b != 2.5f) return 8;
+	if (take_floats(tf, 2.0f) != 8.0f) return 9;
 	return 0;
 }

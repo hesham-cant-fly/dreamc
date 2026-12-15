@@ -353,6 +353,7 @@ foreign {
 	LLVMCreateEnumAttribute :: proc(ctx: LLVMContextRef, kind_id: c.uint, value: u64) -> LLVMAttributeRef ---
 	LLVMCreateTypeAttribute :: proc(ctx: LLVMContextRef, kind_id: c.uint, type_ref: LLVMTypeRef) -> LLVMAttributeRef ---
 	LLVMAddCallSiteAttribute :: proc(call: LLVMValueRef, index: c.uint, attribute: LLVMAttributeRef) ---
+	LLVMAddAttributeAtIndex :: proc(function: LLVMValueRef, index: c.uint, attribute: LLVMAttributeRef) ---
 	LLVMBuildIsNull :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildIsNotNull :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, name: cstring) -> LLVMValueRef ---
 	LLVMBuildExtractValue :: proc(builder: LLVMBuilderRef, value: LLVMValueRef, index: c.uint, name: cstring) -> LLVMValueRef ---

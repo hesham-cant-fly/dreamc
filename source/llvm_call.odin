@@ -85,7 +85,14 @@ llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeI
 		value := llvm_value(l, arg)
 		arg_type := l.c.ast.nodes[arg].type
 		if index < len(params) && params[index] != TYPE_NONE {
-			append(&values, llvm_convert(l, value, arg_type, params[index]))
+			value = llvm_convert(l, value, arg_type, params[index])
+			if copied, ok := llvm_abi_argument(l, value, llvm_abi_param(l, params[index]), &values); ok {
+				if copied {
+					append(&copies, LlvmCopy{index = len(values) - 1, type_id = type_strip_atomic(types, params[index])})
+				}
+				continue
+			}
+			append(&values, value)
 			continue
 		}
 		value = llvm_promote(l, value, arg_type)
@@ -93,8 +100,13 @@ llvm_call_arguments :: proc(l: ^Llvm, function_type: FunctionType, args: []NodeI
 		// eightbyte, in the register of its class, which is what the ABI and gcc do
 		// with it (3.5.7); LLVM would spread a struct of two ints over two integer
 		// registers instead, and the callee would read a different place.
-		if function_type.is_variadic && llvm_variadic_argument(l, value, arg_type, &values, &copies) {
-			continue
+		if function_type.is_variadic {
+			if copied, ok := llvm_abi_argument(l, value, llvm_abi_param(l, arg_type), &values); ok {
+				if copied {
+					append(&copies, LlvmCopy{index = len(values) - 1, type_id = type_strip_atomic(types, arg_type)})
+				}
+				continue
+			}
 		}
 		append(&values, value)
 	}
@@ -310,61 +322,6 @@ llvm_collect_cases :: proc(l: ^Llvm, stmt: NodeId, cases, labels: ^[dynamic]Node
 // one, so this only has to live until the call returns.
 clone_cstring :: proc(name: string) -> cstring {
 	return strings.clone_to_cstring(name, context.temp_allocator)
-}
-
-// llvm_variadic_argument hands an aggregate argument to a variadic call over the
-// way the ABI does (3.5.7) and says whether it did. An aggregate of two eightbytes
-// or less goes in the registers as one value per eightbyte, in the register of its
-// class, which is what gcc does with one and what LLVM's own lowering of a struct
-// argument does not: it spreads a struct of two ints over two integer registers. A
-// bigger one is in memory, which is a copy in the area of the call.
-llvm_variadic_argument :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, values: ^[dynamic]llvm.LLVMValueRef, copies: ^[dynamic]LlvmCopy) -> bool {
-	types := &l.c.pool.types
-	value_type := type_strip_atomic(types, type_id)
-	_, is_record := types_get(types, value_type).data.(RecordType)
-	if !is_record && !x86_is_complex(types, value_type) {
-		return false
-	}
-	floating: [2]bool
-	count := va_arg_eightbytes(types, value_type, &floating)
-	if count < 0 {
-		llvm_variadic_copy(l, value, value_type, values, copies)
-		return true
-	}
-	llvm_variadic_eightbytes(l, value, value_type, count, floating, values)
-	return true
-}
-
-// llvm_variadic_eightbytes hands the eightbytes of an aggregate over as values of
-// their own: an integer one as an i64 and a floating point one as a double, in the
-// order the ABI puts them in registers.
-llvm_variadic_eightbytes :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, count: int, floating: [2]bool, values: ^[dynamic]llvm.LLVMValueRef) {
-	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
-	byte := llvm.LLVMInt8TypeInContext(l.ctx)
-	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("argument"))
-	llvm.LLVMBuildStore(l.builder, value, slot)
-	for k in 0 ..< count {
-		at := [1]llvm.LLVMValueRef{llvm.LLVMConstInt(i64, u64(k * 8), 0)}
-		place := llvm.LLVMBuildGEP2(l.builder, byte, slot, raw_data(at[:]), 1, clone_cstring(""))
-		eightbyte := llvm.LLVMBuildBitCast(l.builder, place, pointer, clone_cstring(""))
-		if floating[k] {
-			append(values, llvm.LLVMBuildLoad2(l.builder, llvm.LLVMDoubleTypeInContext(l.ctx), eightbyte, clone_cstring("")))
-			continue
-		}
-		append(values, llvm.LLVMBuildLoad2(l.builder, i64, eightbyte, clone_cstring("")))
-	}
-}
-
-// llvm_variadic_copy passes an aggregate the ABI puts in memory as the address of an
-// object that holds it, which the byval attribute tells LLVM to copy into the area
-// of the call.
-llvm_variadic_copy :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, values: ^[dynamic]llvm.LLVMValueRef, copies: ^[dynamic]LlvmCopy) {
-	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("argument"))
-	llvm.LLVMBuildStore(l.builder, value, slot)
-	append(copies, LlvmCopy{index = len(values), type_id = type_id})
-	append(values, llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring("")))
 }
 
 // llvm_call_copies marks the arguments that go over as a copy in the area of the

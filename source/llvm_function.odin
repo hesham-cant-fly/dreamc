@@ -118,7 +118,7 @@ llvm_definition_type :: proc(l: ^Llvm, function: FunctionDef) -> llvm.LLVMTypeRe
 				type_id = TYPE_DOUBLE
 			}
 		}
-		append(&param_types, llvm_type(l, type_id))
+		llvm_abi_types(l, llvm_abi_param(l, type_id), &param_types)
 	}
 	result := function_result_type(types, l.c.sema.symbols[symbol].type)
 	variadic := llvm_function_is_variadic(l, l.c.sema.symbols[symbol].type)
@@ -155,16 +155,28 @@ llvm_declare_functions :: proc(l: ^Llvm) {
 // in. The value is the one LLVM's own calling convention hands the function,
 // so the ABI is LLVM's business, not this backend's.
 llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
-	for declarator, index in declarators {
+	// A parameter of an aggregate takes more than one value over the ABI, so the
+	// place in the parameter list is not the place in the declaration list.
+	at: u32 = 0
+	for declarator in declarators {
 		symbol := llvm_parameter_symbol(l, declarator)
 		if symbol == NO_SYMBOL {
 			continue
 		}
 		type_id := l.c.sema.symbols[symbol].type
+		if !old_style {
+			param := llvm_abi_param(l, type_id)
+			if param.count > 0 || param.memory {
+				l.values[symbol] = llvm_abi_rebuild(l, param, at)
+				llvm_abi_mark(l, l.function, param, at)
+				at += u32(llvm_abi_count(param))
+				continue
+			}
+		}
 		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
 		// An old style parameter arrives as the type its argument was promoted to,
 		// and is converted to the type the parameter was declared with (6.5.2.2).
-		value := llvm.LLVMGetParam(l.function, u32(index))
+		value := llvm.LLVMGetParam(l.function, at)
 		if old_style {
 			arrived := llvm_promoted_type(l, type_id)
 			if arrived != type_id {
@@ -173,6 +185,7 @@ llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
 		}
 		llvm.LLVMBuildStore(l.builder, value, slot)
 		l.values[symbol] = slot
+		at += 1
 	}
 }
 

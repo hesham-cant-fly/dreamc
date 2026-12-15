@@ -133,9 +133,11 @@ llvm_int_type :: proc(l: ^Llvm, size: u64) -> llvm.LLVMTypeRef {
 llvm_function_type :: proc(l: ^Llvm, data: FunctionType) -> llvm.LLVMTypeRef {
 	types := &l.c.pool.types
 	params := types_params(types, data)
-	made := make([]llvm.LLVMTypeRef, len(params), context.temp_allocator)
-	for param, i in params {
-		made[i] = llvm_type(l, param)
+	made := make([dynamic]llvm.LLVMTypeRef, 0, len(params), context.temp_allocator)
+	for param in params {
+		// An aggregate goes over the way the ABI hands one over, which is not how
+		// LLVM would pass the struct itself (source/llvm_abi.odin).
+		llvm_abi_types(l, llvm_abi_param(l, param), &made)
 	}
 	result := data.result == TYPE_VOID ? llvm.LLVMVoidTypeInContext(l.ctx) : llvm_type(l, data.result)
 	return llvm.LLVMFunctionType(result, raw_data(made), u32(len(made)), data.is_variadic ? 1 : 0)

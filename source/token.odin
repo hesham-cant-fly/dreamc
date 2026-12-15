@@ -9,6 +9,7 @@ TokenKind :: enum u8 {
 	Identifier,
 	Integer,       // 42, 0x2A, 052, 42ul
 	Float,         // 1.5, 1e9f, 0x1p3
+	PpNumber,      // a preprocessing number that is not a constant: 1e, 0x, 10x2
 	Char,          // 'a', L'a', u'a', U'a', u8'a'
 	String,        // "s", L"s", u8"s", u"s", U"s"
 

@@ -962,8 +962,9 @@ splice_free_prefix :: proc(lexer: ^Lexer, count: int, buffer: ^[4]u8) -> (text: 
 	return string(buffer[:taken]), i - lexer.pos
 }
 
-// scan_number scans a preprocessing number (6.4.8) and checks it with
-// number_parse. An invalid number is reported and skipped, and false returned.
+// scan_number scans a preprocessing number (6.4.8) and reads it with
+// number_parse. One that is not a constant is kept as a preprocessing number
+// token, which only fails where it is read as a constant.
 @(private = "file")
 scan_number :: proc(lexer: ^Lexer) -> (Token, bool) {
 	start := lexer.pos
@@ -984,9 +985,11 @@ scan_number :: proc(lexer: ^Lexer) -> (Token, bool) {
 	}
 	number, error := number_parse(splice_free(lexer.source[start:lexer.pos]))
 	if problem, failed := error.?; failed {
-		span := Span{source = lexer.id, start = start + problem.offset, end = start + problem.offset + problem.length}
-		diag_error(lexer.diags, span, "%s", problem.message)
-		return {}, false
+		// A preprocessing number is wider than a constant (6.4.8): "1e" and "0x" are
+		// numbers the preprocessor may hold, and only reading one as a constant makes
+		// its digits wrong. The token is kept, and the reader that turns it into a
+		// constant reports what is wrong with it.
+		return make_token(lexer, .PpNumber, start, lexer.pos), true
 	}
 	return make_token(lexer, number.kind == .Float ? .Float : .Integer, start, lexer.pos), true
 }

@@ -1822,6 +1822,8 @@ parse_primary :: proc(p: ^Parser) -> NodeId {
 		return parse_int_literal(p)
 	case .Float:
 		return parse_float_literal(p)
+	case .PpNumber:
+		return parse_pp_number(p)
 	case .Char:
 		return parse_char_literal(p)
 	case .String:
@@ -1853,6 +1855,20 @@ parse_int_literal :: proc(p: ^Parser) -> NodeId {
 	}
 	parser_advance(p)
 	return parser_node(p, span, IntLiteral{value = number.value, base = number.base, suffix = number.int_suffix})
+}
+
+// parse_pp_number is a preprocessing number that is not a constant, which is
+// reported where it is read as one (6.4.4).
+parse_pp_number :: proc(p: ^Parser) -> NodeId {
+	span := parser_here(p)
+	_, error := number_parse(pp_text(p.pp, p.tok))
+	if problem, failed := error.?; failed {
+		parser_error(p, "%s", problem.message)
+	} else {
+		parser_error(p, "%s is not a constant", pp_text(p.pp, p.tok))
+	}
+	parser_advance(p)
+	return NULL_NODE
 }
 
 parse_float_literal :: proc(p: ^Parser) -> NodeId {

@@ -105,12 +105,16 @@ test_number_errors :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_lexer_reports_bad_numbers_and_continues :: proc(t: ^testing.T) {
+test_lexer_keeps_a_number_that_is_not_a_constant :: proc(t: ^testing.T) {
+	// A preprocessing number is wider than a constant (6.4.8), so the lexer keeps
+	// one it cannot read as a constant and the reader of constants reports it.
 	report, errors, tokens := report_of("a 08 b 1e c 12abc d 7")
 	defer delete(tokens)
-	testing.expect_value(t, errors, 3)
-	testing.expect_value(t, len(tokens), 5) // a b c d 7
-	testing.expect(t, strings.contains(report, "test.c:1:4: Error: invalid digit '8' in octal constant"))
-	testing.expect(t, strings.contains(report, "test.c:1:9: Error: exponent has no digits"))
-	testing.expect(t, strings.contains(report, "test.c:1:15: Error: invalid suffix 'abc' on integer constant"))
+	testing.expect_value(t, errors, 0)
+	testing.expect_value(t, len(tokens), 8) // a 08 b 1e c 12abc d 7
+	testing.expect_value(t, tokens[1].kind, dreamc.TokenKind.PpNumber)
+	testing.expect_value(t, tokens[3].kind, dreamc.TokenKind.PpNumber)
+	testing.expect_value(t, tokens[5].kind, dreamc.TokenKind.PpNumber)
+	testing.expect_value(t, tokens[7].kind, dreamc.TokenKind.Integer)
+	testing.expect_value(t, len(report), 0)
 }

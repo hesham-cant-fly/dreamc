@@ -157,6 +157,16 @@ convert :: proc(eval: ^Eval, token: Token, out: ^[dynamic]EvalToken) -> bool {
 		unsigned := number.int_suffix == .U || number.int_suffix == .UL || number.int_suffix == .ULL
 		unsigned ||= number.value > u64(max(i64))
 		append(out, EvalToken{kind = .Integer, span = location, value = Value{bits = number.value, unsigned = unsigned}})
+	case .PpNumber:
+		// A preprocessing number that is not a constant has no value to compare
+		// with (6.10.1p4).
+		_, error := number_parse(pp_text(pp, token))
+		if problem, failed := error.?; failed {
+			diag_error(pp.diags, location, "%s", problem.message)
+		} else {
+			diag_error(pp.diags, location, "%s is not a constant", pp_text(pp, token))
+		}
+		return false
 	case .Char:
 		append(out, EvalToken{kind = .Integer, span = location, value = Value{bits = token.value}})
 	case .Float:

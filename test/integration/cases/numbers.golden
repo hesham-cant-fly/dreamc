@@ -27,45 +27,17 @@
 3:41	Float	0x1.8p-2
 3:50	Float	0x.8p1
 4:1	Integer	1
+5:1	PpNumber	12abc
+5:7	PpNumber	08
+5:10	PpNumber	0x
+5:13	PpNumber	1.2.3
+5:19	PpNumber	1e+
+5:23	PpNumber	0b101
+5:29	PpNumber	123456789012345678901234567890
 # diagnostics
 test/integration/cases/numbers.c:4:2: Error: unterminated character constant
   |
 4 | 1'000
   |  ^^^^
 
-test/integration/cases/numbers.c:5:3: Error: invalid suffix 'abc' on integer constant
-  |
-5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
-  |   ^^^
-
-test/integration/cases/numbers.c:5:8: Error: invalid digit '8' in octal constant
-  |
-5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
-  |        ^
-
-test/integration/cases/numbers.c:5:10: Error: hexadecimal constant has no digits
-  |
-5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
-  |          ^^
-
-test/integration/cases/numbers.c:5:16: Error: invalid suffix '.3' on floating constant
-  |
-5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
-  |                ^^
-
-test/integration/cases/numbers.c:5:20: Error: exponent has no digits
-  |
-5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
-  |                    ^^
-
-test/integration/cases/numbers.c:5:24: Error: invalid suffix 'b101' on integer constant
-  |
-5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
-  |                        ^^^^
-
-test/integration/cases/numbers.c:5:29: Error: integer constant is too large
-  |
-5 | 12abc 08 0x 1.2.3 1e+ 0b101 123456789012345678901234567890
-  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Error: aborting due to 8 errors
+Error: aborting due to 1 error

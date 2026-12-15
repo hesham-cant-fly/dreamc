@@ -679,10 +679,6 @@ names another static, and a struct that holds a long double or a complex value.
    flat list of its members, so a name is reached through it, braces group its own
    values for it, and a struct inside an anonymous union keeps its own offsets
    (6.7.2.1p13)
-** TODO A typedef name declared again as an object in an inner scope is
-   reported as "two or more data types in the declaration": "typedef struct {int
-   x;} point; ... { int point = 7; }" is allowed, since a declarator's identifier
-   is not a type name (6.7.7p2), and gcc accepts it.
 ** TODO The LLVM backend cannot build a switch whose case labels sit inside a
    loop body, the shape of Duff's device: it reports "Basic Block in function
    'duff' does not have terminator". The x86-64 backend builds it and agrees with

@@ -2,7 +2,8 @@
    implicit ones that continue from the last, negative ones, duplicates, a value
    an enum used in arithmetic, in a comparison and in a switch, an enum constant
    as an array bound, the size of an enum object, and typedefs of an enum, of a
-   struct, of a pointer and of a function pointer (6.7.2.2, 6.7.8). */
+   struct, of a pointer and of a function pointer, including a typedef name that
+   an inner scope declares as an object of its own (6.7.2.2, 6.7.7p2, 6.7.8). */
 
 enum small { zero, one, two, three };
 
@@ -73,6 +74,12 @@ static long typedefs(void) {
 	long total = (long)d * 1000;
 	total += q->x * 100 + q->y * 10;
 	total += f(2, 3) + g(2, 3) * 100;
+	/* An inner scope may declare a typedef name as an object of its own
+	   (6.7.7p2): "point" names the struct outside and the int inside. */
+	{
+		int point = 7;
+		total += point * 10000;
+	}
 	total += (long)sizeof(point);
 	return total;
 }

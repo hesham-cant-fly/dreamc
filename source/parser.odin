@@ -489,6 +489,12 @@ parse_decl_specs :: proc(p: ^Parser) -> DeclSpecs {
 	builtins := make([dynamic]NodeId, context.temp_allocator)
 	alignments := make([dynamic]NodeId, context.temp_allocator)
 	for !p.failed && parser_at_decl_spec(p, &specs) {
+		// A typedef name is a type specifier only when no type specifier has been
+		// read yet: in "int point", the name declares an object even when "point" is
+		// a typedef in an outer scope (6.7.7p2).
+		if p.tok.kind == .Identifier && (specs.type != NULL_NODE || len(builtins) > 0) {
+			break
+		}
 		parse_one_spec(p, &specs, &builtins, &alignments)
 	}
 	specs.builtins = ast_add_list(p.ast, builtins[:])

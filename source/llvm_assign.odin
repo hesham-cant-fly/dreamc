@@ -63,12 +63,26 @@ llvm_compound_assign :: proc(l: ^Llvm, expression: AssignExpr, target_type: Type
 		address_value := llvm.LLVMBuildPtrToInt(l.builder, old, llvm_type(l, TYPE_LLONG), "")
 		sum := expression.op == .AddAssign ? llvm.LLVMBuildAdd(l.builder, address_value, step, "") : llvm.LLVMBuildSub(l.builder, address_value, step, "")
 		made = llvm.LLVMBuildIntToPtr(l.builder, sum, llvm_type(l, target_type), "")
-	} else if llvm_is_float(types, target_type) {
-		operand := llvm_convert(l, right, right_type, target_type)
-		made = llvm_float_binary(l, llvm_binary_op(expression.op), old, operand, target_type)
+	} else if expression.op == .ShiftLeftAssign || expression.op == .ShiftRightAssign {
+		// A shift promotes each side on its own, and the result has the type of the
+		// left one (6.5.7).
+		left_type := sema_usual_arithmetic(l.c.sema, target_type, target_type)
+		operand := llvm_convert(l, right, right_type, left_type)
+		made = llvm_integer_binary(l, llvm_binary_op(expression.op), llvm_convert(l, old, target_type, left_type), operand, left_type)
+		made = llvm_convert(l, made, left_type, target_type)
 	} else {
-		operand := llvm_convert(l, right, right_type, target_type)
-		made = llvm_integer_binary(l, llvm_binary_op(expression.op), old, operand, target_type)
+		// The operation itself is done in the type its two operands convert to, and
+		// only the result is converted to the object's type: "i -= 1.5" subtracts in
+		// double, where converting 1.5 to int first would subtract one (6.5.16.2p3).
+		common := sema_usual_arithmetic(l.c.sema, target_type, right_type)
+		left := llvm_convert(l, old, target_type, common)
+		operand := llvm_convert(l, right, right_type, common)
+		if llvm_is_float(types, common) {
+			made = llvm_float_binary(l, llvm_binary_op(expression.op), left, operand, common)
+		} else {
+			made = llvm_integer_binary(l, llvm_binary_op(expression.op), left, operand, common)
+		}
+		made = llvm_convert(l, made, common, target_type)
 	}
 	llvm_store_object(l, expression.target, address, made, target_type)
 	return llvm_load_object(l, expression.target, address)

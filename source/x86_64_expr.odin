@@ -858,6 +858,44 @@ x86_compound_assign :: proc(f: ^X86, node: NodeId, expression: AssignExpr, type_
 		x86_float_compound_assign(f, expression, type_id)
 		return
 	}
+	// A floating point right side makes the operation a floating point one, whatever
+	// the object is: "v -= 1.5" subtracts one and a half where converting 1.5 to the
+	// object's type first would subtract one (6.5.16.2p3).
+	right_type := f.c.ast.nodes[expression.value].type
+	if x86_is_float(&f.c.pool.types, right_type) || x86_is_long_double(&f.c.pool.types, right_type) {
+		x86_expr_as_double(f, expression.target)
+		// The value read is kept on the stack, because working out the right side
+		// uses the registers the value is in.
+		x86_emit(f, "subq $8, %%rsp")
+		x86_emit(f, "movsd %%xmm0, (%%rsp)")
+		x86_expr_as_double(f, expression.value)
+		x86_emit(f, "movapd %%xmm0, %%xmm1")
+		x86_emit(f, "movsd (%%rsp), %%xmm0")
+		x86_emit(f, "addq $8, %%rsp")
+		#partial switch expression.op {
+		case .AddAssign:
+			x86_emit(f, "addsd %%xmm1, %%xmm0")
+		case .SubAssign:
+			x86_emit(f, "subsd %%xmm1, %%xmm0")
+		case .MulAssign:
+			x86_emit(f, "mulsd %%xmm1, %%xmm0")
+		case .DivAssign:
+			x86_emit(f, "divsd %%xmm1, %%xmm0")
+		case:
+			// A bitwise or shift operator has no floating point form, and the checker
+			// has already reported the operand.
+			x86_emit(f, "addsd %%xmm1, %%xmm0")
+		}
+		x86_addr(f, expression.target)
+		x86_emit(f, "movq %%rax, %%rcx")
+		if x86_is_bool(&f.c.pool.types, type_id) {
+			x86_double_to_bool(f)
+		} else {
+			x86_double_to_int(f, type_id)
+		}
+		x86_store(f, type_id)
+		return
+	}
 	x86_addr(f, expression.target)
 	x86_emit(f, "pushq %%rax")
 	x86_load(f, type_id)

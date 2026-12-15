@@ -70,6 +70,21 @@ static long declares(int v) {
 	}
 }
 
+/* A case label inside the body of a loop, which is Duff's device: the switch
+   branches into the middle of the loop, so the body is a run of blocks the switch
+   can enter at any of (6.8.4.2). */
+static long jumped(int n) {
+	long total = 0;
+	int left = 3;
+	switch (n % 3) {
+	case 0: do { total += 1;
+	case 2:      total += 10;
+	case 1:      total += 100;
+		} while (--left > 0);
+	}
+	return total;
+}
+
 static long in_loop(int n) {
 	long total = 0;
 	int i = 0;
@@ -167,6 +182,10 @@ int main(void) {
 	mix(sparse(1000000));
 	mix(sparse(999));
 	mix(in_loop(10));
+	mix(jumped(0));
+	mix(jumped(1));
+	mix(jumped(2));
+	mix(jumped(3));
 	mix(nested(1, 1));
 	mix(nested(1, 5));
 	mix(nested(2, 1));

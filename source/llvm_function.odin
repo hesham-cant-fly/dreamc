@@ -373,11 +373,21 @@ llvm_if :: proc(l: ^Llvm, statement: IfStmt) {
 	condition := llvm_condition(l, statement.cond)
 	llvm.LLVMBuildCondBr(l.builder, condition, then_block, else_block)
 	llvm.LLVMPositionBuilderAtEnd(l.builder, then_block)
-	llvm_statement(l, statement.then_body)
+	// A branch of an if inside a switch body may hold labels of the switch, which
+	// the switch walker fills in and which the switch branches to (6.8.4.2).
+	if len(l.case_blocks) > 0 {
+		llvm_switch_body(l, statement.then_body)
+	} else {
+		llvm_statement(l, statement.then_body)
+	}
 	llvm_terminate(l, after)
 	if statement.else_body != NULL_NODE {
 		llvm.LLVMPositionBuilderAtEnd(l.builder, else_block)
-		llvm_statement(l, statement.else_body)
+		if len(l.case_blocks) > 0 {
+			llvm_switch_body(l, statement.else_body)
+		} else {
+			llvm_statement(l, statement.else_body)
+		}
 		llvm_terminate(l, after)
 	}
 	llvm.LLVMPositionBuilderAtEnd(l.builder, after)
@@ -448,7 +458,14 @@ llvm_for :: proc(l: ^Llvm, statement: ForStmt) {
 llvm_loop :: proc(l: ^Llvm, after, next: llvm.LLVMBasicBlockRef, body: Stmt) {
 	append(&l.breaks, after)
 	append(&l.continues, next)
-	llvm_statement(l, body)
+	// A loop inside a switch body may hold labels of the switch, which is Duff's
+	// device: the labels split the body into the blocks the switch branches to, and
+	// the block the body starts in falls into the first of them (6.8.4.2, 6.8.4.4).
+	if len(l.case_blocks) > 0 {
+		llvm_switch_body(l, body)
+	} else {
+		llvm_statement(l, body)
+	}
 	resize(&l.breaks, len(l.breaks) - 1)
 	resize(&l.continues, len(l.continues) - 1)
 	llvm_terminate(l, next)

@@ -682,11 +682,11 @@ names another static, and a struct that holds a long double or a complex value.
    flat list of its members, so a name is reached through it, braces group its own
    values for it, and a struct inside an anonymous union keeps its own offsets
    (6.7.2.1p13)
-** TODO The LLVM backend cannot build a switch whose case labels sit inside a
-   loop body, the shape of Duff's device: it reports "Basic Block in function
-   'duff' does not have terminator". The x86-64 backend builds it and agrees with
-   gcc. test/integration/programs/switch_matrix.c leaves that shape out until it
-   works on both.
+** DONE A case label inside the body of a loop or an if, which is Duff's device:
+   the loop and the if hand their bodies to the switch walker, so the labels open
+   the blocks the switch branches to and the block the body starts in falls into
+   the first of them. test/integration/programs/duff_device.c and a shape in
+   switch_matrix.c check it on both backends against gcc.
 ** DONE The imaginary suffix on a floating constant ("2.5i", "1.5fi", "3.5li"):
    the value has a real part of zero and an imaginary part of the number it
    spells, and the suffix that gives the precision comes first (6.4.4.2p4). This

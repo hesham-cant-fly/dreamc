@@ -2220,6 +2220,13 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 		return codegen_string_label(f.c, data.value), true
 	case ParenExpr:
 		return x86_global_address(f, data.inner)
+	case BinaryExpr:
+		return x86_stepped_global_address(f, data)
+	case IntLiteral:
+		// The null pointer constant is an address too (6.3.2.3).
+		if data.value == 0 {
+			return "0", true
+		}
 	case CastExpr:
 		// A cast of an address constant to a pointer type is an address constant
 		// too (6.6p9); a cast to an integer type is not one (6.6p6).
@@ -2289,8 +2296,60 @@ x86_global_address_of :: proc(f: ^X86, node: NodeId) -> (label: string, offset: 
 		return base, at + record_field_offset(types, record, path[:]), true
 	case ParenExpr:
 		return x86_global_address_of(f, data.inner)
+	case UnaryExpr:
+		if data.op == .AddressOf {
+			return x86_global_address_of(f, data.operand)
+		}
 	}
 	return "", 0, false
+}
+
+// x86_stepped_global_address is an address constant moved along an object by an
+// integer constant expression: the assembler writes the label and the distance,
+// which is what "values + 1" and "&values[4] - 3" are (6.6p9).
+@(private = "file")
+x86_stepped_global_address :: proc(f: ^X86, expression: BinaryExpr) -> (label: string, ok: bool) {
+	types := &f.c.pool.types
+	if expression.op != .Add && expression.op != .Sub {
+		return "", false
+	}
+	address_side := expression.left
+	integer_side := expression.right
+	if !x86_names_an_object(f, expression.left) {
+		// A sum names its object on either side, but a difference only on the left.
+		if expression.op == .Sub || !x86_names_an_object(f, expression.right) {
+			return "", false
+		}
+		address_side, integer_side = expression.right, expression.left
+	}
+	base, at, found := x86_global_address_of(f, address_side)
+	if !found {
+		return "", false
+	}
+	steps, constant := sema_constant(f.c.sema, integer_side)
+	if !constant {
+		return "", false
+	}
+	element := x86_element_type(types, f.c.ast.nodes[address_side].type)
+	distance := steps * i64(type_size(types, element))
+	if expression.op == .Sub {
+		distance = -distance
+	}
+	total := i64(at) + distance
+	if total < 0 {
+		return "", false
+	}
+	return x86_address_with_offset(f, base, u64(total)), true
+}
+
+// x86_names_an_object says whether an expression's type is one whose value is the
+// address of an object: a pointer, or an array, which stands for the address of
+// its first element.
+@(private = "file")
+x86_names_an_object :: proc(f: ^X86, node: NodeId) -> bool {
+	types := &f.c.pool.types
+	value := type_strip_atomic(types, f.c.ast.nodes[node].type)
+	return type_is_pointer(types, value) || type_is_array(types, value)
 }
 
 // x86_global_float writes a floating point initial value as the bits the object

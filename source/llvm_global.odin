@@ -178,8 +178,47 @@ llvm_address_constant :: proc(l: ^Llvm, node: NodeId) -> (llvm.LLVMValueRef, boo
 		return llvm_member_constant(l, node, data)
 	case IndexExpr:
 		return llvm_index_constant(l, node, data)
+	case BinaryExpr:
+		return llvm_stepped_address_constant(l, data)
 	}
 	return nil, false
+}
+
+// llvm_stepped_address_constant is an address constant moved along an object by
+// an integer constant expression: "values + 1" is the address of the object plus
+// as many bytes as one element takes (6.6p9).
+llvm_stepped_address_constant :: proc(l: ^Llvm, expression: BinaryExpr) -> (llvm.LLVMValueRef, bool) {
+	types := &l.c.pool.types
+	if expression.op != .Add && expression.op != .Sub {
+		return nil, false
+	}
+	address_side := expression.left
+	integer_side := expression.right
+	if !llvm_names_an_object(types, l.c.ast.nodes[expression.left].type) {
+		// A sum names its object on either side, but a difference only on the left.
+		if expression.op == .Sub || !llvm_names_an_object(types, l.c.ast.nodes[expression.right].type) {
+			return nil, false
+		}
+		address_side = expression.right
+		integer_side = expression.left
+	}
+	steps, ok := sema_constant(l.c.sema, integer_side)
+	if !ok {
+		return nil, false
+	}
+	element := llvm_element_type(types, l.c.ast.nodes[address_side].type)
+	offset := steps * i64(type_size(types, element))
+	if expression.op == .Sub {
+		offset = -offset
+	}
+	return llvm_object_constant(l, address_side, offset)
+}
+
+// llvm_names_an_object says whether a type is one whose value is the address of
+// an object: a pointer, or an array, which stands for the address of its first
+// element.
+llvm_names_an_object :: proc(types: ^Types, type_id: TypeId) -> bool {
+	return llvm_is_pointer(types, type_id) || type_is_array(types, type_id)
 }
 
 // llvm_named_constant is the address of a name: a function, a global variable, or
@@ -231,11 +270,22 @@ llvm_object_constant :: proc(l: ^Llvm, node: NodeId, offset: i64) -> (llvm.LLVMV
 		}
 		step := i64(u64(index) * type_size(&l.c.pool.types, array.element))
 		return llvm_object_constant(l, data.array, offset + step)
+	case StringLiteral:
+		return llvm_step_constant(l, llvm_string_address(l, data), offset), true
 	case ParenExpr:
 		return llvm_object_constant(l, data.inner, offset)
 	case UnaryExpr:
 		if data.op == .Deref {
 			return llvm_address_constant(l, data.operand)
+		}
+		if data.op == .AddressOf {
+			// The address of an object, stepped by the bytes the caller wants to move
+			// into it: "&values[4] - 3" is one address constant (6.6p9).
+			base, ok := llvm_address_constant(l, data.operand)
+			if !ok {
+				return nil, false
+			}
+			return llvm_step_constant(l, base, offset), true
 		}
 	}
 	return nil, false

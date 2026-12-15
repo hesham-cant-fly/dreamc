@@ -1022,6 +1022,20 @@ x86_spill_parameter :: proc(f: ^X86, symbol: SymbolId, state: ^ParameterState) {
 		state.floats += 1
 		return
 	}
+	if x86_is_float(&f.c.pool.types, type_id) {
+		// Past the eight vector registers a floating point argument travels on the
+		// stack like the others, and it must not be read out of an integer register
+		// (3.5.7).
+		x86_emit(f, "movsd %d(%%rbp), %%xmm0", state.stack)
+		state.stack += 8
+		if type_size(&f.c.pool.types, type_id) == 4 {
+			x86_emit(f, "cvtsd2ss %%xmm0, %%xmm0")
+			x86_emit(f, "movss %%xmm0, %s", x86_local_operand(f, symbol, "%r10"))
+		} else {
+			x86_store_float_local(f, type_id, symbol)
+		}
+		return
+	}
 	if state.integers < len(X86_ARG_REGS) {
 		x86_emit(f, "movq %s, %%rax", X86_ARG_REGS[state.integers])
 		state.integers += 1

@@ -100,11 +100,20 @@ int main(void) {
 	f2 = f1;
 	if (f2.a != 5 || f2.b != 17 || f2.c != -3) return 13;
 
-	/* An assignment's value is the object, so it can be handed to a call. A member
-	   of that value is not read yet: "x86_addr" of an assignment is still to come. */
+	/* An assignment's value is the object, so it can be handed to a call or have one
+	   of its members read (6.5.16p3). */
 	struct small s3 = {9, 8};
 	struct small s4 = {0, 0};
 	if (take_small(s4 = s3) != 98) return 14;
 	if (s4.a != 9) return 15;
+	if ((s4 = s3).b != 8) return 16;
+	if (s4.b != 8) return 17;
+
+	/* A conditional between two of them stands for one of them (6.5.15p4). */
+	struct big b4 = {0, 0, 0, 0, 0};
+	struct big b5 = {1, 1, 1, 1, 1};
+	if (take_big(1 ? b2 : b5) != 15) return 18;
+	if (take_big(0 ? b2 : b5) != 5) return 19;
+	if ((0 ? b2 : b5).c != 1) return 20;
 	return 0;
 }

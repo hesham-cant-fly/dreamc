@@ -107,6 +107,12 @@ x86_is_signed :: proc(types: ^Types, type_id: TypeId) -> bool {
 // x86_addr computes the address of an object into %rax.
 x86_addr :: proc(f: ^X86, node: NodeId) {
 	#partial switch data in f.c.ast.nodes[node].data {
+	// The value of an assignment, a conditional or a comma is already the address of
+	// the object it stands for, so there is no address to take: it is read instead
+	// (6.5.16p3, 6.5.15p4).
+	case AssignExpr, CommaExpr:
+		x86_expr(f, node)
+		return
 	case IdentExpr:
 		x86_ident_addr(f, node, data)
 		return

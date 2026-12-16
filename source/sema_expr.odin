@@ -305,10 +305,42 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		return TYPE_NONE, false
 	}
 	name := data.name
+	// The builtins that stand for something simpler are lowered here, by writing
+	// what they mean into the node the call was: the generators then see an
+	// expression they already know (6.5.1).
+	args := ast_list(s.ast, call.args)
+	if name == "__builtin_expect" {
+		// __builtin_expect ( value, expected ) is the value: the branch prediction
+		// it hints at is a guess about how often a branch is taken, and nothing
+		// this compiler does depends on it.
+		if len(args) != 2 {
+			sema_error(s, node, "__builtin_expect takes two arguments")
+			return TYPE_INT, true
+		}
+		sema_value(s, args[1])
+		s.ast.nodes[node].data = NodeData(ParenExpr{inner = args[0]})
+		return sema_value(s, args[0]), true
+	}
+	if name == "__builtin_constant_p" {
+		// Whether the argument is a constant expression, which is a constant itself:
+		// a header asks this to choose between an initializer and a call (6.6).
+		if len(args) != 1 {
+			sema_error(s, node, "__builtin_constant_p takes one argument")
+			return TYPE_INT, true
+		}
+		_, constant := sema_constant(s, args[0])
+		// A string literal is a constant as gcc counts one, though it is not an
+		// integer constant expression, and a header that asks about one expects
+		// the answer gcc gives.
+		if _, is_string := s.ast.nodes[args[0]].data.(StringLiteral); is_string {
+			constant = true
+		}
+		s.ast.nodes[node].data = NodeData(IntLiteral{value = constant ? 1 : 0, base = .Decimal, suffix = .None})
+		return TYPE_INT, true
+	}
 	if name != "__atomic_thread_fence" && name != "__atomic_signal_fence" {
 		return TYPE_NONE, false
 	}
-	args := ast_list(s.ast, call.args)
 	if len(args) != 1 {
 		sema_error(s, node, "%s takes one memory order", name)
 		return TYPE_VOID, true

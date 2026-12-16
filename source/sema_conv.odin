@@ -204,6 +204,12 @@ sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
 	if node == NULL_NODE {
 		return 0, false
 	}
+	// A call may be one of the builtins that stand for something simpler, and the
+	// checker is what lowers it: an array bound is worked out before the expression
+	// in it has been checked, so the lowering has to happen here (6.6).
+	if _, is_call := s.ast.nodes[node].data.(CallExpr); is_call {
+		_ = sema_expr(s, node)
+	}
 	#partial switch data in s.ast.nodes[node].data {
 	case IntLiteral:
 		return i64(data.value), true

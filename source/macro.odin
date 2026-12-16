@@ -96,6 +96,125 @@ expand_one :: proc(pp: ^Preprocessor, ex: ^Expander, token: Token) -> bool {
 	return expand_result(pp, ex, token, &result, hide)
 }
 
+// PredefinedMacro is one of the macros an implementation provides before any
+// header is read: the name, and the tokens it stands for, as text.
+PredefinedMacro :: struct {
+	name: string,
+	text: string,
+}
+
+// PREDEFINED is what this implementation predefines for the target it compiles for:
+// x86-64 Linux, where char is signed, int is 32 bits, long and pointers are 64, and
+// the byte is 8 bits. It is the list gcc reports with `gcc -dM -E - < /dev/null` for
+// that target, cut down to what a libc header can depend on and this compiler can
+// honour. The compiler answers as gcc 11.4.0, the version musl 1.2.6 is tested
+// against, and the widths, the limits and the type names are the target's own.
+//
+// What is deliberately absent, and why:
+//
+//   __GNUC__ and its family. Defining it changes what musl's own headers do: its
+//   errno.h and setjmp.h then take the __attribute__ branches, which this compiler
+//   does not parse, and two headers that work today stop working. It goes in when
+//   attributes do, not before.
+//   __SIZEOF_INT128__ and the __int128 type names, since there is no 128 bit integer
+//   type here.
+//   The __INT64_C style macros, which are function-like and only a glibc <stdint.h>
+//   asks for.
+PREDEFINED :: [?]PredefinedMacro {
+	{"__x86_64__", "1"},
+	{"__x86_64", "1"},
+	{"__amd64__", "1"},
+	{"__amd64", "1"},
+	{"__linux__", "1"},
+	{"__linux", "1"},
+	{"linux", "1"},
+	{"__unix__", "1"},
+	{"__unix", "1"},
+	{"unix", "1"},
+	{"__gnu_linux__", "1"},
+	{"__ELF__", "1"},
+	{"__LP64__", "1"},
+	{"_LP64", "1"},
+	{"__ORDER_LITTLE_ENDIAN__", "1234"},
+	{"__ORDER_BIG_ENDIAN__", "4321"},
+	{"__ORDER_PDP_ENDIAN__", "3412"},
+	{"__BYTE_ORDER__", "__ORDER_LITTLE_ENDIAN__"},
+	{"__FLOAT_WORD_ORDER__", "__ORDER_LITTLE_ENDIAN__"},
+	{"__CHAR_BIT__", "8"},
+	{"__SIZEOF_SHORT__", "2"},
+	{"__SIZEOF_INT__", "4"},
+	{"__SIZEOF_LONG__", "8"},
+	{"__SIZEOF_LONG_LONG__", "8"},
+	{"__SIZEOF_POINTER__", "8"},
+	{"__SIZEOF_FLOAT__", "4"},
+	{"__SIZEOF_DOUBLE__", "8"},
+	{"__SIZEOF_LONG_DOUBLE__", "16"},
+	{"__SIZEOF_SIZE_T__", "8"},
+	{"__SIZEOF_PTRDIFF_T__", "8"},
+	{"__SIZEOF_WCHAR_T__", "4"},
+	{"__SIZEOF_WINT_T__", "4"},
+	{"__SIZE_TYPE__", "long unsigned int"},
+	{"__PTRDIFF_TYPE__", "long int"},
+	{"__WCHAR_TYPE__", "int"},
+	{"__WINT_TYPE__", "unsigned int"},
+	{"__INTPTR_TYPE__", "long int"},
+	{"__UINTPTR_TYPE__", "long unsigned int"},
+	{"__INTMAX_TYPE__", "long int"},
+	{"__UINTMAX_TYPE__", "long unsigned int"},
+	{"__SIG_ATOMIC_TYPE__", "int"},
+	{"__INT8_TYPE__", "signed char"},
+	{"__INT16_TYPE__", "short int"},
+	{"__INT32_TYPE__", "int"},
+	{"__INT64_TYPE__", "long int"},
+	{"__UINT8_TYPE__", "unsigned char"},
+	{"__UINT16_TYPE__", "short unsigned int"},
+	{"__UINT32_TYPE__", "unsigned int"},
+	{"__UINT64_TYPE__", "long unsigned int"},
+	{"__INT_LEAST8_TYPE__", "signed char"},
+	{"__INT_LEAST16_TYPE__", "short int"},
+	{"__INT_LEAST32_TYPE__", "int"},
+	{"__INT_LEAST64_TYPE__", "long int"},
+	{"__UINT_LEAST8_TYPE__", "unsigned char"},
+	{"__UINT_LEAST16_TYPE__", "short unsigned int"},
+	{"__UINT_LEAST32_TYPE__", "unsigned int"},
+	{"__UINT_LEAST64_TYPE__", "long unsigned int"},
+	{"__INT_FAST8_TYPE__", "signed char"},
+	{"__INT_FAST16_TYPE__", "long int"},
+	{"__INT_FAST32_TYPE__", "long int"},
+	{"__INT_FAST64_TYPE__", "long int"},
+	{"__UINT_FAST8_TYPE__", "unsigned char"},
+	{"__UINT_FAST16_TYPE__", "long unsigned int"},
+	{"__UINT_FAST32_TYPE__", "long unsigned int"},
+	{"__UINT_FAST64_TYPE__", "long unsigned int"},
+	{"__SCHAR_MAX__", "0x7f"},
+	{"__SHRT_MAX__", "0x7fff"},
+	{"__INT_MAX__", "0x7fffffff"},
+	{"__LONG_MAX__", "0x7fffffffffffffffL"},
+	{"__LONG_LONG_MAX__", "0x7fffffffffffffffLL"},
+	{"__WCHAR_MAX__", "0x7fffffff"},
+	{"__WCHAR_MIN__", "(-__WCHAR_MAX__ - 1)"},
+	{"__WINT_MAX__", "0xffffffffU"},
+	{"__WINT_MIN__", "0U"},
+	{"__PTRDIFF_MAX__", "0x7fffffffffffffffL"},
+	{"__SIZE_MAX__", "0xffffffffffffffffUL"},
+	{"__INTMAX_MAX__", "0x7fffffffffffffffL"},
+	{"__UINTMAX_MAX__", "0xffffffffffffffffUL"},
+	{"__INTPTR_MAX__", "0x7fffffffffffffffL"},
+	{"__UINTPTR_MAX__", "0xffffffffffffffffUL"},
+	{"__SIG_ATOMIC_MAX__", "0x7fffffff"},
+	{"__SIG_ATOMIC_MIN__", "(-__SIG_ATOMIC_MAX__ - 1)"},
+	{"__INT8_MAX__", "0x7f"},
+	{"__INT16_MAX__", "0x7fff"},
+	{"__INT32_MAX__", "0x7fffffff"},
+	{"__INT64_MAX__", "0x7fffffffffffffffL"},
+	{"__UINT8_MAX__", "0xff"},
+	{"__UINT16_MAX__", "0xffff"},
+	{"__UINT32_MAX__", "0xffffffffU"},
+	{"__UINT64_MAX__", "0xffffffffffffffffUL"},
+	{"__FLT_RADIX__", "2"},
+	{"__FLT_EVAL_METHOD__", "0"},
+}
+
 // pp_define_predefined defines the macros every implementation provides and
 // that do not change from one place to the next (6.10.8). __FILE__, __LINE__,
 // __DATE__ and __TIME__ are made where they are used, by builtin_expand.
@@ -103,6 +222,9 @@ pp_define_predefined :: proc(pp: ^Preprocessor) {
 	pp_define_builtin(pp, "__STDC__", "1")
 	pp_define_builtin(pp, "__STDC_VERSION__", pp.standard == .C11 ? "201112L" : "199901L")
 	pp_define_builtin(pp, "__STDC_HOSTED__", "0") // freestanding: there is no library
+	for predefined in PREDEFINED {
+		pp_define_builtin_tokens(pp, predefined.name, predefined.text)
+	}
 	if pp.standard == .C11 {
 		// The memory orders of <stdatomic.h>, which there is no header to declare.
 		pp_define_builtin(pp, "memory_order_relaxed", "0")
@@ -112,6 +234,19 @@ pp_define_predefined :: proc(pp: ^Preprocessor) {
 		pp_define_builtin(pp, "memory_order_acq_rel", "4")
 		pp_define_builtin(pp, "memory_order_seq_cst", "5")
 	}
+}
+
+// pp_define_builtin_tokens defines an object-like macro whose body is every token
+// of the text, which is what a predefined macro needs when it stands for more than
+// one token, as __SIZE_TYPE__ does.
+@(private = "file")
+pp_define_builtin_tokens :: proc(pp: ^Preprocessor, name, text: string) {
+	body := lex_scratch_all(pp, text)
+	if body == nil {
+		return
+	}
+	key := pool_intern_string(pp.pool, name)
+	pp.macros[key] = Macro{name = key, body = body}
 }
 
 // pp_define_builtin defines an object-like macro whose body is one token.
@@ -626,6 +761,34 @@ paste :: proc(pp: ^Preprocessor, left, right: Token) -> (Token, bool) {
 	result.space_before = left.space_before
 	result.hide = hide_intersect(pp, left.hide, right.hide)
 	return result, true
+}
+
+// lex_scratch_all lexes the text of a predefined macro into the tokens its body is
+// made of, and returns nil when the text holds no token.
+lex_scratch_all :: proc(pp: ^Preprocessor, text: string) -> []Token {
+	id := source_add(pp.diags.manager, "<macro>", text)
+	lexer: Lexer
+	lexer_init(&lexer, pp.diags, id, pp.pool)
+	lexer.abort_at_eof = false
+	lexer.line_only = true
+	pp.diags.suppress += 1
+	defer pp.diags.suppress -= 1
+	body := make([dynamic]Token)
+	for {
+		token := lexer_next(&lexer)
+		if token.kind == .Eof || token.kind == .LineEnd {
+			break
+		}
+		token.at_line_start = false
+		token.hide = 0
+		append(&body, token)
+	}
+	if len(body) == 0 {
+		delete(body)
+		return nil
+	}
+	body[0].space_before = false
+	return body[:]
 }
 
 // lex_scratch reads the text as exactly one token. The text becomes a source

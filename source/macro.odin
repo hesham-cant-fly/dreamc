@@ -664,6 +664,12 @@ substitute_operator :: proc(pp: ^Preprocessor, macro: Macro, seq: []Token, i: in
 			return i + 2, true
 		}
 	}
+	if token.kind == .HashHashHash && i + 1 < len(seq) {
+		if p := param_index(pp, macro, seq[i + 1]); p >= 0 {
+			append(out, treat_identifier(pp, args[p].raw[:], token));
+			return i + 2, true
+		}
+	}
 	if macro.variadic && is_named(pp, token, "__VA_OPT__") {
 		return va_opt_step(pp, macro, seq, i, args, out), true
 	}
@@ -751,6 +757,35 @@ stringify :: proc(pp: ^Preprocessor, tokens: []Token, hash: Token) -> Token {
 	}
 	result.space_before = hash.space_before
 	return result
+}
+
+@(private = "file")
+treat_identifier :: proc(pp: ^Preprocessor, tokens: []Token, hash: Token) -> Token {
+	b := strings.builder_make()
+	defer strings.builder_destroy(&b)
+
+	for token, i in tokens {
+		if i > 0 && token.space_before {
+			strings.write_byte(&b, ' ');
+		}
+		text := pp_text(pp, token)
+		strings.write_string(&b, text)
+	}
+
+	text := strings.to_string(b)
+	id := source_add(pp.diags.manager, "<macro>", text)
+	name := pool_intern_string(pp.pool, text)
+	return Token {
+		kind = .Identifier,
+		name = name,
+		span = {
+			source = id,
+			start = 0,
+			end = len(text),
+		},
+		space_before = hash.space_before,
+		at_line_start= false,
+	}
 }
 
 // paste joins two tokens for the ## operator. It is false (and reports an error)

@@ -1,0 +1,4 @@
+
+static one 2 three
+# tokens
+2:1	Identifier	static one 2 three

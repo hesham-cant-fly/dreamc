@@ -133,6 +133,7 @@ Punctuator :: struct {
 // Digraphs (6.4.6) map to the kind of the token they stand for.
 @(private = "file")
 PUNCTUATORS :: [?]Punctuator {
+	{"%:%:%:", .HashHashHash},
 	{"%:%:", .HashHash},
 	{"...", .Ellipsis},
 	{"<<=", .ShlAssign},
@@ -156,6 +157,7 @@ PUNCTUATORS :: [?]Punctuator {
 	{"&=", .AmpAssign},
 	{"^=", .CaretAssign},
 	{"|=", .PipeAssign},
+	{"###", .HashHashHash},
 	{"##", .HashHash},
 	{"<:", .LBracket},
 	{":>", .RBracket},

@@ -108,6 +108,7 @@ TokenKind :: enum u8 {
 	Comma,	// ,
 	Hash,	// #
 	HashHash,	// ##
+    HashHashHash,	// ###
 
 	// Only produced when the lexer is in line mode (see Lexer.line_only): a
 	// lexical error at the end of a line was skipped and nothing else is left on

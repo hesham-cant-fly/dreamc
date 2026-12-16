@@ -124,6 +124,34 @@ sema_sizeof_type_expr :: proc(s: ^Sema, node: NodeId, expression: SizeofTypeExpr
 	return TYPE_ULONG
 }
 
+// type_of_wider_float is the kind of floating point number two of them convert to
+// (6.3.1.8).
+@(private = "file")
+type_of_wider_float :: proc(types: ^Types, left, right: TypeId) -> TypeId {
+	if left == TYPE_NONE || right == TYPE_NONE {
+		return TYPE_DOUBLE
+	}
+	if left == TYPE_LDOUBLE || right == TYPE_LDOUBLE {
+		return TYPE_LDOUBLE
+	}
+	if left == TYPE_DOUBLE || right == TYPE_DOUBLE {
+		return TYPE_DOUBLE
+	}
+	return TYPE_FLOAT
+}
+
+// complex_of_type is the complex kind of a floating point kind.
+@(private = "file")
+complex_of_type :: proc(type_id: TypeId) -> TypeId {
+	switch type_id {
+	case TYPE_FLOAT:
+		return TYPE_COMPLEX_FLOAT
+	case TYPE_LDOUBLE:
+		return TYPE_COMPLEX_LDOUBLE
+	}
+	return TYPE_COMPLEX_DOUBLE
+}
+
 // sema_float_range_warning says when a floating point constant is too large for the
 // type it is written in. gcc warns that the constant exceeds the range and takes the
 // infinity it rounds to, rather than refusing the program, and <math.h> leans on
@@ -497,6 +525,26 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		// call because neither has a spelling in C (7.12). The node becomes the
 		// constant itself, so it is a constant everywhere.
 		return sema_float_constant_call(s, node, name, args), true
+	}
+	if name == "__builtin_complex" {
+		// __builtin_complex ( real , imaginary ) is the complex value the two make,
+		// which is what <complex.h> writes __CMPLX in terms of. Both parts are real
+		// numbers, and the value is complex of the wider of their kinds (7.3).
+		if len(args) != 2 {
+			sema_error(s, node, "__builtin_complex takes a real part and an imaginary part")
+			return TYPE_COMPLEX_DOUBLE, true
+		}
+		real_type := sema_expr(s, args[0])
+		imaginary_type := sema_expr(s, args[1])
+		for part_type, part in ([]TypeId{real_type, imaginary_type}) {
+			if part_type != TYPE_NONE && !type_is_floating(&s.pool.types, part_type) {
+				sema_error(s, args[part], "__builtin_complex takes two real numbers")
+				return TYPE_COMPLEX_DOUBLE, true
+			}
+		}
+		type_id := complex_of_type(type_of_wider_float(&s.pool.types, real_type, imaginary_type))
+		s.ast.nodes[node].data = NodeData(ComplexExpr{real = args[0], imaginary = args[1]})
+		return type_id, true
 	}
 	if name == "__builtin_alloca" {
 		// __builtin_alloca ( size ) is the room <alloca.h> asks for: the node becomes

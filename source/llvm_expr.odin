@@ -76,6 +76,8 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 		return llvm_convert(l, size, TYPE_LLONG, TYPE_ULONG)
 	case AlignofExpr:
 		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+	case ComplexExpr:
+		return llvm_complex_make(l, llvm_value(l, data.real), llvm_value(l, data.imaginary), l.c.ast.nodes[node].type)
 	case AllocaExpr:
 		return llvm_alloca(l, data)
 	case CompoundLiteral:

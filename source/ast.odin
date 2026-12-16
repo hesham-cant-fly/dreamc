@@ -171,6 +171,9 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// __builtin_complex ( real , imaginary ), the complex value <complex.h> builds
+	// from two real numbers.
+	ComplexExpr,
 	// __builtin_alloca ( size ), the room <alloca.h> asks the compiler to make on
 	// the stack, which lasts until the function returns.
 	AllocaExpr,
@@ -626,6 +629,13 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// __builtin_complex ( real , imaginary ): the complex value the two real numbers
+// make, which is how <complex.h> builds one (7.3).
+ComplexExpr :: struct {
+	real:      Expr,
+	imaginary: Expr,
+}
+
 // __builtin_alloca ( size ): room on the stack for an object whose size is only
 // known while the program runs. The address of the room is the value.
 AllocaExpr :: struct {
@@ -935,6 +945,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_complex_expr :: proc(ast: ^Ast, span: Span, real, imaginary: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, ComplexExpr{real = real, imaginary = imaginary}, type_id)
 }
 
 ast_add_alloca_expr :: proc(ast: ^Ast, span: Span, size: Expr, type_id := TYPE_NONE) -> NodeId {

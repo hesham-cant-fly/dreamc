@@ -359,6 +359,9 @@ x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 		x86_va_arg(f, node, data)
 	case VaEndExpr:
 		x86_va_end(f, data)
+	case ComplexExpr:
+		x86_complex_value(f, node, data)
+		return
 	case AllocaExpr:
 		x86_alloca(f, data)
 		return
@@ -2518,6 +2521,23 @@ x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
 }
 
 // x86_global_value writes the bytes of a constant initializer.
+// x86_complex_value builds the complex value two real numbers make, in the slot of
+// the node: each part is read as a double and written back as a half of the complex
+// kind, and the address of the value is left in %rax, which is where a complex value
+// is.
+@(private = "file")
+x86_complex_value :: proc(f: ^X86, node: NodeId, expression: ComplexExpr) {
+	half := x86_complex_half(&f.c.pool.types, f.c.ast.nodes[node].type)
+	offset := x86_complex_temp(f, node)
+	x86_expr_as_double(f, expression.real)
+	x86_emit(f, "leaq -%d(%%rbp), %%rcx", offset)
+	x86_complex_store_half(f, "%xmm0", "%rcx", half, 0)
+	x86_expr_as_double(f, expression.imaginary)
+	x86_emit(f, "leaq -%d(%%rbp), %%rcx", offset)
+	x86_complex_store_half(f, "%xmm0", "%rcx", half, half)
+	x86_emit(f, "leaq -%d(%%rbp), %%rax", offset)
+}
+
 // x86_alloca makes room on the stack for an object whose size is only known while
 // the program runs: the stack pointer is lowered by that many bytes, rounded to 16
 // so the calls after it stay aligned, and the address of the room is the value. The

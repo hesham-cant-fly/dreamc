@@ -301,8 +301,38 @@ sema_constant_unary :: proc(s: ^Sema, expression: UnaryExpr) -> (i64, bool) {
 	return 0, false
 }
 
+// sema_comparison_value is the 0 or 1 a comparison of two constants gives.
+@(private = "file")
+sema_comparison_value :: proc(op: BinaryOp, left, right: i64) -> i64 {
+	#partial switch op {
+	case .Equal:
+		return left == right ? 1 : 0
+	case .NotEqual:
+		return left != right ? 1 : 0
+	case .Less:
+		return left < right ? 1 : 0
+	case .LessEqual:
+		return left <= right ? 1 : 0
+	case .Greater:
+		return left > right ? 1 : 0
+	case .GreaterEqual:
+		return left >= right ? 1 : 0
+	}
+	return 0
+}
+
 @(private = "file")
 sema_constant_binary :: proc(s: ^Sema, expression: BinaryExpr) -> (i64, bool) {
+	// Comparing two addresses in the null object is a constant: gcc folds a static
+	// assertion written with them, which is how a header checks a layout (6.6p6).
+	if expression.op == .Equal || expression.op == .NotEqual || expression.op == .Less ||
+	   expression.op == .LessEqual || expression.op == .Greater || expression.op == .GreaterEqual {
+		left, left_ok := sema_null_address(s, expression.left)
+		right, right_ok := sema_null_address(s, expression.right)
+		if left_ok && right_ok {
+			return sema_comparison_value(expression.op, left, right), true
+		}
+	}
 	// The distance between two addresses in the null object is an integer constant:
 	// (char *)&((T *)0)->m - (char *)0 is the offset of m (6.6p6).
 	if expression.op == .Add || expression.op == .Sub {
@@ -481,9 +511,13 @@ sema_null_address :: proc(s: ^Sema, node: NodeId) -> (offset: i64, ok: bool) {
 	case ParenExpr:
 		return sema_null_address(s, data.inner)
 	case CastExpr:
-		// A cast between pointer types does not move the address.
 		if type_is_pointer(types, type_strip_atomic(types, sema_checked_type(s, node))) {
-			return sema_null_address(s, data.operand)
+			// A cast between pointer types does not move the address, and a cast from
+			// an integer constant is that many bytes from the null pointer.
+			if offset, is_address := sema_null_address(s, data.operand); is_address {
+				return offset, true
+			}
+			return sema_constant(s, data.operand)
 		}
 	case UnaryExpr:
 		if data.op == .AddressOf {

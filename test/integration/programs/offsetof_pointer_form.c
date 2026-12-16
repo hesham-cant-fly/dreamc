@@ -24,6 +24,8 @@ enum { INNER_B = offsetof(struct inner, b), OUTER_D = offsetof(struct outer, d) 
 static int values[] = { offsetof(struct outer, first), INNER_B, OUTER_D, offsetof(struct outer, tail[2]) };
 
 _Static_assert(offsetof(struct inner, b) == 4, "the int after a char starts at 4");
+// Two addresses in the null object compare as constants too, the way gcc folds them.
+_Static_assert(&((struct outer *)0)->d == (double *)16, "the double starts 16 bytes in");
 
 int main(void) {
 	int total = 0;

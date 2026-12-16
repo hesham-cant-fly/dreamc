@@ -977,7 +977,11 @@ sema_init_string :: proc(s: ^Sema, array: ArrayType, literal: StringLiteral, ini
 		return
 	}
 	if array.kind == .Fixed && u64(len(literal.value)) > array.count {
-		sema_error(s, init, "the array holds %d characters and this string has %d", array.count, len(literal.value))
+		// A string that does not fit is cut to the array and gets no null at the end,
+		// which is how a header writes text that runs past a one character array. C
+		// makes the too-long initializer a constraint, and gcc answers it with this
+		// warning and the truncation, so this does too.
+		sema_warning(s, init, "initializer-string for array of '%s' is too long", type_string(s, array.element))
 	}
 }
 

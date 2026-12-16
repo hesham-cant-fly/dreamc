@@ -284,6 +284,12 @@ sema_error :: proc(s: ^Sema, id: NodeId, format: string, args: ..any) {
 	sema_error_at_decl(s, id, format, ..args)
 }
 
+// sema_warning reports something a program does that C has no room for but that
+// every compiler accepts, so the program is still made.
+sema_warning :: proc(s: ^Sema, id: NodeId, format: string, args: ..any) {
+	diag_warning(s.diags, sema_span(s, id), format, ..args)
+}
+
 // ---------------------------------------------------------------------------
 // Declarations
 // ---------------------------------------------------------------------------

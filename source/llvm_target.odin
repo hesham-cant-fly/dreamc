@@ -50,29 +50,54 @@ llvm_target_emit_assembly :: proc(c: ^Codegen, out: ^strings.Builder) -> bool {
 // llvm_build_module builds the module of the file and asks LLVM to write it out
 // as an object file or as assembly.
 llvm_build_module :: proc(c: ^Codegen, path: string, file_type: llvm.LLVMCodeGenFileType) -> bool {
-	l := Llvm{
-		c       = c,
-		ctx     = llvm.LLVMContextCreate(),
-		builder = nil,
-		types   = make(map[TypeId]llvm.LLVMTypeRef),
-		values  = make(map[SymbolId]llvm.LLVMValueRef),
-		globals = make(map[string]llvm.LLVMValueRef),
-		strings = make(map[string]llvm.LLVMValueRef),
-		floats  = make(map[u64]llvm.LLVMValueRef),
-		labels  = make(map[string]llvm.LLVMBasicBlockRef),
-		case_blocks = make(map[NodeId]llvm.LLVMBasicBlockRef),
-		case_next = make(map[NodeId]llvm.LLVMBasicBlockRef),
-		vla_sizes = make(map[SymbolId]llvm.LLVMValueRef),
-	}
-	defer llvm_destroy(&l)
-	if !llvm_setup(&l, path) {
+	l, opened := llvm_open(c, path)
+	if !opened {
 		return false
 	}
+	defer llvm_destroy(&l)
 	llvm_file(&l)
 	if os.get_env("DREAMC_LLVM_IR", context.temp_allocator) != "" {
 		fmt.eprintln(string(llvm.LLVMPrintModuleToString(l.module)))
 	}
 	return llvm_write_module(&l, path, file_type)
+}
+
+// llvm_open makes the context, the module and the target machine a file is written
+// with, and says whether LLVM could be set up for it.
+llvm_open :: proc(c: ^Codegen, path: string) -> (l: Llvm, ok: bool) {
+	l = Llvm{
+		c           = c,
+		ctx         = llvm.LLVMContextCreate(),
+		builder     = nil,
+		types       = make(map[TypeId]llvm.LLVMTypeRef),
+		values      = make(map[SymbolId]llvm.LLVMValueRef),
+		globals     = make(map[string]llvm.LLVMValueRef),
+		strings     = make(map[string]llvm.LLVMValueRef),
+		floats      = make(map[u64]llvm.LLVMValueRef),
+		labels      = make(map[string]llvm.LLVMBasicBlockRef),
+		case_blocks = make(map[NodeId]llvm.LLVMBasicBlockRef),
+		case_next   = make(map[NodeId]llvm.LLVMBasicBlockRef),
+		vla_sizes   = make(map[SymbolId]llvm.LLVMValueRef),
+	}
+	if !llvm_setup(&l, path) {
+		llvm_destroy(&l)
+		return {}, false
+	}
+	return l, true
+}
+
+// llvm_target_emit_ir writes the module as LLVM has it, which is what --emit-llvm
+// shows: it is the text llvm-as reads, so it can be given to it, or to opt, as it
+// stands.
+llvm_target_emit_ir :: proc(c: ^Codegen, out: ^strings.Builder) -> bool {
+	l, opened := llvm_open(c, "/tmp/dreamc-llvm-ir")
+	if !opened {
+		return false
+	}
+	defer llvm_destroy(&l)
+	llvm_file(&l)
+	strings.write_string(out, string(llvm.LLVMPrintModuleToString(l.module)))
+	return c.diags.error_count == 0
 }
 
 // llvm_setup makes the module and the target machine that writes it out.

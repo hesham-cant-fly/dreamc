@@ -106,3 +106,53 @@ test_cli_system_include_dirs :: proc(t: ^testing.T) {
 	options, error = dreamc.cli_parse({"a.c"})
 	testing.expect_value(t, len(options.include_dirs), 0)
 }
+
+@(test)
+test_cli_emit_flags :: proc(t: ^testing.T) {
+	// --emit-asm is -S under the name that says what it does, so it sets the same
+	// thing and prints the same text.
+	options, error := dreamc.cli_parse({"--emit-asm", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect(t, options.assembly)
+	options, error = dreamc.cli_parse({"-S", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect(t, options.assembly)
+	testing.expect(t, !options.emit_llvm)
+
+	options, error = dreamc.cli_parse({"--emit-llvm", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect(t, options.emit_llvm)
+	testing.expect(t, !options.assembly)
+
+	// The two print different things, so asking for both is a mistake.
+	_, error = dreamc.cli_parse({"-S", "--emit-llvm", "a.c"})
+	testing.expect_value(t, error, "-S and --emit-llvm print different things, give one of them")
+}
+
+@(test)
+test_cli_emit_output_file :: proc(t: ^testing.T) {
+	// -o names the file the text goes to, which holds one file's text.
+	options, error := dreamc.cli_parse({"-S", "-o", "out.s", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.output, "out.s")
+	testing.expect(t, options.assembly)
+
+	options, error = dreamc.cli_parse({"--emit-llvm", "-o", "out.ll", "a.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.output, "out.ll")
+	testing.expect(t, options.emit_llvm)
+
+	// Two files and one -o would mean guessing which file the text belongs to.
+	_, error = dreamc.cli_parse({"-S", "-o", "out.s", "a.c", "b.c"})
+	testing.expect_value(t, error, "-o takes one input file with -S or --emit-llvm")
+	_, error = dreamc.cli_parse({"--emit-llvm", "-o", "out.ll", "a.c", "b.c"})
+	testing.expect_value(t, error, "-o takes one input file with -S or --emit-llvm")
+
+	// Without one of the two, -o names the executable, and many files are what a
+	// link needs.
+	options, error = dreamc.cli_parse({"-o", "prog", "a.c", "b.c"})
+	testing.expect_value(t, error, "")
+	testing.expect_value(t, options.output, "prog")
+	testing.expect(t, !options.assembly)
+	testing.expect(t, !options.emit_llvm)
+}

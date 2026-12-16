@@ -19,8 +19,14 @@ import dreamc "dreamc:."
 PROGRAMS_DIR :: "test/integration/programs"
 PROGRAMS_BUILD_DIR :: ".build/programs"
 
-// compile_program compiles source to assembly the way `dreamc -S` does.
-compile_program :: proc(path, source: string) -> (assembly: string, ok: bool) {
+// compile_program compiles source with one backend and returns its text: the
+// assembly `dreamc -S` prints, or, with ir, the module `dreamc --emit-llvm`
+// prints.
+compile_program :: proc(
+	path, source: string,
+	target_name := "x86_64-linux",
+	ir := false,
+) -> (text: string, ok: bool) {
 	manager: dreamc.SourceManager
 	dreamc.source_manager_init(&manager)
 	defer dreamc.source_manager_destroy(&manager)
@@ -60,16 +66,30 @@ compile_program :: proc(path, source: string) -> (assembly: string, ok: bool) {
 		return strings.clone(strings.to_string(report)), false
 	}
 
-	// The assembly path is the x86-64 backend's own text, so both backends are
-	// exercised: this one through its assembly, and the LLVM one through the
-	// object file it writes.
-	target, known := dreamc.target_find("x86_64-linux")
-	assert(known)
+	target, known := dreamc.target_find(target_name)
+	if !known {
+		return strings.clone(strings.to_string(report)), false
+	}
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
-	dreamc.codegen_run(&ast, &pool, &diags, &sema, target, &out)
-	if dreamc.diag_has_errors(&diags) {
-		return strings.clone(strings.to_string(report)), false
+	switch {
+	case ir:
+		// The intermediate form of a backend, which only LLVM has.
+		if target.emit_ir == nil ||
+		   !dreamc.codegen_run_ir(&ast, &pool, &diags, &sema, target, &out) {
+			return strings.clone(strings.to_string(report)), false
+		}
+	case target.emit_object != nil:
+		// A backend that writes its own object is asked for its text instead, so
+		// both backends are exercised.
+		if !dreamc.codegen_run_assembly(&ast, &pool, &diags, &sema, target, &out) {
+			return strings.clone(strings.to_string(report)), false
+		}
+	case:
+		dreamc.codegen_run(&ast, &pool, &diags, &sema, target, &out)
+		if dreamc.diag_has_errors(&diags) {
+			return strings.clone(strings.to_string(report)), false
+		}
 	}
 	return strings.clone(strings.to_string(out)), true
 }

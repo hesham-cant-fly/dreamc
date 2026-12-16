@@ -200,6 +200,9 @@ command_compile :: proc(options: Options) -> int {
 		}
 		return 0
 	}
+	if options.emit_llvm {
+		return emit_llvm(options, target)
+	}
 	output := options.output == "" ? "a.out" : options.output
 	objects := make([dynamic]string, context.temp_allocator)
 	// The objects written here are the compiler's own and go away afterwards; the
@@ -260,6 +263,73 @@ compile_file :: proc(path: string, options: Options, target: Target, object: str
 	return assemble_to_object(strings.to_string(out), object)
 }
 
+// emit_llvm prints the intermediate form of every file, which is what --emit-llvm
+// shows. A backend that has no intermediate form says so instead of printing
+// nothing.
+@(private = "file")
+emit_llvm :: proc(options: Options, target: Target) -> int {
+	if target.emit_ir == nil {
+		fmt.eprintfln(
+			"Error: --emit-llvm needs a backend with an intermediate form, and the target '%s' has none",
+			target.name,
+		)
+		return 2
+	}
+	for path in options.files {
+		// The modules of several files follow one another, so each one says which
+		// file it came from. The line is a comment to LLVM, so a module handed to
+		// llvm-as on its own is still read as it stands.
+		if len(options.files) > 1 {
+			fmt.printfln("; %s", path)
+		}
+		if !print_ir(path, options, target) {
+			return 1
+		}
+	}
+	return 0
+}
+
+// print_ir prints the intermediate form of one file, which is what --emit-llvm
+// shows.
+@(private = "file")
+print_ir :: proc(path: string, options: Options, target: Target) -> bool {
+	front: Front
+	if !front_init(&front, path) {
+		return false
+	}
+	defer front_destroy(&front)
+	ast: Ast
+	sema: Sema
+	ok := compile_checked(&front, options, &ast, &sema)
+	defer ast_destroy(&ast)
+	if !ok {
+		return false
+	}
+	defer sema_destroy(&sema)
+	out := strings.builder_make()
+	defer strings.builder_destroy(&out)
+	if !codegen_run_ir(&ast, &front.pool, &front.diags, &sema, target, &out, options.hosted) {
+		diag_abort_if_errors(&front.diags)
+		return false
+	}
+	return write_text(strings.to_string(out), options)
+}
+
+// write_text puts the text of one file where -o says, or on the output when -o is
+// not given. Neither writes an executable, and neither links anything.
+@(private = "file")
+write_text :: proc(text: string, options: Options) -> bool {
+	if options.output == "" {
+		fmt.print(text)
+		return true
+	}
+	if err := os.write_entire_file(options.output, text); err != nil {
+		fmt.eprintfln("Error: can't write '%s': %v", options.output, err)
+		return false
+	}
+	return true
+}
+
 // print_assembly prints the assembly of one file, which is what -S shows.
 @(private = "file")
 print_assembly :: proc(path: string, options: Options, target: Target) -> bool {
@@ -290,8 +360,7 @@ print_assembly :: proc(path: string, options: Options, target: Target) -> bool {
 			return false
 		}
 	}
-	fmt.print(strings.to_string(out))
-	return true
+	return write_text(strings.to_string(out), options)
 }
 
 // assemble_to_object writes the assembly of one file to a file and asks the system

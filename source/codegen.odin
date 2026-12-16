@@ -23,6 +23,9 @@ Target :: struct {
 	// emit_assembly writes the program as text through the backend's own
 	// assembler, for -S.
 	emit_assembly: proc(c: ^Codegen, out: ^strings.Builder) -> bool,
+	// emit_ir writes the program in the backend's own intermediate form, which is
+	// what --emit-llvm shows. It is nil for a backend that has none.
+	emit_ir: proc(c: ^Codegen, out: ^strings.Builder) -> bool,
 }
 
 // The backends the compiler has. A backend is one entry here and one file.
@@ -39,7 +42,12 @@ targets_build :: proc() {
 	TARGETS[0] = {name = "x86_64-linux", emit = x86_64_emit}
 	TARGET_COUNT = 1
 	when DREAMC_LLVM {
-		TARGETS[TARGET_COUNT] = {name = "llvm", emit_object = llvm_target_emit_object, emit_assembly = llvm_target_emit_assembly}
+		TARGETS[TARGET_COUNT] = {
+			name          = "llvm",
+			emit_object   = llvm_target_emit_object,
+			emit_assembly = llvm_target_emit_assembly,
+			emit_ir       = llvm_target_emit_ir,
+		}
 		TARGET_COUNT += 1
 	}
 }
@@ -158,6 +166,24 @@ codegen_run_assembly :: proc(
 	defer codegen_destroy(&c)
 	codegen_collect_symbols(&c)
 	return target.emit_assembly(&c, out) && diags.error_count == 0
+}
+
+// codegen_run_ir writes the program in the intermediate form of a backend that has
+// one, which is what --emit-llvm shows.
+codegen_run_ir :: proc(
+	ast: ^Ast,
+	pool: ^Pool,
+	diags: ^Diagnostics,
+	sema: ^Sema,
+	target: Target,
+	out: ^strings.Builder,
+	hosted := false,
+) -> bool {
+	c := codegen_make(ast, pool, diags, sema, target, hosted)
+	c.out = out
+	defer codegen_destroy(&c)
+	codegen_collect_symbols(&c)
+	return target.emit_ir(&c, out) && diags.error_count == 0
 }
 
 // codegen_make is the code generation of one file, with its maps ready.

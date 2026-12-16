@@ -4,6 +4,9 @@ package main
 //
 //   dreamc [file...]        compile the files into an executable, a.out
 //   dreamc -S [file...]     print the assembly of the files
+//   dreamc --emit-asm [file...]  the same as -S
+//   dreamc --emit-llvm [file...] print the LLVM module of the files, for --target llvm
+//   dreamc -S -o out.s [file]  write the assembly or the module to out.s
 //   dreamc -o out [file...] write the executable to out
 //   dreamc -o out a.c b.o   compile the C files and link them with the objects
 //                           named, which is how a program is joined to a library
@@ -21,6 +24,11 @@ package main
 USAGE :: `usage:
   dreamc [file...]        compile the files into a.out
   dreamc -S [file...]     print the assembly of the files
+  dreamc --emit-asm [file...]  the same as -S
+  dreamc --emit-llvm [file...] print the LLVM module of the files, for the llvm
+                          target
+  dreamc -S -o out.s [file]  write the assembly to out.s instead of the output
+  dreamc --emit-llvm -o out.ll [file]  the same for the module
   dreamc -o out [file...] write the executable to out
   dreamc -o out a.c b.o   compile the C files, link them with the objects given
                           (a file that ends in .o is linked, not compiled)
@@ -55,8 +63,11 @@ Mode :: enum {
 
 Options :: struct {
 	mode:  Mode,
-	// -S: print the assembly instead of writing an executable.
+	// -S and --emit-asm: print the assembly instead of writing an executable.
 	assembly: bool,
+	// --emit-llvm: print the LLVM module instead of writing an executable. Only a
+	// backend that has an intermediate form can do it.
+	emit_llvm: bool,
 	// -o: where the executable goes. Empty means a.out.
 	output: string,
 	// --target: which backend to use. Empty means DEFAULT_TARGET.
@@ -243,8 +254,12 @@ cli_value :: proc(args: []string, index: ^int, missing: string) -> (value: strin
 // cli_option reads one option that takes no value.
 cli_option :: proc(options: ^Options, arg: string) -> string {
 	switch arg {
-	case "-S":
+	case "-S", "--emit-asm":
+		// --emit-asm is -S under the name that says what it does: the assembly of
+		// the program, printed and nothing else.
 		options.assembly = true
+	case "--emit-llvm":
+		options.emit_llvm = true
 	case "--tokens":
 		if options.mode != .Compile {
 			return "--tokens can only be given once"
@@ -285,6 +300,14 @@ cli_check :: proc(options: ^Options) -> string {
 	case .Compile:
 		if len(options.files) == 0 {
 			return "no input files"
+		}
+		if options.assembly && options.emit_llvm {
+			return "-S and --emit-llvm print different things, give one of them"
+		}
+		// One -o holds one file's text, so a guess about which file it is would be
+		// a wrong one.
+		if options.output != "" && len(options.files) > 1 && (options.assembly || options.emit_llvm) {
+			return "-o takes one input file with -S or --emit-llvm"
 		}
 	case .Check, .Ast, .Tokens, .Preprocess:
 		if len(options.files) != 1 {

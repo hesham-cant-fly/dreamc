@@ -1,5 +1,7 @@
 package unit
 
+import "core:os"
+import "core:strings"
 import "core:testing"
 import dreamc "dreamc:."
 
@@ -155,4 +157,100 @@ test_cli_emit_output_file :: proc(t: ^testing.T) {
 	testing.expect_value(t, options.output, "prog")
 	testing.expect(t, !options.assembly)
 	testing.expect(t, !options.emit_llvm)
+}
+
+// The help is written from the table of options, so this test fails when an option
+// is added to the parser and left undescribed.
+@(test)
+test_cli_help_covers_the_parser :: proc(t: ^testing.T) {
+	help := dreamc.usage_text()
+	defer delete(help)
+	for option in dreamc.OPTIONS {
+		testing.expectf(t, len(option.about) > 0, "%s has no description", option.names[0])
+		for name in option.names {
+			testing.expectf(t, strings.contains(help, name), "the help does not mention %s", name)
+		}
+	}
+	// The parser is written by hand around the table, so the source is read as well:
+	// a flag written into it that the table does not know would be taken and never
+	// described.
+	source, read_error := os.read_entire_file("source/cli.odin", context.temp_allocator)
+	testing.expect(t, read_error == nil, "the test runs from the root of the repository")
+	flags := source_flag_literals(string(source))
+	defer delete(flags)
+	testing.expect(t, len(flags) > 0)
+	for flag in flags {
+		testing.expectf(t, strings.contains(help, flag), "the parser takes %s and the help does not say so", flag)
+	}
+}
+
+// source_flag_literals is every string literal in a source file that is a flag and
+// nothing else: -S, --target, --std=.
+source_flag_literals :: proc(source: string) -> (flags: [dynamic]string) {
+	in_string := false
+	start := 0
+	for i := 0; i < len(source); i += 1 {
+		if source[i] != '"' || (i > 0 && source[i - 1] == '\\') {
+			continue
+		}
+		if in_string {
+			literal := source[start:i]
+			if is_flag_name(literal) {
+				append(&flags, literal)
+			}
+		} else {
+			start = i + 1
+		}
+		in_string = !in_string
+	}
+	return
+}
+
+// is_flag_name reports whether a string is one flag and nothing else.
+is_flag_name :: proc(text: string) -> bool {
+	if len(text) < 2 || text[0] != '-' {
+		return false
+	}
+	name := text[1:]
+	if name[0] == '-' {
+		name = name[1:]
+	}
+	if len(name) == 0 || !is_name_start(name[0]) {
+		return false
+	}
+	for i := 0; i < len(name); i += 1 {
+		c := name[i]
+		if !is_name_start(c) && !(c >= '0' && c <= '9') && c != '-' && c != '.' && c != '=' {
+			return false
+		}
+	}
+	return true
+}
+
+// is_name_start reports whether a byte can start or continue a flag name.
+is_name_start :: proc(c: byte) -> bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+// Every option of the table is one the parser takes, so the help cannot describe
+// something that is gone.
+@(test)
+test_cli_parser_takes_every_option :: proc(t: ^testing.T) {
+	for &option in dreamc.OPTIONS {
+		for name in option.names {
+			args := make([dynamic]string, context.temp_allocator)
+			switch option.value {
+			case .None:
+				append(&args, name)
+			case .Next, .Next_Or_Attached:
+				append(&args, name)
+				append(&args, "value")
+			case .Attached:
+				append(&args, strings.concatenate({name, "value"}))
+			}
+			append(&args, "a.c")
+			_, error := dreamc.cli_parse(args[:])
+			testing.expectf(t, error != "unknown option", "the parser does not take %s", name)
+		}
+	}
 }

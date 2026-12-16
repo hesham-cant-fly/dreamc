@@ -8,13 +8,13 @@ main :: proc() {
 	options, error := cli_parse(os.args[1:])
 	if error != "" {
 		fmt.eprintfln("Error: %s", error)
-		fmt.eprint(USAGE)
+		print_usage(true)
 		os.exit(2)
 	}
 
 	switch options.mode {
 	case .Help:
-		fmt.print(USAGE)
+		print_usage()
 	case .Check:
 		os.exit(command_check(options.files[0], options.include_dirs, options.standard))
 	case .Ast:
@@ -25,6 +25,19 @@ main :: proc() {
 		os.exit(command_preprocess(options.files[0], options.include_dirs, options.standard))
 	case .Compile:
 		os.exit(command_compile(options))
+	}
+}
+
+// print_usage prints the help message, which cli.odin writes from its table of
+// options.
+@(private = "file")
+print_usage :: proc(to_error := false) {
+	text := usage_text()
+	defer delete(text)
+	if to_error {
+		fmt.eprint(text)
+	} else {
+		fmt.print(text)
 	}
 }
 

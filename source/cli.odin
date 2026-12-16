@@ -1,49 +1,15 @@
 package main
 
-// Command line of the compiler:
-//
-//   dreamc [file...]        compile the files into an executable, a.out
-//   dreamc -S [file...]     print the assembly of the files
-//   dreamc --emit-asm [file...]  the same as -S
-//   dreamc --emit-llvm [file...] print the LLVM module of the files, for --target llvm
-//   dreamc -S -o out.s [file]  write the assembly or the module to out.s
-//   dreamc -o out [file...] write the executable to out
-//   dreamc -o out a.c b.o   compile the C files and link them with the objects
-//                           named, which is how a program is joined to a library
-//   dreamc --target t [file]  build for the target t (llvm, or x86_64-linux)
-//   dreamc -E [file]        print the file after preprocessing
-//   dreamc --check [file]   check the file and print what is wrong with it
-//   dreamc --ast [file]     print the abstract syntax tree of the file, as JSON
-//   dreamc --ast --check [file]  the same tree, after type checking
-//   dreamc --tokens [file]  print every token of the file
-//   dreamc --tokens -E [file]  print every token after preprocessing
-//   dreamc --std=c11 [file] which standard to compile (c99 or c11, c11 by default)
-//   dreamc -I dir ...       also search dir for #include files (-Idir works too)
-//   dreamc --help           print this usage
+import "core:strings"
 
-USAGE :: `usage:
-  dreamc [file...]        compile the files into a.out
-  dreamc -S [file...]     print the assembly of the files
-  dreamc --emit-asm [file...]  the same as -S
-  dreamc --emit-llvm [file...] print the LLVM module of the files, for the llvm
-                          target
-  dreamc -S -o out.s [file]  write the assembly to out.s instead of the output
-  dreamc --emit-llvm -o out.ll [file]  the same for the module
-  dreamc -o out [file...] write the executable to out
-  dreamc -o out a.c b.o   compile the C files, link them with the objects given
-                          (a file that ends in .o is linked, not compiled)
-  dreamc --target NAME    build for a target: llvm or x86_64-linux (see --help)
-  dreamc -E [file]        print the file after preprocessing
-  dreamc --check [file]   check the file, print the errors and warnings
-  dreamc --ast [file]     display the abstract syntax tree of the file, as JSON
-  dreamc --ast --check [file]  the same tree, after type checking
-  dreamc --tokens [file]  display all the tokens of the file
-  dreamc --tokens -E [file]  display the tokens after preprocessing
-  dreamc --std=STD        compile for a standard: c99 or c11 (the default)
-  dreamc -I dir           search dir for #include files, as many times as needed
-                          (-Idir works too). There is no built-in search path.
-  dreamc --help           show this message
-`
+// Command line of the compiler. Every option it takes is one entry of the OPTIONS
+// table below: the parser looks the arguments up there, and the help text is
+// written from the same table, so an option cannot be taken and left undescribed.
+//
+//   dreamc [file...]              compile the files into a.out
+//   dreamc --ast --check [file]   the tree after type checking, as JSON
+//   dreamc --tokens -E [file]     the tokens after preprocessing
+//   dreamc -S -o out.s [file]     the assembly of one file, written to out.s
 
 // Standard is the revision of C the compiler takes the file to be written in.
 // C11 is the default, and C99 is there for code that must stay within it.
@@ -62,13 +28,14 @@ Mode :: enum {
 }
 
 Options :: struct {
-	mode:  Mode,
+	mode: Mode,
 	// -S and --emit-asm: print the assembly instead of writing an executable.
 	assembly: bool,
 	// --emit-llvm: print the LLVM module instead of writing an executable. Only a
 	// backend that has an intermediate form can do it.
 	emit_llvm: bool,
-	// -o: where the executable goes. Empty means a.out.
+	// -o: where the output goes. Empty means a.out, or the output itself for -S and
+	// --emit-llvm.
 	output: string,
 	// --target: which backend to use. Empty means DEFAULT_TARGET.
 	target: string,
@@ -86,7 +53,201 @@ Options :: struct {
 	// -L: the directories a hosted program's C library and start files are looked
 	// for in, in the order they were given.
 	library_dirs: []string, // allocated with the temp allocator
-	libraries:    [dynamic]string, // where the -L values are collected while parsing
+	// The values of the options that name a directory, collected while parsing in
+	// the order they were given, and turned into the three fields above when
+	// parsing ends.
+	dirs:        [dynamic]string, // the -I values
+	system_dirs: [dynamic]string, // the -isystem values
+	libraries:   [dynamic]string, // the -L values
+}
+
+// Value is how an option takes its value: as the argument after it, attached to
+// it, both ways, or not at all.
+Value :: enum {
+	None,
+	Next,
+	Attached,
+	Next_Or_Attached,
+}
+
+// Option is one thing the command line takes.
+Option :: struct {
+	// names is every spelling the option answers to. The first one is the one the
+	// help shows, and all of them are described.
+	names: []string,
+	value: Value,
+	// metavar is what the help calls the value: FILE, DIR, STD.
+	metavar: string,
+	// missing is what a value that is not there is reported with.
+	missing: string,
+	// about is what the help says the option does.
+	about: string,
+	// apply does what the option says, and returns what is wrong with it, if
+	// anything.
+	apply: proc(options: ^Options, value: string) -> string,
+}
+
+// OPTIONS is the table of the command line, in the order the help lists it.
+OPTIONS := [?]Option{
+	{
+		names = {"-S", "--emit-asm"},
+		about = "print the assembly of the file, and write nothing else",
+		apply = option_assembly,
+	},
+	{
+		names = {"--emit-llvm"},
+		about = "print the LLVM module of the file, which needs --target llvm",
+		apply = option_emit_llvm,
+	},
+	{
+		names = {"-o"},
+		value = .Next,
+		metavar = "FILE",
+		missing = "-o needs a file name",
+		about = "write the output to FILE: the executable, or the text of -S and --emit-llvm",
+		apply = option_output,
+	},
+	{
+		names = {"-E"},
+		about = "work on the preprocessed text, which is what is printed",
+		apply = option_preprocess,
+	},
+	{
+		names = {"--check"},
+		about = "check the file, and print the errors and warnings",
+		apply = option_check,
+	},
+	{
+		names = {"--ast"},
+		about = "print the abstract syntax tree of the file, as JSON",
+		apply = option_ast,
+	},
+	{
+		names = {"--tokens"},
+		about = "print every token of the file",
+		apply = option_tokens,
+	},
+	{
+		names = {"--std="},
+		value = .Attached,
+		metavar = "STD",
+		about = "compile for a standard: c99 or c11 (c11 unless this says otherwise)",
+		apply = option_standard,
+	},
+	{
+		names = {"-I"},
+		value = .Next_Or_Attached,
+		metavar = "DIR",
+		missing = "-I needs a directory",
+		about = "search DIR for #include files before the system ones (-IDIR works too); there is no built-in search path",
+		apply = option_include_dir,
+	},
+	{
+		names = {"-isystem"},
+		value = .Next_Or_Attached,
+		metavar = "DIR",
+		missing = "-isystem needs a directory",
+		about = "search DIR for #include files after the -I ones (-isystemDIR works too)",
+		apply = option_system_include_dir,
+	},
+	{
+		names = {"--target"},
+		value = .Next,
+		metavar = "NAME",
+		missing = "--target needs a target name",
+		about = "build for a target: llvm or x86_64-linux",
+		apply = option_target,
+	},
+	{
+		names = {"--hosted"},
+		about = "the program is hosted, so the C library it is linked against brings the entry point",
+		apply = option_hosted,
+	},
+	{
+		names = {"-L"},
+		value = .Next_Or_Attached,
+		metavar = "DIR",
+		missing = "-L needs a directory",
+		about = "look in DIR for the C library and start files of a hosted program (-LDIR works too)",
+		apply = option_library_dir,
+	},
+	{
+		names = {"--help", "-h"},
+		about = "print this message",
+		apply = option_help,
+	},
+}
+
+// USAGE_SYNOPSIS is what the help says before the options: the shapes of a command
+// line that are worth seeing whole.
+USAGE_SYNOPSIS :: `usage:
+  dreamc [file...]              compile the files into a.out
+  dreamc --ast --check [file]   the tree after type checking, as JSON
+  dreamc --tokens -E [file]     the tokens after preprocessing
+  dreamc -S -o out.s [file]     the assembly of one file, written to out.s
+`
+
+// USAGE_NOTES is what the help says after the options: the rules about the files
+// rather than about one option.
+USAGE_NOTES :: `notes:
+  an argument that ends in .o is linked rather than compiled, which is how a
+  program is joined to a library or to the objects of another language
+`
+
+// usage_text is the help message: the synopsis, one line per option of the table,
+// and the notes. It is written from OPTIONS, so an option is described as soon as
+// it is in the table.
+usage_text :: proc(allocator := context.allocator) -> string {
+	out := strings.builder_make(allocator)
+	defer strings.builder_destroy(&out)
+	strings.write_string(&out, USAGE_SYNOPSIS)
+	strings.write_string(&out, "options:\n")
+	width := 0
+	for &option in OPTIONS {
+		names := option_names(&option)
+		if len(names) > width {
+			width = len(names)
+		}
+		delete(names)
+	}
+	for &option in OPTIONS {
+		names := option_names(&option)
+		defer delete(names)
+		strings.write_string(&out, "  ")
+		strings.write_string(&out, names)
+		// The descriptions start in one column, two spaces after the longest name.
+		for pad := width - len(names) + 2; pad > 0; pad -= 1 {
+			strings.write_byte(&out, ' ')
+		}
+		strings.write_string(&out, option.about)
+		strings.write_byte(&out, '\n')
+	}
+	strings.write_string(&out, USAGE_NOTES)
+	// The builder goes away with this proc, so the text is copied out of it.
+	return strings.clone(strings.to_string(out), allocator)
+}
+
+// option_names is how the help writes an option and the value it takes: -o FILE,
+// --std=STD, -S.
+option_names :: proc(option: ^Option, allocator := context.allocator) -> string {
+	names := strings.builder_make(allocator)
+	defer strings.builder_destroy(&names)
+	for name, i in option.names {
+		if i > 0 {
+			strings.write_string(&names, ", ")
+		}
+		strings.write_string(&names, name)
+	}
+	switch option.value {
+	case .None:
+	case .Next, .Next_Or_Attached:
+		strings.write_string(&names, " ")
+		strings.write_string(&names, option.metavar)
+	case .Attached:
+		strings.write_string(&names, option.metavar)
+	}
+	// The builder goes away with this proc, so the names are copied out of it.
+	return strings.clone(strings.to_string(names), allocator)
 }
 
 // cli_parse reads the arguments after the program name. On a bad command line
@@ -94,26 +255,35 @@ Options :: struct {
 cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	// C11 is the standard unless --std says otherwise.
 	options.standard = .C11
+	options.dirs = make([dynamic]string, context.temp_allocator)
+	options.system_dirs = make([dynamic]string, context.temp_allocator)
+	options.libraries = make([dynamic]string, context.temp_allocator)
 	files := make([dynamic]string, context.temp_allocator)
-	dirs := make([dynamic]string, context.temp_allocator)
-	system_dirs := make([dynamic]string, context.temp_allocator)
 	for i := 0; i < len(args); i += 1 {
-		is_file, arg_error := cli_argument(&options, args, &i, &dirs, &system_dirs)
-		if arg_error != "" {
-			return {}, arg_error
+		option, value, found, match_error := cli_match(args, &i)
+		if match_error != "" {
+			return {}, match_error
 		}
-		if is_file {
+		if !found {
 			// The files are the arguments that are not options, in order.
-			append(&files, args[i])
+			arg := args[i]
+			if len(arg) > 1 && arg[0] == '-' {
+				return {}, "unknown option"
+			}
+			append(&files, arg)
+			continue
+		}
+		if apply_error := option.apply(&options, value); apply_error != "" {
+			return {}, apply_error
 		}
 	}
 	options.files = files[:]
 	options.library_dirs = options.libraries[:]
 	// A header is looked for in the -I directories first and in the -isystem ones
 	// after them, so one list in that order is all the search needs (6.10.2).
-	options.include_dirs = make([]string, len(dirs) + len(system_dirs), context.temp_allocator)
-	copy(options.include_dirs, dirs[:])
-	copy(options.include_dirs[len(dirs):], system_dirs[:])
+	options.include_dirs = make([]string, len(options.dirs) + len(options.system_dirs), context.temp_allocator)
+	copy(options.include_dirs, options.dirs[:])
+	copy(options.include_dirs[len(options.dirs):], options.system_dirs[:])
 	if options.preprocess && options.mode == .Compile {
 		options.mode = .Preprocess
 	}
@@ -123,112 +293,39 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	return options, ""
 }
 
-// cli_argument reads the argument at args[index] and moves the index past
-// whatever the argument takes with it. It returns whether the argument was a
-// file name, and what was wrong with it when something was.
-cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs, system_dirs: ^[dynamic]string) -> (is_file: bool, error: string) {
+// cli_match finds the option the argument at args[index] is, and the value it
+// takes, which moves the index past the argument that holds it. It says whether
+// the argument is an option at all.
+@(private = "file")
+cli_match :: proc(args: []string, index: ^int) -> (option: ^Option, value: string, found: bool, error: string) {
 	arg := args[index^]
-	if handled, problem := cli_directory_argument(arg, args, index, dirs, system_dirs); handled {
-		return false, problem
+	for &entry in OPTIONS {
+		for name in entry.names {
+			if arg == name {
+				if entry.value == .None {
+					return &entry, "", true, ""
+				}
+				taken, value_error := cli_value(args, index, entry.missing)
+				return &entry, taken, true, value_error
+			}
+			// A value can also be written attached to its option: -Idir, --std=c99.
+			if entry.value == .Attached || entry.value == .Next_Or_Attached {
+				if len(arg) > len(name) && arg[:len(name)] == name {
+					return &entry, arg[len(name):], true, ""
+				}
+			}
+		}
 	}
-	if handled, problem := cli_library_argument(arg, args, index, &options.libraries); handled {
-		return false, problem
-	}
-	if handled, problem := cli_setting_argument(options, arg, args, index); handled {
-		return false, problem
-	}
-	if len(arg) > 1 && arg[0] == '-' {
-		return false, cli_option(options, arg)
-	}
-	return true, ""
+	return nil, "", false, ""
 }
 
-// cli_directory_argument takes the options that name a directory to search for
-// headers: -I and -isystem, each with its value beside it or attached to it.
-@(private = "file")
-cli_directory_argument :: proc(arg: string, args: []string, index: ^int, dirs, system_dirs: ^[dynamic]string) -> (handled: bool, error: string) {
-	if arg == "-I" {
-		directory, value_error := cli_value(args, index, "-I needs a directory")
-		if value_error != "" {
-			return true, value_error
-		}
-		append(dirs, directory)
-		return true, ""
+// cli_value is the value an option takes from the argument after it.
+cli_value :: proc(args: []string, index: ^int, missing: string) -> (value: string, error: string) {
+	index^ += 1
+	if index^ >= len(args) {
+		return "", missing
 	}
-	if len(arg) > 2 && arg[:2] == "-I" {
-		append(dirs, arg[2:])
-		return true, ""
-	}
-	// -isystem names a directory of headers the implementation provides: it is
-	// searched after the -I ones.
-	if arg == "-isystem" {
-		directory, value_error := cli_value(args, index, "-isystem needs a directory")
-		if value_error != "" {
-			return true, value_error
-		}
-		append(system_dirs, directory)
-		return true, ""
-	}
-	if len(arg) > len("-isystem") && arg[:len("-isystem")] == "-isystem" {
-		append(system_dirs, arg[len("-isystem"):])
-		return true, ""
-	}
-	return false, ""
-}
-
-// cli_library_argument takes -L, the directory a hosted program's C library and
-// start files are looked for in. It is read apart from the header directories
-// because it names something to link against and not something to include.
-@(private = "file")
-cli_library_argument :: proc(arg: string, args: []string, index: ^int, libraries: ^[dynamic]string) -> (handled: bool, error: string) {
-	if arg == "-L" {
-		directory, value_error := cli_value(args, index, "-L needs a directory")
-		if value_error != "" {
-			return true, value_error
-		}
-		append(libraries, directory)
-		return true, ""
-	}
-	if len(arg) > 2 && arg[:2] == "-L" {
-		append(libraries, arg[2:])
-		return true, ""
-	}
-	return false, ""
-}
-
-// cli_setting_argument takes the options that set one thing about a run: where the
-// output goes, which target it is for and which standard it is written in.
-@(private = "file")
-cli_setting_argument :: proc(options: ^Options, arg: string, args: []string, index: ^int) -> (handled: bool, error: string) {
-	if arg == "-o" {
-		output, value_error := cli_value(args, index, "-o needs a file name")
-		if value_error != "" {
-			return true, value_error
-		}
-		options.output = output
-		return true, ""
-	}
-	if arg == "--hosted" {
-		options.hosted = true
-		return true, ""
-	}
-	if arg == "--target" {
-		target, value_error := cli_value(args, index, "--target needs a target name")
-		if value_error != "" {
-			return true, value_error
-		}
-		options.target = target
-		return true, ""
-	}
-	if len(arg) > len("--std=") && arg[:len("--std=")] == "--std=" {
-		standard, standard_error := cli_standard(arg[len("--std="):])
-		if standard_error != "" {
-			return true, standard_error
-		}
-		options.standard = standard
-		return true, ""
-	}
-	return false, ""
+	return args[index^], ""
 }
 
 // cli_standard reads the name of a standard.
@@ -242,55 +339,111 @@ cli_standard :: proc(name: string) -> (standard: Standard, error: string) {
 	return .C11, "--std takes c99 or c11"
 }
 
-// cli_value is the value an option takes from the argument after it.
-cli_value :: proc(args: []string, index: ^int, missing: string) -> (value: string, error: string) {
-	index^ += 1
-	if index^ >= len(args) {
-		return "", missing
-	}
-	return args[index^], ""
+// option_assembly is -S and --emit-asm: the assembly of the program, printed and
+// nothing else.
+option_assembly :: proc(options: ^Options, _: string) -> string {
+	options.assembly = true
+	return ""
 }
 
-// cli_option reads one option that takes no value.
-cli_option :: proc(options: ^Options, arg: string) -> string {
-	switch arg {
-	case "-S", "--emit-asm":
-		// --emit-asm is -S under the name that says what it does: the assembly of
-		// the program, printed and nothing else.
-		options.assembly = true
-	case "--emit-llvm":
-		options.emit_llvm = true
-	case "--tokens":
-		if options.mode != .Compile {
-			return "--tokens can only be given once"
-		}
-		options.mode = .Tokens
-	case "--check":
-		if options.check {
-			return "--check can only be given once"
-		}
-		options.check = true
-		if options.mode == .Compile {
-			options.mode = .Check
-		}
-	case "-E":
-		if options.preprocess {
-			return "-E can only be given once"
-		}
-		options.preprocess = true
-	case "--ast":
-		if options.mode == .Ast {
-			return "--ast can only be given once"
-		}
-		if options.mode != .Compile && options.mode != .Check {
-			return "--ast cannot be combined with another mode"
-		}
-		options.mode = .Ast
-	case "--help", "-h":
-		options.mode = .Help
-	case:
-		return "unknown option"
+// option_emit_llvm is --emit-llvm: the module of the program, printed and nothing
+// else.
+option_emit_llvm :: proc(options: ^Options, _: string) -> string {
+	options.emit_llvm = true
+	return ""
+}
+
+// option_output is -o.
+option_output :: proc(options: ^Options, value: string) -> string {
+	options.output = value
+	return ""
+}
+
+// option_preprocess is -E.
+option_preprocess :: proc(options: ^Options, _: string) -> string {
+	if options.preprocess {
+		return "-E can only be given once"
 	}
+	options.preprocess = true
+	return ""
+}
+
+// option_check is --check.
+option_check :: proc(options: ^Options, _: string) -> string {
+	if options.check {
+		return "--check can only be given once"
+	}
+	options.check = true
+	if options.mode == .Compile {
+		options.mode = .Check
+	}
+	return ""
+}
+
+// option_ast is --ast.
+option_ast :: proc(options: ^Options, _: string) -> string {
+	if options.mode == .Ast {
+		return "--ast can only be given once"
+	}
+	if options.mode != .Compile && options.mode != .Check {
+		return "--ast cannot be combined with another mode"
+	}
+	options.mode = .Ast
+	return ""
+}
+
+// option_tokens is --tokens.
+option_tokens :: proc(options: ^Options, _: string) -> string {
+	if options.mode != .Compile {
+		return "--tokens can only be given once"
+	}
+	options.mode = .Tokens
+	return ""
+}
+
+// option_standard is --std=.
+option_standard :: proc(options: ^Options, value: string) -> string {
+	standard, standard_error := cli_standard(value)
+	if standard_error != "" {
+		return standard_error
+	}
+	options.standard = standard
+	return ""
+}
+
+// option_include_dir is -I.
+option_include_dir :: proc(options: ^Options, value: string) -> string {
+	append(&options.dirs, value)
+	return ""
+}
+
+// option_system_include_dir is -isystem.
+option_system_include_dir :: proc(options: ^Options, value: string) -> string {
+	append(&options.system_dirs, value)
+	return ""
+}
+
+// option_target is --target.
+option_target :: proc(options: ^Options, value: string) -> string {
+	options.target = value
+	return ""
+}
+
+// option_hosted is --hosted.
+option_hosted :: proc(options: ^Options, _: string) -> string {
+	options.hosted = true
+	return ""
+}
+
+// option_library_dir is -L.
+option_library_dir :: proc(options: ^Options, value: string) -> string {
+	append(&options.libraries, value)
+	return ""
+}
+
+// option_help is --help and -h.
+option_help :: proc(options: ^Options, _: string) -> string {
+	options.mode = .Help
 	return ""
 }
 

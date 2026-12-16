@@ -28,17 +28,13 @@ HEADERS :: [?]Header {
 	{"stdarg.h", `#ifndef __STDARG_H
 #define __STDARG_H
 
-/* The System V x86-64 va_list: where the next integer argument and the next
-   floating point argument are in the register save area, where the arguments
-   that did not fit in registers begin, and that save area itself. */
-typedef struct __va_list_tag {
-	unsigned int gp_offset;
-	unsigned int fp_offset;
-	void *overflow_arg_area;
-	void *reg_save_area;
-} __va_list_tag;
-
-typedef __va_list_tag va_list[1];
+/* The System V x86-64 va_list: an array of one struct __va_list_tag, which is
+   where the next integer argument and the next floating point argument are in the
+   register save area, where the arguments that did not fit in registers begin, and
+   that save area itself. The compiler provides the type itself, as the builtin
+   __builtin_va_list, so a system header that names the builtin and this header
+   agree on one type. */
+typedef __builtin_va_list va_list;
 
 #define va_start(ap, last) __builtin_va_start(ap, last)
 #define va_arg(ap, type) __builtin_va_arg(ap, type)

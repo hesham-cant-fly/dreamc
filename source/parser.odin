@@ -47,6 +47,10 @@ parser_init :: proc(p: ^Parser, pp: ^Preprocessor, ast: ^Ast, standard: Standard
 	p.diags = pp.diags
 	p.scopes = make([dynamic]map[StringId]bool)
 	parser_push_scope(p)
+	// __builtin_va_list is a type name before any declaration has been read, so the
+	// parser has to know it: a system header writes "typedef __builtin_va_list
+	// va_list;", which is a typedef of a typedef name (6.7.8).
+	parser_declare_typedef(p, pool_intern_string(p.pool, "__builtin_va_list"))
 	p.tok = pp_next(pp)
 	p.prev = p.tok
 }

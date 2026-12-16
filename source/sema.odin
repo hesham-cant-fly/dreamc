@@ -119,6 +119,7 @@ sema_init :: proc(s: ^Sema, ast: ^Ast, pool: ^Pool, diags: ^Diagnostics) {
 	s.vla_marks = make([dynamic]int)
 	s.function = NO_SYMBOL
 	sema_push_scope(s)
+	sema_declare_builtin_types(s)
 }
 
 sema_destroy :: proc(s: ^Sema) {

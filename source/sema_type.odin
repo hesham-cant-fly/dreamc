@@ -49,6 +49,49 @@ sema_type_spec :: proc(s: ^Sema, id: NodeId) -> TypeId {
 	return TYPE_NONE
 }
 
+// sema_declare_builtin_types gives the program the type names a compiler may
+// provide before any header is read. __builtin_va_list is the System V x86-64
+// va_list: an array of one struct __va_list_tag, holding where the next integer
+// and the next floating point argument are in the register save area, where the
+// arguments that did not fit in registers begin, and that save area itself
+// (3.5.7). A system header names that builtin, as musl's bits/alltypes.h does, and
+// lands on the type the backend already reads, so the freestanding <stdarg.h> is a
+// typedef of it rather than a second copy of the struct.
+sema_declare_builtin_types :: proc(s: ^Sema) {
+	types := &s.pool.types
+	tag := pool_intern_string(s.pool, "__va_list_tag")
+	record := types_add_record(types, .Struct, tag)
+	types_complete_record(
+		types,
+		record,
+		[]RecordField {
+			{name = pool_intern_string(s.pool, "gp_offset"), type = TYPE_UINT, bit_width = -1},
+			{name = pool_intern_string(s.pool, "fp_offset"), type = TYPE_UINT, bit_width = -1},
+			{
+				name = pool_intern_string(s.pool, "overflow_arg_area"),
+				type = types_add_pointer(types, TYPE_VOID),
+				bit_width = -1,
+			},
+			{
+				name = pool_intern_string(s.pool, "reg_save_area"),
+				type = types_add_pointer(types, TYPE_VOID),
+				bit_width = -1,
+			},
+		},
+	)
+	// The tag names the same type, as it does for the compiler this one is
+	// measured against: "struct __va_list_tag" and __builtin_va_list are one type.
+	s.tags[tag] = record
+	sema_define(
+		s,
+		Symbol {
+			name = pool_intern_string(s.pool, "__builtin_va_list"),
+			kind = .Typedef,
+			type = types_add_array(types, record, 1),
+		},
+	)
+}
+
 sema_typedef_type :: proc(s: ^Sema, id: NodeId, name: TypedefName) -> TypeId {
 	symbol := sema_lookup(s, pool_intern_string(s.pool, name.name))
 	if symbol == NO_SYMBOL || s.symbols[symbol].kind != .Typedef {

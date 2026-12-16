@@ -207,7 +207,7 @@ sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
 	// A call may be one of the builtins that stand for something simpler, and the
 	// checker is what lowers it: an array bound is worked out before the expression
 	// in it has been checked, so the lowering has to happen here (6.6).
-	if _, is_call := s.ast.nodes[node].data.(CallExpr); is_call {
+	if _, is_call := s.ast.nodes[node].data.(CallExpr); is_call && s.ast.nodes[node].type == TYPE_NONE {
 		_ = sema_expr(s, node)
 	}
 	#partial switch data in s.ast.nodes[node].data {
@@ -264,8 +264,12 @@ sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
 		// The operand is checked here, since a constant expression is worked out
 		// before the statement around it is: "sizeof(x)" of an object has to know
 		// the type of x (6.5.3.4). The type is the one the operand has on its own,
-		// not the pointer an array would become.
-		type_id := sema_expr(s, data.operand)
+		// not the pointer an array would become. Only an operand that has no type
+		// yet is checked: a pass that runs after checking, such as code generation
+		// asking whether an array bound is a constant, asks the same question with
+		// no scope left to answer it, and a name in the operand would then be
+		// reported as undeclared.
+		type_id := sema_checked_type(s, data.operand)
 		if type_id == TYPE_NONE {
 			return 0, false
 		}

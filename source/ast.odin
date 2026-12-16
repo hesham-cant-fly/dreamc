@@ -171,6 +171,11 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// __builtin_offsetof ( type-name , member-designator ), which <stddef.h>
+	// writes offsetof in terms of. The designator names a member by walking into
+	// fields and elements, so it is not an expression the checker could type: it is
+	// worked out from the layout of the type (7.17).
+	OffsetOfExpr,
 }
 
 // ---------------------------------------------------------------------------
@@ -614,6 +619,13 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// __builtin_offsetof ( type-name , member-designator ): the distance in bytes from
+// the start of the type to the member the designator names.
+OffsetOfExpr :: struct {
+	type:       NodeId, // TypeName
+	designator: Expr, // a name, then the fields and elements after it
+}
+
 // _Alignof ( type-name )
 AlignofExpr :: struct {
 	type: NodeId, // TypeName
@@ -910,6 +922,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_offsetof_expr :: proc(ast: ^Ast, span: Span, type_name: NodeId, designator: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, OffsetOfExpr{type = type_name, designator = designator}, type_id)
 }
 
 ast_add_sizeof_expr :: proc(ast: ^Ast, span: Span, operand: Expr, type_id := TYPE_NONE) -> NodeId {

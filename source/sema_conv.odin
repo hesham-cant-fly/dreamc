@@ -248,6 +248,16 @@ sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
 		return sema_constant(s, cond != 0 ? data.then_expr : data.else_expr)
 	case CastExpr:
 		return sema_constant_cast(s, data)
+	case OffsetOfExpr:
+		// An offset is a constant of the layout, so it is worked out here too: a
+		// static initializer asks for its value without walking the expression
+		// again (6.6).
+		offset, offset_ok := offsetof_value(s, node, data)
+		if !offset_ok {
+			return 0, false
+		}
+		s.ast.nodes[node].data = NodeData(IntLiteral{value = offset, base = .Decimal, suffix = .None})
+		return i64(offset), true
 	case SizeofTypeExpr:
 		return i64(type_size(&s.pool.types, sema_type_name_type(s, data.type))), true
 	case SizeofExpr:
@@ -607,7 +617,7 @@ sema_constant_initializer :: proc(s: ^Sema, init: NodeId) -> bool {
 		return true
 	}
 	#partial switch data in s.ast.nodes[init].data {
-	case IntLiteral, CharLiteral, FloatLiteral, StringLiteral, SizeofExpr, SizeofTypeExpr, AlignofExpr:
+	case IntLiteral, CharLiteral, FloatLiteral, StringLiteral, SizeofExpr, SizeofTypeExpr, AlignofExpr, OffsetOfExpr:
 		return true
 	case InitList:
 		for __index in 0 ..< (data.items).count {

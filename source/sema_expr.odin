@@ -72,6 +72,8 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 	case VaEndExpr:
 		sema_expr(s, data.ap)
 		return TYPE_VOID
+	case OffsetOfExpr:
+		return sema_offsetof_expr(s, node, data)
 	case VaArgExpr:
 		sema_expr(s, data.ap)
 		return sema_type_name_type(s, data.type)
@@ -118,6 +120,104 @@ sema_sizeof_type_expr :: proc(s: ^Sema, node: NodeId, expression: SizeofTypeExpr
 		sema_error(s, node, "sizeof of an incomplete type %s", type_string(s, type_id))
 	}
 	return TYPE_ULONG
+}
+
+// sema_offsetof_expr is the offset of a member, which is a constant of the layout:
+// the node becomes the number it stands for, so everything after this sees an
+// integer constant expression (6.6, 7.17).
+@(private = "file")
+sema_offsetof_expr :: proc(s: ^Sema, node: NodeId, expression: OffsetOfExpr) -> TypeId {
+	offset, ok := offsetof_value(s, node, expression)
+	if !ok {
+		return TYPE_ULONG
+	}
+	s.ast.nodes[node].data = NodeData(IntLiteral{value = offset, base = .Decimal, suffix = .None})
+	return TYPE_ULONG
+}
+
+// offsetof_value is the distance in bytes from the start of a type to the member a
+// designator names.
+offsetof_value :: proc(s: ^Sema, node: NodeId, expression: OffsetOfExpr) -> (offset: u64, ok: bool) {
+	type_id := sema_type_name_type(s, expression.type)
+	offset, _, ok = offsetof_walk(s, node, type_id, expression.designator)
+	return offset, ok
+}
+
+// offsetof_walk adds up the fields and elements a designator names, and gives the
+// type the walk ends in.
+@(private = "file")
+offsetof_walk :: proc(s: ^Sema, node: NodeId, type_id: TypeId, designator: NodeId) -> (offset: u64, type: TypeId, ok: bool) {
+	#partial switch data in s.ast.nodes[designator].data {
+	case IdentExpr:
+		return offsetof_field(s, node, type_id, data.name)
+	case MemberExpr:
+		if data.is_arrow {
+			sema_error(s, node, "__builtin_offsetof reaches a member with '.', not '->'")
+			return 0, TYPE_NONE, false
+		}
+		base, base_type, base_ok := offsetof_walk(s, node, type_id, data.object)
+		if !base_ok {
+			return 0, TYPE_NONE, false
+		}
+		field, field_type, field_ok := offsetof_field(s, node, base_type, data.name)
+		return base + field, field_type, field_ok
+	case IndexExpr:
+		base, base_type, base_ok := offsetof_walk(s, node, type_id, data.array)
+		if !base_ok {
+			return 0, TYPE_NONE, false
+		}
+		return offsetof_element(s, node, base, base_type, data.index)
+	}
+	sema_error(s, node, "__builtin_offsetof takes a member name")
+	return 0, TYPE_NONE, false
+}
+
+// offsetof_field is the distance to one member of a record, and the type it has.
+@(private = "file")
+offsetof_field :: proc(s: ^Sema, node: NodeId, type_id: TypeId, name: string) -> (offset: u64, type: TypeId, ok: bool) {
+	types := &s.pool.types
+	record, is_record := types_get(types, type_strip_atomic(types, type_id)).data.(RecordType)
+	if !is_record {
+		sema_error(s, node, "__builtin_offsetof walks into %s, which is not a struct or a union", type_string(s, type_id))
+		return 0, TYPE_NONE, false
+	}
+	key := pool_intern_string(s.pool, name)
+	field, found := record_member(types, record, key)
+	if !found {
+		sema_error(s, node, "%s has no member named '%s'", type_string(s, type_id), name)
+		return 0, TYPE_NONE, false
+	}
+	if field.bit_width >= 0 {
+		sema_error(s, node, "the bit-field '%s' has no offset of its own", name)
+		return 0, TYPE_NONE, false
+	}
+	path := make([dynamic]int, context.temp_allocator)
+	defer delete(path)
+	if !record_field_path(types, record, key, &path) {
+		return 0, TYPE_NONE, false
+	}
+	return record_field_offset(types, record, path[:]), field.type, true
+}
+
+// offsetof_element is the distance to one element of an array, and the type it has.
+@(private = "file")
+offsetof_element :: proc(s: ^Sema, node: NodeId, base: u64, type_id: TypeId, index_node: NodeId) -> (offset: u64, type: TypeId, ok: bool) {
+	types := &s.pool.types
+	array, is_array := types_get(types, type_strip_atomic(types, type_id)).data.(ArrayType)
+	if !is_array {
+		sema_error(s, node, "__builtin_offsetof indexes %s, which is not an array", type_string(s, type_id))
+		return 0, TYPE_NONE, false
+	}
+	index, constant := sema_constant(s, index_node)
+	if !constant {
+		sema_error(s, node, "the index in __builtin_offsetof must be a constant")
+		return 0, TYPE_NONE, false
+	}
+	if index < 0 || (array.kind == .Fixed && u64(index) >= array.count) {
+		sema_error(s, node, "the index %d is outside the array", index)
+		return 0, TYPE_NONE, false
+	}
+	return base + u64(index) * type_size(types, array.element), array.element, true
 }
 
 // ---------------------------------------------------------------------------

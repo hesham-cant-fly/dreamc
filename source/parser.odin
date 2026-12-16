@@ -1708,6 +1708,10 @@ parse_postfix_suffixes :: proc(p: ^Parser, start_expr: NodeId) -> NodeId {
 		case .LBracket:
 			expr = parse_index_suffix(p, expr)
 		case .LParen:
+			if builtin := builtin_offsetof_call(p, expr); builtin != NULL_NODE {
+				expr = builtin
+				break
+			}
 			if builtin := builtin_va_call(p, expr); builtin != NULL_NODE {
 				expr = builtin
 				break
@@ -1736,6 +1740,51 @@ parse_index_suffix :: proc(p: ^Parser, array: NodeId) -> NodeId {
 	}
 	span := parser_span(p, start)
 	return parser_node(p, span, IndexExpr{array = array, index = index})
+}
+
+// builtin_offsetof_call reads __builtin_offsetof ( type-name , member-designator ),
+// whose first argument is a type and not an expression. It returns NULL_NODE when
+// the callee is not that builtin.
+builtin_offsetof_call :: proc(p: ^Parser, callee: NodeId) -> NodeId {
+	name, is_name := p.ast.nodes[callee].data.(IdentExpr)
+	if !is_name || name.name != "__builtin_offsetof" {
+		return NULL_NODE
+	}
+	start := ast_span(p.ast, callee)
+	parser_advance(p) // '('
+	type_name := parse_type_name(p)
+	if !parser_expect(p, .Comma) {
+		return NULL_NODE
+	}
+	designator := parse_offsetof_designator(p)
+	if !parser_expect(p, .RParen) {
+		return NULL_NODE
+	}
+	return ast_add_offsetof_expr(p.ast, parser_span(p, start), type_name, designator)
+}
+
+// parse_offsetof_designator reads the member a type name is walked to: a name, then
+// the fields and elements after it, as in "b[2].c".
+@(private = "file")
+parse_offsetof_designator :: proc(p: ^Parser) -> NodeId {
+	start := parser_here(p)
+	name, ok := parser_ident(p)
+	if !ok {
+		return NULL_NODE
+	}
+	designator := parser_node(p, parser_span(p, start), IdentExpr{name = name})
+	for !p.failed {
+		if p.tok.kind == .Dot {
+			designator = parse_member_suffix(p, designator)
+			continue
+		}
+		if p.tok.kind == .LBracket {
+			designator = parse_index_suffix(p, designator)
+			continue
+		}
+		break
+	}
+	return designator
 }
 
 // builtin_va_call reads one of the three <stdarg.h> builtins, whose second

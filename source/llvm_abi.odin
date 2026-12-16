@@ -139,7 +139,7 @@ llvm_abi_argument :: proc(l: ^Llvm, value: llvm.LLVMValueRef, param: LlvmAbiPara
 // of the call.
 llvm_abi_copy :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId, values: ^[dynamic]llvm.LLVMValueRef) {
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("argument"))
+	slot := llvm_slot(l, llvm_type(l, type_id), clone_cstring("argument"))
 	llvm.LLVMBuildStore(l.builder, value, slot)
 	append(values, llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring("")))
 }
@@ -151,7 +151,7 @@ llvm_abi_eightbytes :: proc(l: ^Llvm, value: llvm.LLVMValueRef, param: LlvmAbiPa
 	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
 	byte := llvm.LLVMInt8TypeInContext(l.ctx)
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, param.type_id), clone_cstring("argument"))
+	slot := llvm_slot(l, llvm_type(l, param.type_id), clone_cstring("argument"))
 	llvm.LLVMBuildStore(l.builder, value, slot)
 	for k in 0 ..< param.count {
 		at := [1]llvm.LLVMValueRef{llvm.LLVMConstInt(i64, u64(k * 8), 0)}
@@ -175,7 +175,7 @@ llvm_abi_rebuild :: proc(l: ^Llvm, param: LlvmAbiParam, first: u32) -> llvm.LLVM
 	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
 	byte := llvm.LLVMInt8TypeInContext(l.ctx)
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, param.type_id), clone_cstring("parameter"))
+	slot := llvm_slot(l, llvm_type(l, param.type_id), clone_cstring("parameter"))
 	for k in 0 ..< param.count {
 		at := [1]llvm.LLVMValueRef{llvm.LLVMConstInt(i64, u64(k * 8), 0)}
 		place := llvm.LLVMBuildGEP2(l.builder, byte, slot, raw_data(at[:]), 1, clone_cstring(""))
@@ -255,7 +255,7 @@ llvm_abi_result_value :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmAb
 	// at the front of an object of the C type and the object is read back whole.
 	if result.x87 {
 		pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+		slot := llvm_slot(l, llvm_type(l, type_id), clone_cstring("result"))
 		at := llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring(""))
 		llvm.LLVMBuildStore(l.builder, value, at)
 		return llvm.LLVMBuildLoad2(l.builder, llvm_type(l, type_id), at, clone_cstring(""))
@@ -264,7 +264,7 @@ llvm_abi_result_value :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmAb
 		return value
 	}
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-	slot := llvm.LLVMBuildAlloca(l.builder, result.type, clone_cstring("result"))
+	slot := llvm_slot(l, result.type, clone_cstring("result"))
 	llvm.LLVMBuildStore(l.builder, value, slot)
 	return llvm.LLVMBuildLoad2(l.builder, llvm_type(l, type_id), llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring("")), clone_cstring(""))
 }
@@ -276,7 +276,7 @@ llvm_abi_result_handed :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmA
 	// double, which is what the ABI asks for (3.2.3).
 	if result.x87 {
 		pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
-		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+		slot := llvm_slot(l, llvm_type(l, type_id), clone_cstring("result"))
 		llvm.LLVMBuildStore(l.builder, value, slot)
 		at := llvm.LLVMBuildBitCast(l.builder, slot, pointer, clone_cstring(""))
 		return llvm.LLVMBuildLoad2(l.builder, result.type, at, clone_cstring(""))
@@ -287,7 +287,7 @@ llvm_abi_result_handed :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmA
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
 	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
 	byte := llvm.LLVMInt8TypeInContext(l.ctx)
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+	slot := llvm_slot(l, llvm_type(l, type_id), clone_cstring("result"))
 	llvm.LLVMBuildStore(l.builder, value, slot)
 	made := llvm.LLVMGetUndef(result.type)
 	for k in 0 ..< result.count {
@@ -309,7 +309,7 @@ llvm_abi_result_handed :: proc(l: ^Llvm, value: llvm.LLVMValueRef, result: LlvmA
 llvm_abi_store_result :: proc(l: ^Llvm, value: llvm.LLVMValueRef, type_id: TypeId) {
 	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
 	i64 := llvm.LLVMInt64TypeInContext(l.ctx)
-	source := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result"))
+	source := llvm_slot(l, llvm_type(l, type_id), clone_cstring("result"))
 	llvm.LLVMBuildStore(l.builder, value, source)
 	destination := llvm.LLVMGetParam(l.function, 0)
 	size := u64(type_size(&l.c.pool.types, type_id))

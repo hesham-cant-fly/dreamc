@@ -293,6 +293,7 @@ foreign {
 
 	LLVMAppendBasicBlockInContext :: proc(ctx: LLVMContextRef, function: LLVMValueRef, name: cstring) -> LLVMBasicBlockRef ---
 	LLVMPositionBuilderAtEnd :: proc(builder: LLVMBuilderRef, block: LLVMBasicBlockRef) ---
+	LLVMPositionBuilderBefore :: proc(builder: LLVMBuilderRef, instruction: LLVMValueRef) ---
 	LLVMGetInsertBlock :: proc(builder: LLVMBuilderRef) -> LLVMBasicBlockRef ---
 	LLVMGetBasicBlockTerminator :: proc(block: LLVMBasicBlockRef) -> LLVMValueRef ---
 	LLVMCreateBuilderInContext :: proc(ctx: LLVMContextRef) -> LLVMBuilderRef ---

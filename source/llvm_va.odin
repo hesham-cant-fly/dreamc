@@ -251,7 +251,7 @@ llvm_va_arg_aggregate :: proc(l: ^Llvm, list: llvm.LLVMValueRef, type_id: TypeId
 	if count >= 0 {
 		fits = llvm_va_registers_hold(l, state, gp_bytes, sse_bytes)
 	}
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("va_aggregate"))
+	slot := llvm_slot(l, llvm_type(l, type_id), clone_cstring("va_aggregate"))
 	if count < 0 {
 		llvm_va_copy_whole(l, state, slot, size)
 	} else {

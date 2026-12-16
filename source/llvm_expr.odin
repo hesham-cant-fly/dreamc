@@ -198,7 +198,7 @@ llvm_strlen :: proc(l: ^Llvm, expression: StrlenExpr) -> llvm.LLVMValueRef {
 	word := llvm_type(l, TYPE_ULONG)
 	byte := llvm.LLVMInt8TypeInContext(l.ctx)
 	pointer := llvm_value(l, expression.string)
-	count := llvm.LLVMBuildAlloca(l.builder, word, "strlen.count")
+	count := llvm_slot(l, word, "strlen.count")
 	llvm.LLVMBuildStore(l.builder, llvm.LLVMConstInt(word, 0, 0), count)
 	loop := llvm_new_block(l, "strlen.loop")
 	done := llvm_new_block(l, "strlen.done")
@@ -317,7 +317,7 @@ llvm_spill :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 // llvm_temporary makes a slot for a value that has to live in memory, like the
 // result of a call that hands back an aggregate.
 llvm_temporary :: proc(l: ^Llvm, type_id: TypeId) -> llvm.LLVMValueRef {
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "temp")
+	slot := llvm_slot(l, llvm_type(l, type_id), "temp")
 	return slot
 }
 

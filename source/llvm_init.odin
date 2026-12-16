@@ -38,7 +38,7 @@ llvm_local_declaration :: proc(l: ^Llvm, declaration: Declaration) {
 			// is already a global of the module (6.2.2p4).
 			continue
 		}
-		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
+		slot := llvm_slot(l, llvm_type(l, type_id), "")
 		llvm.LLVMSetAlignment(slot, u32(max(llvm_alignment(l, symbol, type_id), 1)))
 		l.values[symbol] = slot
 		if init_declarator.init == NULL_NODE {
@@ -83,7 +83,7 @@ llvm_compound_literal :: proc(l: ^Llvm, node: NodeId, literal: CompoundLiteral) 
 	if type_id == TYPE_NONE {
 		type_id = sema_type_name_type(l.c.sema, literal.type)
 	}
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "literal")
+	slot := llvm_slot(l, llvm_type(l, type_id), "literal")
 	llvm_initialize(l, slot, type_id, literal.init)
 	return slot
 }

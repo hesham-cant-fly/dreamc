@@ -14,6 +14,35 @@ import "llvm"
 // for a loop, a switch instruction for a switch, and a block per label for a
 // goto.
 
+// llvm_slot makes a slot for a fixed size temporary, in the entry block of the
+// function being built. A slot made where the temporary is used would be made
+// again on every pass through a loop, and the room it takes from the stack is
+// only given back when the function returns, so a loop would run the stack out.
+// The builder goes back to where it was once the slot is made.
+llvm_slot :: proc(l: ^Llvm, ty: llvm.LLVMTypeRef, name: cstring) -> llvm.LLVMValueRef {
+	resume_at := llvm.LLVMGetInsertBlock(l.builder)
+	in_function := l.entry != nil
+	if in_function {
+		// The slot goes in front of the first thing the entry block does, and in
+		// front of its terminator when the block already ends.
+		if l.alloca_mark != nil {
+			llvm.LLVMPositionBuilderBefore(l.builder, l.alloca_mark)
+		} else if terminator := llvm.LLVMGetBasicBlockTerminator(l.entry); terminator != nil {
+			llvm.LLVMPositionBuilderBefore(l.builder, terminator)
+		} else {
+			llvm.LLVMPositionBuilderAtEnd(l.builder, l.entry)
+		}
+	}
+	slot := llvm.LLVMBuildAlloca(l.builder, ty, name)
+	if in_function && l.alloca_mark == nil {
+		l.alloca_mark = slot
+	}
+	if in_function {
+		llvm.LLVMPositionBuilderAtEnd(l.builder, resume_at)
+	}
+	return slot
+}
+
 // llvm_function builds one function definition: its slots, its parameters and
 // its body.
 llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
@@ -47,6 +76,8 @@ llvm_function :: proc(l: ^Llvm, node: NodeId, function: FunctionDef) {
 	// the body is built in comes first and the block a return jumps to after it.
 	entry := llvm.LLVMAppendBasicBlockInContext(l.ctx, made, "entry")
 	l.return_block = llvm.LLVMAppendBasicBlockInContext(l.ctx, made, "return")
+	l.entry = entry
+	l.alloca_mark = nil
 	llvm.LLVMPositionBuilderAtEnd(l.builder, entry)
 	declarators: [dynamic]NodeId
 	defer delete(declarators)
@@ -186,7 +217,7 @@ llvm_parameters :: proc(l: ^Llvm, declarators: []NodeId, old_style: bool) {
 				continue
 			}
 		}
-		slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "")
+		slot := llvm_slot(l, llvm_type(l, type_id), "")
 		// An old style parameter arrives as the type its argument was promoted to,
 		// and is converted to the type the parameter was declared with (6.5.2.2).
 		value := llvm.LLVMGetParam(l.function, at)

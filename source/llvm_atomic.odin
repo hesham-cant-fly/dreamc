@@ -39,7 +39,7 @@ llvm_atomic_compound :: proc(l: ^Llvm, expression: AssignExpr, target_type: Type
 llvm_atomic_retry :: proc(l: ^Llvm, address: llvm.LLVMValueRef, right: llvm.LLVMValueRef, op: AssignOp, type_id: TypeId) -> llvm.LLVMValueRef {
 	types := &l.c.pool.types
 	element := llvm_type(l, type_id)
-	slot := llvm.LLVMBuildAlloca(l.builder, element, "atomic")
+	slot := llvm_slot(l, element, "atomic")
 	llvm.LLVMBuildStore(l.builder, llvm.LLVMBuildLoad2(l.builder, element, address, ""), slot)
 	loop := llvm_new_block(l, "atomic.loop")
 	done := llvm_new_block(l, "atomic.done")

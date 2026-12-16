@@ -26,7 +26,7 @@ llvm_call :: proc(l: ^Llvm, node: NodeId, expression: CallExpr) -> llvm.LLVMValu
 	if result.memory {
 		// The object the result goes into is the first argument, and the call itself
 		// hands nothing back (3.2.3).
-		pointer = llvm.LLVMBuildBitCast(l.builder, llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), clone_cstring("result")), llvm.LLVMPointerTypeInContext(l.ctx, 0), clone_cstring(""))
+		pointer = llvm.LLVMBuildBitCast(l.builder, llvm_slot(l, llvm_type(l, type_id), clone_cstring("result")), llvm.LLVMPointerTypeInContext(l.ctx, 0), clone_cstring(""))
 		inject_at(&values, 0, pointer)
 		for &copy in copies {
 			copy.index += 1

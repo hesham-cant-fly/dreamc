@@ -140,7 +140,7 @@ llvm_conditional :: proc(l: ^Llvm, node: NodeId, expression: CondExpr) -> llvm.L
 		llvm.LLVMPositionBuilderAtEnd(l.builder, after)
 		return nil
 	}
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, type_id), "conditional")
+	slot := llvm_slot(l, llvm_type(l, type_id), "conditional")
 	then_block := llvm_new_block(l, "cond.then")
 	else_block := llvm_new_block(l, "cond.else")
 	after := llvm_new_block(l, "cond.end")

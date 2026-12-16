@@ -41,6 +41,11 @@ Llvm :: struct {
 	// The function being built, and the block its return goes to.
 	function: llvm.LLVMValueRef,
 	return_block: llvm.LLVMBasicBlockRef,
+	// The entry block of the function being built, which every slot a temporary
+	// needs is made in, and the first instruction of it: a slot made where the
+	// temporary is used would be made again on every pass through a loop.
+	entry:       llvm.LLVMBasicBlockRef,
+	alloca_mark: llvm.LLVMValueRef,
 	// What break and continue branch to, innermost last.
 	breaks:    [dynamic]llvm.LLVMBasicBlockRef,
 	continues: [dynamic]llvm.LLVMBasicBlockRef,

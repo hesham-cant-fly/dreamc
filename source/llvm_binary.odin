@@ -214,7 +214,7 @@ llvm_float_predicate :: proc(op: BinaryOp) -> llvm.LLVMRealPredicate {
 
 // llvm_logical builds && and ||, which stop as soon as the answer is known.
 llvm_logical :: proc(l: ^Llvm, expression: BinaryExpr, is_or: bool) -> llvm.LLVMValueRef {
-	slot := llvm.LLVMBuildAlloca(l.builder, llvm_type(l, TYPE_BOOL), "logical")
+	slot := llvm_slot(l, llvm_type(l, TYPE_BOOL), "logical")
 	right_block := llvm_new_block(l, is_or ? "or.right" : "and.right")
 	true_block := llvm_new_block(l, is_or ? "or.true" : "and.true")
 	false_block := llvm_new_block(l, is_or ? "or.false" : "and.false")

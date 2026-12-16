@@ -1574,6 +1574,24 @@ x86_initializer :: proc(f: ^X86, init: NodeId, type_id: TypeId, symbol: SymbolId
 		x86_init_object_list(f, init_list, type_id, symbol)
 		return
 	}
+	// A complex object starting from a complex value of another kind has its halves
+	// converted rather than copied, which is what an assignment of the two does
+	// (6.3.1.5).
+	if x86_is_complex(&f.c.pool.types, type_id) {
+		value_type := f.c.ast.nodes[init].type
+		if x86_is_complex(&f.c.pool.types, value_type) &&
+		   x86_complex_half(&f.c.pool.types, value_type) != x86_complex_half(&f.c.pool.types, type_id) {
+			x86_local_address(f, symbol, "%rdi")
+			x86_emit(f, "pushq %%rdi")
+			x86_complex_convert(f, init, init, value_type, type_id)
+			x86_emit(f, "movq %%rax, %%rsi")
+			x86_emit(f, "popq %%rdi")
+			x86_emit(f, "movq %%rdi, %%rax")
+			x86_emit(f, "movq $%d, %%rcx", type_size(&f.c.pool.types, type_id))
+			x86_emit(f, "rep movsb")
+			return
+		}
+	}
 	if x86_by_value_size(f, type_id) > 0 {
 		x86_init_object_copy(f, init, type_id, symbol)
 		return

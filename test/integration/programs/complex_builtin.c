@@ -14,5 +14,13 @@ int main(void) {
 	float _Complex small = __builtin_complex(1.5f, -2.5f);
 	total += (int)(double)small;
 	total += (int)(double)(small * __builtin_complex(0.0f, -1.0f));
+	// A float complex object starting from a double complex value has its halves
+	// converted, not copied (6.3.1.5): <complex.h> builds a double complex whatever
+	// the arguments of CMPLX are, so this conversion is on the way to every float
+	// complex object a header makes.
+	double _Complex wide = __builtin_complex(1.5, -2.5);
+	float _Complex narrow = wide;
+	total += (int)(double)narrow;
+	total += (int)(double)(narrow * __builtin_complex(0.0f, -1.0f));
 	return total % 251;
 }

@@ -331,3 +331,84 @@ test_float_constant_out_of_range_in_hex_is_infinity :: proc(t: ^testing.T) {
 	defer delete(report)
 	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)
 }
+
+// LITERALS_PROGRAM uses several string literals and floating point constants, so
+// the data section of its assembly has an order to get right.
+LITERALS_PROGRAM :: `
+int printf(const char *, ...);
+
+double half(double x) {
+	return x * 0.5;
+}
+
+int main(void) {
+	printf("alpha\n");
+	printf("beta\n");
+	printf("gamma\n");
+	printf("%f %f\n", half(4.0), 2.25);
+	return 0;
+}
+`
+
+// rodata_labels is the labels the data section of an assembly file lists, in the
+// order it lists them.
+rodata_labels :: proc(assembly: string) -> (labels: [dynamic]string) {
+	start := strings.index(assembly, ".section .rodata")
+	if start < 0 {
+		return
+	}
+	section := assembly[start:]
+	for i := 0; i < len(section); i += 1 {
+		if section[i] != '.' || i + 1 >= len(section) || section[i + 1] != 'L' {
+			continue
+		}
+		end := i
+		for end < len(section) && section[end] != ':' {
+			end += 1
+		}
+		append(&labels, section[i:end])
+		i = end
+	}
+	return
+}
+
+// label_number is the number in a label: 3 for .Lstr3.
+label_number :: proc(label: string) -> (number: int) {
+	for i := len(label) - 1; i >= 0 && label[i] >= '0' && label[i] <= '9'; i -= 1 {
+		number = number * 10 + int(label[i] - '0')
+	}
+	return
+}
+
+// The data section lists the literals in the order the program first used them,
+// which is the order their labels were numbered in. The order once came from a map
+// read in no order at all, so the same file gave different bytes every run.
+@(test)
+test_data_section_is_in_order :: proc(t: ^testing.T) {
+	assembly, ok := compile_program("strings.c", LITERALS_PROGRAM)
+	defer delete(assembly)
+	testing.expect(t, ok)
+	labels := rodata_labels(assembly)
+	defer delete(labels)
+	testing.expect(t, len(labels) > 1)
+	// The constants come first and then the strings, each in the order the program
+	// first used them, which is the order their labels were numbered in.
+	seen_string := false
+	previous := 0
+	for label in labels {
+		is_string := strings.has_prefix(label, ".Lstr")
+		if is_string && !seen_string {
+			seen_string = true
+			previous = 0
+		}
+		testing.expectf(t, is_string == seen_string, "the data section mixes constants and strings")
+		number := label_number(label)
+		testing.expectf(t, number > previous, "the data section lists %s out of order", label)
+		previous = number
+	}
+	// And the same file gives the same bytes again.
+	again, again_ok := compile_program("strings.c", LITERALS_PROGRAM)
+	defer delete(again)
+	testing.expect(t, again_ok)
+	testing.expectf(t, again == assembly, "the same file gave two different assemblies")
+}

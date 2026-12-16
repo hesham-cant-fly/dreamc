@@ -106,6 +106,11 @@ Codegen :: struct {
 	// The floating point constants of the file, by their bits, so a constant is
 	// written once.
 	float_labels: map[u64]string,
+	// The same literals and constants in the order they were first used, which is
+	// the order the data section lists them in. A map is read in no order at all,
+	// so the order is kept here: the same file must give the same bytes every run.
+	string_order: [dynamic]string,
+	float_order:  [dynamic]u64,
 	// The functions and global variables of the file, by name, with the label
 	// they are known by.
 	functions: map[string]bool,
@@ -139,11 +144,15 @@ codegen_run :: proc(
 		hosted        = hosted,
 		string_labels = make(map[string]string),
 		float_labels  = make(map[u64]string),
+		string_order  = make([dynamic]string),
+		float_order   = make([dynamic]u64),
 		functions     = make(map[string]bool),
 		globals       = make(map[string]bool),
 	}
 	defer delete(c.string_labels)
 	defer delete(c.float_labels)
+	defer delete(c.string_order)
+	defer delete(c.float_order)
 	defer delete(c.functions)
 	defer delete(c.globals)
 	codegen_collect_symbols(&c)
@@ -197,6 +206,8 @@ codegen_make :: proc(ast: ^Ast, pool: ^Pool, diags: ^Diagnostics, sema: ^Sema, t
 		hosted        = hosted,
 		string_labels = make(map[string]string),
 		float_labels  = make(map[u64]string),
+		string_order  = make([dynamic]string),
+		float_order   = make([dynamic]u64),
 		functions     = make(map[string]bool),
 		globals       = make(map[string]bool),
 	}
@@ -206,6 +217,8 @@ codegen_make :: proc(ast: ^Ast, pool: ^Pool, diags: ^Diagnostics, sema: ^Sema, t
 codegen_destroy :: proc(c: ^Codegen) {
 	delete(c.string_labels)
 	delete(c.float_labels)
+	delete(c.string_order)
+	delete(c.float_order)
 	delete(c.functions)
 	delete(c.globals)
 }
@@ -269,6 +282,7 @@ codegen_string_label :: proc(c: ^Codegen, text: string) -> string {
 	}
 	label := codegen_label(c, "str")
 	c.string_labels[text] = label
+	append(&c.string_order, text)
 	return label
 }
 
@@ -281,6 +295,7 @@ codegen_float_label :: proc(c: ^Codegen, value: f64) -> string {
 	}
 	label := codegen_label(c, "float")
 	c.float_labels[bits] = label
+	append(&c.float_order, bits)
 	return label
 }
 

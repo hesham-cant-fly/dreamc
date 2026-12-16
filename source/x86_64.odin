@@ -507,19 +507,21 @@ x86_emit_file :: proc(f: ^X86) {
 	x86_emit_static_locals(f)
 }
 
-// x86_emit_strings writes the string literals the program used.
+// x86_emit_strings writes the string literals and floating point constants the
+// program used, in the order it first used them: the same file gives the same
+// bytes every run.
 @(private = "file")
 x86_emit_strings :: proc(f: ^X86) {
-	if len(f.c.string_labels) == 0 && len(f.c.float_labels) == 0 {
+	if len(f.c.float_order) == 0 && len(f.c.string_order) == 0 {
 		return
 	}
 	strings.write_string(f.b, "\t.section .rodata\n")
-	for bits, label in f.c.float_labels {
-		x86_label_line(f, label)
+	for bits in f.c.float_order {
+		x86_label_line(f, f.c.float_labels[bits])
 		fmt.sbprintf(f.b, "\t.quad 0x%x\n", bits)
 	}
-	for text, label in f.c.string_labels {
-		x86_label_line(f, label)
+	for text in f.c.string_order {
+		x86_label_line(f, f.c.string_labels[text])
 		strings.write_string(f.b, "\t.string \"")
 		x86_escape(f.b, text)
 		strings.write_string(f.b, "\"\n")

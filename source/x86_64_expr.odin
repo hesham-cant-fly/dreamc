@@ -2235,7 +2235,7 @@ x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes:
 	}
 	// An address is not made of bytes: it is recorded where it stands, and written
 	// as a .quad when the object goes out.
-	if label, is_address := x86_global_address(f, init); is_address {
+	if label, is_address := x86_global_address(f, init, type_id); is_address {
 		append(fixups, X86Fixup{at = at, label = label})
 		return
 	}
@@ -2337,7 +2337,8 @@ x86_global_pad :: proc(f: ^X86, written, at: u64) -> u64 {
 // literal. C calls these address constants (6.6); the assembler resolves the
 // symbol, so no number is worked out here.
 @(private = "file")
-x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
+x86_global_address :: proc(f: ^X86, init: NodeId, place: TypeId) -> (label: string, ok: bool) {
+	types := &f.c.pool.types
 	#partial switch data in f.c.ast.nodes[init].data {
 	case UnaryExpr:
 		if data.op == .AddressOf {
@@ -2358,21 +2359,23 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 	case StringLiteral:
 		return codegen_string_label(f.c, data.value), true
 	case ParenExpr:
-		return x86_global_address(f, data.inner)
+		return x86_global_address(f, data.inner, place)
 	case BinaryExpr:
 		return x86_stepped_global_address(f, data)
 	case IntLiteral:
-		// The null pointer constant is an address too (6.3.2.3).
-		if data.value == 0 {
+		// The null pointer constant is an address too (6.3.2.3), but only where a
+		// pointer is what is being written: a zero in an array of int is the integer
+		// zero, and takes the room of an int rather than the room of a pointer.
+		if data.value == 0 && type_is_pointer(types, type_strip_atomic(types, place)) {
 			return "0", true
 		}
 	case CastExpr:
 		// A cast of an address constant to a pointer type is an address constant
 		// too (6.6p9); a cast to an integer type is not one (6.6p6).
-		if !type_is_pointer(&f.c.pool.types, type_strip_atomic(&f.c.pool.types, f.c.ast.nodes[init].type)) {
+		if !type_is_pointer(types, type_strip_atomic(types, f.c.ast.nodes[init].type)) {
 			return "", false
 		}
-		return x86_global_address(f, data.operand)
+		return x86_global_address(f, data.operand, place)
 	}
 	return "", false
 }
@@ -2756,7 +2759,7 @@ x86_alloca :: proc(f: ^X86, expression: AllocaExpr) {
 }
 
 x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
-	if label, is_address := x86_global_address(f, init); is_address {
+	if label, is_address := x86_global_address(f, init, type_id); is_address {
 		fmt.sbprintf(f.b, "\t.quad %s\n", label)
 		return
 	}

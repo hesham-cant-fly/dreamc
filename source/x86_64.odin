@@ -96,6 +96,9 @@ X86 :: struct {
 	// (6.9.2).
 	initialized: map[SymbolId]bool,
 	emitted:     map[SymbolId]bool,
+	// The jump tables of the switches that are dense enough to be one, written out
+	// with the strings at the end of the object.
+	jump_tables: [dynamic]X86JumpTable,
 }
 
 // TlsItem is a thread-local object. The program has one thread, so all of them
@@ -126,6 +129,12 @@ x86_64_emit :: proc(c: ^Codegen) {
 	defer delete(f.breaks)
 	defer delete(f.continues)
 	defer delete(f.case_labels)
+	defer {
+		for table in f.jump_tables {
+			delete(table.targets)
+		}
+		delete(f.jump_tables)
+	}
 	strings.write_string(f.b, "\t.text\n")
 	x86_collect_initialized(&f)
 	x86_collect_tls(&f)
@@ -139,6 +148,7 @@ x86_64_emit :: proc(c: ^Codegen) {
 		x86_emit_thread_locals(&f)
 	}
 	x86_emit_strings(&f)
+	x86_emit_jump_tables(&f)
 	// The object says the stack it runs on needs no permission to be executed, which
 	// is what every object is expected to say: without it the linker marks the whole
 	// program's stack executable, since it cannot tell whether this object needs one.
@@ -473,6 +483,79 @@ x86_emit_static_locals :: proc(f: ^X86) {
 	// What comes next is code again: this is written between the functions and the
 	// startup code.
 	strings_write_line(f.b, "\t.text")
+}
+
+// x86_switch_jump_table writes the jump through a table of case labels when the
+// cases are dense enough for one, and says whether it did. The value is scaled
+// back by the smallest case and looked up, so a switch over the opcodes of a
+// machine, where most values from the first to the last have a case, costs one
+// bounds check and one jump instead of a comparison for each case. A value with
+// no case, and a value outside the table, go where the switch's default goes.
+// gcc chooses a table on the same grounds: a table earns its room when the range
+// it covers is no more than about twice the number of cases in it.
+@(private = "file")
+x86_switch_jump_table :: proc(f: ^X86, cases: ^SwitchCases, end: string) -> bool {
+	if len(cases.entries) < 4 {
+		return false
+	}
+	lo := cases.entries[0].value
+	hi := cases.entries[0].value
+	for entry in cases.entries {
+		lo = min(lo, entry.value)
+		hi = max(hi, entry.value)
+	}
+	range := hi - lo + 1
+	if range > i64(2 * len(cases.entries)) || range > 4096 {
+		return false
+	}
+	fallback := cases.has_default ? cases.default_label : end
+	table := X86JumpTable{
+		label = codegen_label(f.c, "switch.table"),
+		targets = make([]string, int(range)),
+	}
+	for &target in table.targets {
+		target = fallback
+	}
+	for entry in cases.entries {
+		table.targets[int(entry.value - lo)] = entry.label
+	}
+	// The value is moved down by the smallest case; a value below it wraps to a
+	// large unsigned number, so one unsigned comparison catches both ends.
+	if lo >= -2147483648 && lo <= 2147483647 {
+		x86_emit(f, "subq $%d, %%rax", lo)
+	} else {
+		x86_emit(f, "movq $%d, %%rcx", lo)
+		x86_emit(f, "subq %%rcx, %%rax")
+	}
+	x86_emit(f, "cmpq $%d, %%rax", range)
+	x86_emit(f, "jae %s", fallback)
+	x86_emit(f, "leaq %s(%%rip), %%rcx", table.label)
+	x86_emit(f, "jmp *(%%rcx,%%rax,8)")
+	append(&f.jump_tables, table)
+	return true
+}
+
+// X86JumpTable is one table a dense switch jumps through: the label it is written
+// under, and the label of each value from the smallest case to the largest.
+X86JumpTable :: struct {
+	label:   string,
+	targets: []string,
+}
+
+// x86_emit_jump_tables writes the tables the switches of the file jump through.
+@(private = "file")
+x86_emit_jump_tables :: proc(f: ^X86) {
+	if len(f.jump_tables) == 0 {
+		return
+	}
+	strings.write_string(f.b, "\t.section .rodata\n")
+	for table in f.jump_tables {
+		strings.write_string(f.b, "\t.align 8\n")
+		x86_label_line(f, table.label)
+		for target in table.targets {
+			fmt.sbprintf(f.b, "\t.quad %s\n", target)
+		}
+	}
 }
 
 // x86_symbol_label is the assembly label of an object: the name it is emitted
@@ -1782,18 +1865,20 @@ x86_switch :: proc(f: ^X86, statement: SwitchStmt) {
 	cases := x86_switch_cases(f, statement.body)
 	defer delete(cases.entries)
 	x86_expr(f, statement.cond)
-	for entry in cases.entries {
-		// A comparison takes a thirty two bit immediate at most, so a case value that
-		// does not fit in one is put in a register first (3.4.1).
-		if entry.value >= -2147483648 && entry.value <= 2147483647 {
-			x86_emit(f, "cmpq $%d, %%rax", entry.value)
-		} else {
-			x86_emit(f, "movq $%d, %%rcx", entry.value)
-			x86_emit(f, "cmpq %%rcx, %%rax")
+	if !x86_switch_jump_table(f, &cases, end) {
+		for entry in cases.entries {
+			// A comparison takes a thirty two bit immediate at most, so a case value
+			// that does not fit in one is put in a register first (3.4.1).
+			if entry.value >= -2147483648 && entry.value <= 2147483647 {
+				x86_emit(f, "cmpq $%d, %%rax", entry.value)
+			} else {
+				x86_emit(f, "movq $%d, %%rcx", entry.value)
+				x86_emit(f, "cmpq %%rcx, %%rax")
+			}
+			x86_emit(f, "je %s", entry.label)
 		}
-		x86_emit(f, "je %s", entry.label)
+		x86_emit(f, "jmp %s", cases.default_label if cases.has_default else end)
 	}
-	x86_emit(f, "jmp %s", cases.default_label if cases.has_default else end)
 	append(&f.breaks, end)
 	x86_statement(f, statement.body)
 	pop(&f.breaks)

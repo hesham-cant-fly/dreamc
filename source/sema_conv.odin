@@ -605,7 +605,7 @@ sema_constant_double :: proc(s: ^Sema, node: NodeId) -> (value: f64, ok: bool) {
 	case FloatLiteral:
 		// An imaginary constant gives the value of its imaginary part, which is what
 		// a complex object's part is read from (6.4.4.2p4).
-		return number_parse_float(data.text)
+		return float_literal_value(data)
 	case IntLiteral:
 		return f64(data.value), true
 	case CharLiteral:
@@ -671,7 +671,7 @@ sema_constant_float :: proc(s: ^Sema, node: NodeId) -> (value: f64, ok: bool) {
 		if data.imaginary {
 			return 0, false
 		}
-		return number_parse_float(data.text)
+		return float_literal_value(data)
 	case ParenExpr:
 		return sema_constant_float(s, data.inner)
 	case UnaryExpr:

@@ -519,6 +519,10 @@ FloatLiteral :: struct {
 	text:      string,
 	suffix:    FloatSuffix,
 	imaginary: bool, // written with an i suffix: the value is the imaginary part
+	// The value itself, for a constant the compiler made rather than read: the
+	// infinity and the NaN <math.h> asks for have no spelling in the source (7.12).
+	value:     f64,
+	has_value: bool,
 }
 
 // Encoding prefix of a character or string literal.

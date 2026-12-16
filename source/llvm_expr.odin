@@ -263,7 +263,7 @@ llvm_string_address :: proc(l: ^Llvm, expression: StringLiteral) -> llvm.LLVMVal
 // llvm_float_literal is the value of a floating point constant. A literal
 // written with an f suffix is a float, so it is rounded to that precision.
 llvm_float_literal :: proc(l: ^Llvm, node: NodeId, literal: FloatLiteral) -> llvm.LLVMValueRef {
-	value, ok := number_parse_float(literal.text)
+	value, ok := float_literal_value(literal)
 	if !ok {
 		// The error is recorded; the value carries on as zero so that the rest of
 		// the expression still has an operand to build with.

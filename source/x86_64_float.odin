@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:strconv"
+import "core:math"
 import "core:strings"
 
 // Floating point in the x86-64 backend.
@@ -155,7 +156,7 @@ x86_store_float_local :: proc(f: ^X86, type_id: TypeId, symbol: SymbolId) {
 // x86_float_literal loads a floating point constant into %xmm0, or, for an
 // imaginary constant, leaves the address of the complex value it stands for in %rax.
 x86_float_literal :: proc(f: ^X86, node: NodeId, literal: FloatLiteral) {
-	value, ok := number_parse_float(literal.text)
+	value, ok := float_literal_value(literal)
 	if !ok {
 		codegen_error(f.c, node, "cannot read the floating point constant %s", literal.text)
 		return
@@ -222,12 +223,29 @@ x86_imaginary_literal :: proc(f: ^X86, node: NodeId, value: f64) {
 // number_parse_float reads the value of a floating point constant. The parser
 // keeps the spelling of the literal, so this is where it becomes a number. A hex
 // float is not read yet, and says so instead of guessing.
+// float_literal_value is the value of a floating point constant: what its text says,
+// or the value the compiler gave it, which is how an infinity and a NaN are written.
+float_literal_value :: proc(literal: FloatLiteral) -> (value: f64, ok: bool) {
+	if literal.has_value {
+		return literal.value, true
+	}
+	return number_parse_float(literal.text)
+}
+
 number_parse_float :: proc(text: string) -> (value: f64, ok: bool) {
 	digits := strings.trim_right(text, "fFlLiI")
 	if strings.has_prefix(digits, "0x") || strings.has_prefix(digits, "0X") {
 		return number_parse_hex_float(digits)
 	}
-	return strconv.parse_f64(digits)
+	parsed, parsed_ok := strconv.parse_f64(digits)
+	if !parsed_ok && math.is_inf(parsed) {
+		// A constant too large for a double is the infinity it rounds to, which is
+		// what gcc does with one: it warns that the constant exceeds the range of the
+		// type and carries on, and <math.h> leans on that when it writes INFINITY as
+		// 1e5000f because the compiler has no builtin to ask for one (6.4.4.2p5).
+		return parsed, true
+	}
+	return parsed, parsed_ok
 }
 
 // number_parse_hex_float reads a hexadecimal floating constant (6.4.4.2): a

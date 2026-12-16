@@ -162,7 +162,7 @@ x86_long_double_literal :: proc(f: ^X86, node: NodeId) {
 	slot := x86_long_double_slot(f, node)
 	#partial switch data in f.c.ast.nodes[node].data {
 	case FloatLiteral:
-		value, ok := number_parse_float(data.text)
+		value, ok := float_literal_value(data)
 		if !ok {
 			codegen_error(f.c, node, "cannot read the floating point constant %s", data.text)
 			value = 0

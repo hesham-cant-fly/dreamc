@@ -2214,7 +2214,7 @@ x86_global_bytes :: proc(f: ^X86, init: NodeId, type_id: TypeId, at: u64, bytes:
 		return
 	}
 	if literal, is_float := f.c.ast.nodes[init].data.(FloatLiteral); is_float {
-		value, ok := number_parse_float(literal.text)
+		value, ok := float_literal_value(literal)
 		if !ok {
 			codegen_error(f.c, init, "cannot read the floating point constant %s", literal.text)
 			return
@@ -2469,7 +2469,7 @@ x86_global_float :: proc(f: ^X86, node: NodeId, literal: FloatLiteral, type_id: 
 		}
 		return
 	}
-	value, ok := number_parse_float(literal.text)
+	value, ok := float_literal_value(literal)
 	if !ok {
 		codegen_error(f.c, node, "cannot read the floating point constant %s", literal.text)
 		return

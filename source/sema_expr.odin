@@ -1,5 +1,6 @@
 package main
 
+import "core:math"
 import "core:strings"
 
 // Expressions (ISO/IEC 9899:2011 6.5). sema_expr gives an expression its type,
@@ -41,6 +42,7 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 	case IntLiteral:
 		return sema_int_literal_type(data)
 	case FloatLiteral:
+		sema_float_range_warning(s, node, data)
 		return sema_float_literal_type(data)
 	case CharLiteral:
 		return TYPE_INT
@@ -120,6 +122,73 @@ sema_sizeof_type_expr :: proc(s: ^Sema, node: NodeId, expression: SizeofTypeExpr
 		sema_error(s, node, "sizeof of an incomplete type %s", type_string(s, type_id))
 	}
 	return TYPE_ULONG
+}
+
+// sema_float_range_warning says when a floating point constant is too large for the
+// type it is written in. gcc warns that the constant exceeds the range and takes the
+// infinity it rounds to, rather than refusing the program, and <math.h> leans on
+// that: it writes INFINITY as 1e5000f when it has no builtin to ask for one
+// (6.4.4.2p5).
+@(private = "file")
+sema_float_range_warning :: proc(s: ^Sema, node: NodeId, literal: FloatLiteral) {
+	if literal.has_value {
+		return
+	}
+	value, ok := float_literal_value(literal)
+	if !ok || !math.is_inf(value) {
+		return
+	}
+	diag_warning(
+		s.diags,
+		ast_span(s.ast, node),
+		"the floating constant %s exceeds the range of its type, and is the infinity it rounds to",
+		literal.text,
+	)
+}
+
+// sema_float_constant_call is the infinity or the NaN a builtin names, as a
+// constant of the type the name asks for: __builtin_inff is the infinity of a float,
+// __builtin_inf of a double, __builtin_infl of a long double.
+@(private = "file")
+sema_float_constant_call :: proc(s: ^Sema, node: NodeId, name: string, args: []NodeId) -> TypeId {
+	type_id := TYPE_DOUBLE
+	if strings.has_suffix(name, "f") {
+		type_id = TYPE_FLOAT
+	} else if strings.has_suffix(name, "l") {
+		type_id = TYPE_LDOUBLE
+	}
+	is_nan := strings.has_prefix(name, "__builtin_nan")
+	if is_nan {
+		// The NaN family takes the payload of the NaN as a string, and every header
+		// writes it empty; a payload that is not empty is reported rather than read
+		// wrong.
+		payload := ""
+		if len(args) == 1 {
+			literal, is_string := s.ast.nodes[args[0]].data.(StringLiteral)
+			if !is_string {
+				sema_error(s, node, "%s takes the payload of the NaN as a string", name)
+				return type_id
+			}
+			payload = literal.value
+		} else if len(args) != 0 {
+			sema_error(s, node, "%s takes the payload of the NaN as a string", name)
+			return type_id
+		}
+		if payload != "" {
+			sema_error(s, node, "only the empty payload of a NaN is read, as in %s(\"\")", name)
+			return type_id
+		}
+	}
+	if !is_nan && len(args) != 0 {
+		sema_error(s, node, "%s takes no arguments", name)
+		return type_id
+	}
+	bits := u64(0x7FF0000000000000) // an infinity
+	if is_nan {
+		bits = 0x7FF8000000000000 // the quiet NaN
+	}
+	s.ast.nodes[node].data = NodeData(FloatLiteral{value = transmute(f64)bits, has_value = true})
+	return type_id
 }
 
 // sema_offsetof_expr is the offset of a member, which is a constant of the layout:
@@ -420,6 +489,14 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		sema_value(s, args[1])
 		s.ast.nodes[node].data = NodeData(ParenExpr{inner = args[0]})
 		return sema_value(s, args[0]), true
+	}
+	if name == "__builtin_inf" || name == "__builtin_inff" || name == "__builtin_infl" ||
+	   name == "__builtin_huge_val" || name == "__builtin_huge_valf" || name == "__builtin_huge_vall" ||
+	   name == "__builtin_nan" || name == "__builtin_nanf" || name == "__builtin_nanl" {
+		// The infinity and the NaN of a floating type, which <math.h> writes as a
+		// call because neither has a spelling in C (7.12). The node becomes the
+		// constant itself, so it is a constant everywhere.
+		return sema_float_constant_call(s, node, name, args), true
 	}
 	if name == "__builtin_constant_p" {
 		// Whether the argument is a constant expression, which is a constant itself:

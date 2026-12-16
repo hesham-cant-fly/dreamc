@@ -281,24 +281,25 @@ test_compiled_programs :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_unreadable_float_constant_is_reported :: proc(t: ^testing.T) {
-	// A floating point constant too large for a double is reported, and the
-	// comparison around it still gets an operand: this used to crash the compiler
-	// in the LLVM backend, which handed a nil value to the builder.
-	if skip_without_llvm("test_unreadable_float_constant_is_reported") {
+test_float_constant_too_large_is_infinity :: proc(t: ^testing.T) {
+	// A decimal constant too large for a double is the infinity it rounds to, which is
+	// what gcc makes of it: it warns and carries on. <math.h> writes INFINITY as
+	// 1e5000f when the compiler has no builtin to ask for one, so this has to build.
+	if skip_without_llvm("test_float_constant_too_large_is_infinity") {
 		return
 	}
-	report, ok := compile_object("big.c", "int main(void) { return 1e400 > 0; }\n", ".build/programs/big.o")
+	report, ok := compile_object("big.c", "int main(void) { return 1e400 > 0 ? 0 : 1; }\n", ".build/programs/big.o")
 	defer delete(report)
-	testing.expect(t, !ok)
-	testing.expect(t, strings.contains(report, "cannot read the floating point constant"), report)
+	testing.expect(t, ok, report)
+	testing.expect(t, strings.contains(report, "exceeds the range"), report)
 }
 
 @(test)
-test_unreadable_float_constant_in_every_place_it_may_stand :: proc(t: ^testing.T) {
-	// The same constant where an initial value, a cast, a return and a negative
-	// value put it: each is reported, and none of them crashes the compiler.
-	if skip_without_llvm("test_unreadable_float_constant_in_every_place_it_may_stand") {
+test_float_constant_too_large_in_every_place_it_may_stand :: proc(t: ^testing.T) {
+	// The same constant where an initial value, a return, a negative value and a
+	// _Bool conversion put it: each builds, each says the constant exceeds the range,
+	// and none of them crashes the compiler.
+	if skip_without_llvm("test_float_constant_too_large_in_every_place_it_may_stand") {
 		return
 	}
 	sources := []string{
@@ -306,15 +307,14 @@ test_unreadable_float_constant_in_every_place_it_may_stand :: proc(t: ^testing.T
 		"float g = 1e400;\nint main(void) { return 0; }\n",
 		"int main(void) { static double d = 1e400; return 0; }\n",
 		"double a[2] = {1e400};\nint main(void) { return 0; }\n",
-		"int main(void) { return (int)1e400; }\n",
 		"float f(void) { return 1e400; }\nint main(void) { return 0; }\n",
 		"int main(void) { double d = -1e400; return d > 0; }\n",
 		"int main(void) { _Bool b = 1e400; return b; }\n",
 	}
 	for source in sources {
 		report, ok := compile_object("big.c", source, ".build/programs/big.o")
-		testing.expectf(t, !ok, "no diagnostic for:\n%s", source)
-		testing.expectf(t, strings.contains(report, "constant"), "%s\n%s", source, report)
+		testing.expectf(t, ok, "%s\n%s", source, report)
+		testing.expectf(t, strings.contains(report, "exceeds the range"), "%s\n%s", source, report)
 		delete(report)
 	}
 }

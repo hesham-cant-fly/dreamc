@@ -613,8 +613,11 @@ coerce_function_pointers :: proc(t: ^testing.T) {
 
 	testing.expect(t, dreamc.type_can_coerce(types, c.function, c.func_ptr))
 	testing.expect(t, dreamc.type_can_coerce(types, c.func_ptr, c.func_ptr))
-	testing.expect(t, !dreamc.type_can_coerce(types, c.func_ptr, c.void_ptr))
-	testing.expect(t, !dreamc.type_can_coerce(types, c.void_ptr, c.func_ptr))
+	// A function pointer converts to and from void *, which gcc allows and lua
+	// needs: lua_atpanic returns NULL from a function that hands one back.
+	testing.expect(t, dreamc.type_can_coerce(types, c.func_ptr, c.void_ptr))
+	testing.expect(t, dreamc.type_can_coerce(types, c.void_ptr, c.func_ptr))
+	// It is still not a pointer to an object.
 	testing.expect(t, !dreamc.type_can_coerce(types, c.func_ptr, c.int_ptr))
 }
 

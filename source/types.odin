@@ -604,7 +604,11 @@ pointer_can_coerce :: proc(types: ^Types, from, to: PointerType) -> bool {
 	_, from_void := from_pointee.data.(VoidType)
 	_, to_void := to_pointee.data.(VoidType)
 	if from_void || to_void {
-		return !type_is_function(types, from.pointee) && !type_is_function(types, to.pointee)
+		// A pointer to void converts to and from a pointer to any object, and gcc also
+		// converts it to and from a pointer to a function, which ISO C leaves out: a
+		// header that returns NULL from a function that hands back a function pointer
+		// needs that, and lua's does.
+		return true
 	}
 	return type_same_unqualified(types, from.pointee, to.pointee) || array_can_coerce(types, from.pointee, to.pointee)
 }

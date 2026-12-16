@@ -2309,6 +2309,11 @@ x86_global_address :: proc(f: ^X86, init: NodeId) -> (label: string, ok: bool) {
 		}
 	case IdentExpr:
 		if symbol := f.c.ast.nodes[init].symbol; symbol != NO_SYMBOL {
+			// An enumerator is a constant, not an object: its name is its value and
+			// not the address of a symbol (6.7.8p4).
+			if f.c.sema.symbols[symbol].kind == .Enumerator {
+				return "", false
+			}
 			return x86_symbol_label(f, symbol), true
 		}
 		return data.name, true

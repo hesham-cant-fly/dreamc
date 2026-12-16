@@ -317,6 +317,13 @@ x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 	case ParenExpr:
 		x86_expr(f, data.inner)
 	case IndexExpr:
+		// An index that selects a whole row of a two dimensional array stands for a
+		// pointer to its first element, so what it stands for is the address of the
+		// row and not what is stored there (6.3.2.1).
+		if type_is_array(&f.c.pool.types, f.c.ast.nodes[node].type) {
+			x86_addr(f, node)
+			return
+		}
 		x86_load_object(f, node)
 	case MemberExpr:
 		if x86_is_bit_field(f, node) {

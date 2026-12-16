@@ -139,6 +139,10 @@ x86_64_emit :: proc(c: ^Codegen) {
 		x86_emit_thread_locals(&f)
 	}
 	x86_emit_strings(&f)
+	// The object says the stack it runs on needs no permission to be executed, which
+	// is what every object is expected to say: without it the linker marks the whole
+	// program's stack executable, since it cannot tell whether this object needs one.
+	x86_emit(&f, ".section .note.GNU-stack,\"\",@progbits")
 }
 
 x86_emit :: proc(f: ^X86, format: string, args: ..any) {

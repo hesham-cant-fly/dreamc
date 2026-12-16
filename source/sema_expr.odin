@@ -498,6 +498,21 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		// constant itself, so it is a constant everywhere.
 		return sema_float_constant_call(s, node, name, args), true
 	}
+	if name == "__builtin_alloca" {
+		// __builtin_alloca ( size ) is the room <alloca.h> asks for: the node becomes
+		// the allocation itself, which each backend makes its own way, and the value
+		// is the address of the room (7.22.3).
+		if len(args) != 1 {
+			sema_error(s, node, "__builtin_alloca takes one size")
+			return types_add_pointer(&s.pool.types, TYPE_VOID), true
+		}
+		size := sema_expr(s, args[0])
+		if size != TYPE_NONE && !type_is_integer(&s.pool.types, size) {
+			sema_error(s, args[0], "the size given to __builtin_alloca is not an integer")
+		}
+		s.ast.nodes[node].data = NodeData(AllocaExpr{size = args[0]})
+		return types_add_pointer(&s.pool.types, TYPE_VOID), true
+	}
 	if name == "__builtin_constant_p" {
 		// Whether the argument is a constant expression, which is a constant itself:
 		// a header asks this to choose between an initializer and a call (6.6).

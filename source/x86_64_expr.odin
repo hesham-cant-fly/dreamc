@@ -359,6 +359,9 @@ x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 		x86_va_arg(f, node, data)
 	case VaEndExpr:
 		x86_va_end(f, data)
+	case AllocaExpr:
+		x86_alloca(f, data)
+		return
 	case CompoundLiteral:
 		// The literal is an object, so its value is what its address holds. An
 		// aggregate stays an address, which is how every aggregate value travels,
@@ -2515,6 +2518,20 @@ x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
 }
 
 // x86_global_value writes the bytes of a constant initializer.
+// x86_alloca makes room on the stack for an object whose size is only known while
+// the program runs: the stack pointer is lowered by that many bytes, rounded to 16
+// so the calls after it stay aligned, and the address of the room is the value. The
+// room lasts until the function returns, which is what __builtin_alloca promises
+// (7.22.3).
+@(private = "file")
+x86_alloca :: proc(f: ^X86, expression: AllocaExpr) {
+	x86_expr(f, expression.size)
+	x86_emit(f, "addq $15, %%rax")
+	x86_emit(f, "andq $-16, %%rax")
+	x86_emit(f, "subq %%rax, %%rsp")
+	x86_emit(f, "movq %%rsp, %%rax")
+}
+
 x86_global_value :: proc(f: ^X86, init: NodeId, type_id: TypeId) {
 	if label, is_address := x86_global_address(f, init); is_address {
 		fmt.sbprintf(f.b, "\t.quad %s\n", label)

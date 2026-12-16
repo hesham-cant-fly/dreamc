@@ -347,6 +347,9 @@ dump_json_node :: proc(j: ^AstJson, id: NodeId) {
 	case VaEndExpr:
 		json_begin(j, "va_end_expr")
 		json_node_member(j, "ap", data.ap)
+	case AllocaExpr:
+		json_begin(j, "alloca_expr")
+		json_node_member(j, "size", data.size)
 	case OffsetOfExpr:
 		json_begin(j, "offsetof_expr")
 		json_node_member(j, "type_name", data.type)

@@ -76,6 +76,8 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 		return llvm_convert(l, size, TYPE_LLONG, TYPE_ULONG)
 	case AlignofExpr:
 		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+	case AllocaExpr:
+		return llvm_alloca(l, data)
 	case CompoundLiteral:
 		address := llvm_compound_literal(l, node, data)
 		if type_is_array(&l.c.pool.types, l.c.ast.nodes[node].type) {
@@ -121,6 +123,15 @@ llvm_address :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	// An expression that is not an object, like a call that hands back a struct,
 	// is given a slot to live in, and the address of that slot is its address.
 	return llvm_spill(l, node)
+}
+
+// llvm_alloca makes room for an object whose size is only known while the program
+// runs: LLVM's own alloca lowers the stack pointer, and the room lasts until the
+// function returns, which is what __builtin_alloca promises (7.22.3).
+@(private = "file")
+llvm_alloca :: proc(l: ^Llvm, expression: AllocaExpr) -> llvm.LLVMValueRef {
+	size := llvm_value(l, expression.size)
+	return llvm.LLVMBuildArrayAlloca(l.builder, llvm.LLVMInt8TypeInContext(l.ctx), size, "alloca")
 }
 
 // llvm_spill stores the value of an expression in a slot of its own and returns

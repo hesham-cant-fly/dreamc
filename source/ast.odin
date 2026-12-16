@@ -171,6 +171,9 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// __builtin_alloca ( size ), the room <alloca.h> asks the compiler to make on
+	// the stack, which lasts until the function returns.
+	AllocaExpr,
 	// __builtin_offsetof ( type-name , member-designator ), which <stddef.h>
 	// writes offsetof in terms of. The designator names a member by walking into
 	// fields and elements, so it is not an expression the checker could type: it is
@@ -623,6 +626,12 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// __builtin_alloca ( size ): room on the stack for an object whose size is only
+// known while the program runs. The address of the room is the value.
+AllocaExpr :: struct {
+	size: Expr,
+}
+
 // __builtin_offsetof ( type-name , member-designator ): the distance in bytes from
 // the start of the type to the member the designator names.
 OffsetOfExpr :: struct {
@@ -926,6 +935,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_alloca_expr :: proc(ast: ^Ast, span: Span, size: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, AllocaExpr{size = size}, type_id)
 }
 
 ast_add_offsetof_expr :: proc(ast: ^Ast, span: Span, type_name: NodeId, designator: Expr, type_id := TYPE_NONE) -> NodeId {

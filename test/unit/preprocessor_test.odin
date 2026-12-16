@@ -804,3 +804,23 @@ test_pragma_operator_from_expansion :: proc(t: ^testing.T) {
 	_, report := pp_run("#define P _Pragma(nope)\nP\n")
 	testing.expect(t, strings.contains(report, "_Pragma expects a string literal"), report)
 }
+
+@(test)
+test_pp_a_macro_that_is_replaced_owns_nothing :: proc(t: ^testing.T) {
+	// A macro defined a second time, by -D naming a predefined one or by another
+	// -D of the same name, and a macro taken away by -U, give up the tokens of the
+	// body and the parameters the entry before them held: nothing else frees those.
+	f: ParseFixture
+	defer parse_fixture_destroy(&f)
+	parse_fixture_init(&f, "int main(void) { return 0; }\n")
+	dreamc.pp_command_line_macros(&f.pp, []dreamc.MacroOption{
+		{name = "__STDC__", value = "1"},
+		{name = "TWICE", value = "1 + 2"},
+		{name = "TWICE", value = "3 + 4"},
+		{name = "MANY", value = "a + b + c + d"},
+		{name = "MANY", value = "a + b"},
+		{name = "MANY", undefine = true},
+		{name = "NOT_THERE", undefine = true},
+	})
+	testing.expect(t, true)
+}

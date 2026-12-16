@@ -242,10 +242,23 @@ pp_define_predefined :: proc(pp: ^Preprocessor) {
 pp_command_line_macros :: proc(pp: ^Preprocessor, macros: []MacroOption) {
 	for macro in macros {
 		if macro.undefine {
-			delete_key(&pp.macros, pool_intern_string(pp.pool, macro.name))
+			key := pool_intern_string(pp.pool, macro.name)
+			macro_forget(pp, key)
+			delete_key(&pp.macros, key)
 			continue
 		}
 		pp_define_builtin_tokens(pp, macro.name, macro.value)
+	}
+}
+
+// macro_forget puts away what a macro of this name holds. A macro that is defined
+// again, by a -D that names a predefined macro or by a second #define, replaces the
+// entry, and the tokens of the body it replaces belong to nobody else.
+@(private = "file")
+macro_forget :: proc(pp: ^Preprocessor, key: StringId) {
+	if old, exists := pp.macros[key]; exists {
+		delete(old.body)
+		delete(old.params)
 	}
 }
 
@@ -259,6 +272,7 @@ pp_define_builtin_tokens :: proc(pp: ^Preprocessor, name, text: string) {
 		return
 	}
 	key := pool_intern_string(pp.pool, name)
+	macro_forget(pp, key)
 	pp.macros[key] = Macro{name = key, body = body}
 }
 
@@ -275,6 +289,7 @@ pp_define_builtin :: proc(pp: ^Preprocessor, name, text: string) {
 	body[0].space_before = false
 	body[0].at_line_start = false
 	body[0].hide = 0
+	macro_forget(pp, key)
 	pp.macros[key] = Macro{name = key, body = body}
 }
 

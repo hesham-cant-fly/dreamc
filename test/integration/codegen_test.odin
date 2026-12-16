@@ -198,6 +198,8 @@ compile_object :: proc(path, source, object: string) -> (report: string, ok: boo
 
 	sema: dreamc.Sema
 	if !dreamc.sema_run(&sema, &ast, &pool, &diags) {
+		// A run that reports errors leaves what it made for the caller to put away.
+		dreamc.sema_destroy(&sema)
 		return strings.clone(strings.to_string(builder)), false
 	}
 	defer dreamc.sema_destroy(&sema)

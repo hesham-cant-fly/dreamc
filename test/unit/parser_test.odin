@@ -7,7 +7,10 @@ import dreamc "dreamc:."
 // A source file and the pieces that parse and check it, for the tests of the
 // front end.
 ParseFixture :: struct {
-	manager: dreamc.SourceManager,
+	// Whether the fixture holds something to put away. A fixture may be given a
+	// second source, and what the first one built is freed before it is.
+	initialized: bool,
+	manager:     dreamc.SourceManager,
 	diags:   dreamc.Diagnostics,
 	pool:    dreamc.Pool,
 	ast:     dreamc.Ast,
@@ -16,8 +19,14 @@ ParseFixture :: struct {
 	report:  strings.Builder,
 }
 
-// parse_fixture_init prepares `source` for parsing and parses nothing yet.
+// parse_fixture_init prepares `source` for parsing and parses nothing yet. A test
+// that works through a list of sources gives the fixture each one in turn, so what
+// the last source built is put away here rather than left to the end.
 parse_fixture_init :: proc(f: ^ParseFixture, source: string) {
+	if f.initialized {
+		parse_fixture_destroy(f)
+	}
+	f.initialized = true
 	f.report = strings.builder_make()
 	dreamc.source_manager_init(&f.manager)
 	id := dreamc.source_add(&f.manager, "test.c", source)
@@ -31,6 +40,10 @@ parse_fixture_init :: proc(f: ^ParseFixture, source: string) {
 }
 
 parse_fixture_destroy :: proc(f: ^ParseFixture) {
+	if !f.initialized {
+		return
+	}
+	f.initialized = false
 	dreamc.parser_destroy(&f.parser)
 	dreamc.pp_destroy(&f.pp)
 	dreamc.ast_destroy(&f.ast)

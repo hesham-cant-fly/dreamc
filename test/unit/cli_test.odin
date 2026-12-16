@@ -246,7 +246,7 @@ test_cli_parser_takes_every_option :: proc(t: ^testing.T) {
 				append(&args, name)
 				append(&args, "value")
 			case .Attached:
-				append(&args, strings.concatenate({name, "value"}))
+				append(&args, strings.concatenate({name, "value"}, context.temp_allocator))
 			}
 			append(&args, "a.c")
 			_, error := dreamc.cli_parse(args[:])

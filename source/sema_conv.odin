@@ -278,6 +278,12 @@ sema_constant :: proc(s: ^Sema, node: NodeId) -> (value: i64, ok: bool) {
 
 @(private = "file")
 sema_constant_unary :: proc(s: ^Sema, expression: UnaryExpr) -> (i64, bool) {
+	if expression.op == .AddressOf {
+		// &((T *)0)->m is the distance to m from the null pointer, which gcc counts
+		// as an integer constant expression: it is how <stddef.h> writes offsetof
+		// when the compiler has no builtin for it (6.6p6).
+		return sema_object_offset(s, expression.operand)
+	}
 	operand, ok := sema_constant(s, expression.operand)
 	if !ok {
 		return 0, false
@@ -297,6 +303,18 @@ sema_constant_unary :: proc(s: ^Sema, expression: UnaryExpr) -> (i64, bool) {
 
 @(private = "file")
 sema_constant_binary :: proc(s: ^Sema, expression: BinaryExpr) -> (i64, bool) {
+	// The distance between two addresses in the null object is an integer constant:
+	// (char *)&((T *)0)->m - (char *)0 is the offset of m (6.6p6).
+	if expression.op == .Add || expression.op == .Sub {
+		if left, left_ok := sema_null_address(s, expression.left); left_ok {
+			if right, right_ok := sema_null_address(s, expression.right); right_ok {
+				return expression.op == .Add ? left + right : left - right, true
+			}
+			if right, right_ok := sema_constant(s, expression.right); right_ok {
+				return expression.op == .Add ? left + right : left - right, true
+			}
+		}
+	}
 	left, left_ok := sema_constant(s, expression.left)
 	if !left_ok {
 		return 0, false
@@ -440,9 +458,138 @@ sema_constant_cast :: proc(s: ^Sema, expression: CastExpr) -> (i64, bool) {
 	}
 	operand, ok := sema_constant(s, expression.operand)
 	if !ok {
-		return 0, false
+		// (size_t)&((T *)0)->m is the offset of m, an address in the null object cast
+		// to an integer type (6.6p6).
+		offset, offset_ok := sema_null_address(s, expression.operand)
+		if !offset_ok {
+			return 0, false
+		}
+		return truncate_to_type(s, offset, target), true
 	}
 	return truncate_to_type(s, operand, target), true
+}
+
+// sema_null_address is the distance from the null pointer to the object a pointer
+// expression names, when that expression is built from the null pointer alone:
+// &((T *)0)->m is the offset of m. gcc counts one as an integer constant
+// expression, which is what <stddef.h> leans on when it writes offsetof without a
+// builtin (6.6p6).
+@(private = "file")
+sema_null_address :: proc(s: ^Sema, node: NodeId) -> (offset: i64, ok: bool) {
+	types := &s.pool.types
+	#partial switch data in s.ast.nodes[node].data {
+	case ParenExpr:
+		return sema_null_address(s, data.inner)
+	case CastExpr:
+		// A cast between pointer types does not move the address.
+		if type_is_pointer(types, type_strip_atomic(types, sema_checked_type(s, node))) {
+			return sema_null_address(s, data.operand)
+		}
+	case UnaryExpr:
+		if data.op == .AddressOf {
+			return sema_object_offset(s, data.operand)
+		}
+	case IntLiteral:
+		// The null pointer constant, which is the only integer a pointer here is
+		// built from.
+		if data.value == 0 {
+			return 0, true
+		}
+	case BinaryExpr:
+		if data.op != .Add && data.op != .Sub {
+			return 0, false
+		}
+		left, left_ok := sema_null_address(s, data.left)
+		if !left_ok {
+			return 0, false
+		}
+		right, right_ok := sema_constant(s, data.right)
+		if !right_ok {
+			right, right_ok = sema_null_address(s, data.right)
+		}
+		if !right_ok {
+			return 0, false
+		}
+		return data.op == .Add ? left + right : left - right, true
+	}
+	return 0, false
+}
+
+// sema_object_offset is the distance from the null pointer to the object an lvalue
+// designates, which is known only while the lvalue is reached from a null pointer.
+@(private = "file")
+sema_object_offset :: proc(s: ^Sema, node: NodeId) -> (offset: i64, ok: bool) {
+	types := &s.pool.types
+	#partial switch data in s.ast.nodes[node].data {
+	case ParenExpr:
+		return sema_object_offset(s, data.inner)
+	case UnaryExpr:
+		// *p is the object p points at.
+		if data.op == .Deref {
+			return sema_null_address(s, data.operand)
+		}
+	case MemberExpr:
+		// p->m walks the object p points at, and p.m walks the object itself.
+		base: i64
+		base_ok: bool
+		if data.is_arrow {
+			base, base_ok = sema_null_address(s, data.object)
+		} else {
+			base, base_ok = sema_object_offset(s, data.object)
+		}
+		if !base_ok {
+			return 0, false
+		}
+		member, member_ok := sema_member_offset(s, sema_checked_type(s, data.object), data.name)
+		if !member_ok {
+			return 0, false
+		}
+		return base + member, true
+	case IndexExpr:
+		base, base_ok := sema_object_offset(s, data.array)
+		index, index_ok := sema_constant(s, data.index)
+		if !base_ok || !index_ok {
+			return 0, false
+		}
+		element := sema_checked_type(s, node)
+		if element == TYPE_NONE {
+			return 0, false
+		}
+		return base + index * i64(type_size(types, element)), true
+	}
+	return 0, false
+}
+
+// sema_checked_type is the type of an expression, checking it first when the type is
+// not there yet: an enum value is worked out before the expression that gives it has
+// been checked.
+@(private = "file")
+sema_checked_type :: proc(s: ^Sema, node: NodeId) -> TypeId {
+	if type := s.ast.nodes[node].type; type != TYPE_NONE {
+		return type
+	}
+	return sema_expr(s, node)
+}
+
+// sema_member_offset is the distance from the start of an object to one of its
+// members, which is worked out from the layout of the record.
+@(private = "file")
+sema_member_offset :: proc(s: ^Sema, type_id: TypeId, name: string) -> (offset: i64, ok: bool) {
+	types := &s.pool.types
+	stripped := type_strip_atomic(types, type_id)
+	if pointer, is_pointer := types_get(types, stripped).data.(PointerType); is_pointer {
+		stripped = type_strip_atomic(types, pointer.pointee)
+	}
+	record, is_record := types_get(types, stripped).data.(RecordType)
+	if !is_record {
+		return 0, false
+	}
+	path := make([dynamic]int, context.temp_allocator)
+	defer delete(path)
+	if !record_field_path(types, record, pool_intern_string(s.pool, name), &path) {
+		return 0, false
+	}
+	return i64(record_field_offset(types, record, path[:])), true
 }
 
 // sema_constant_double is the value of a floating constant expression: a floating
@@ -629,6 +776,11 @@ sema_constant_initializer :: proc(s: ^Sema, init: NodeId) -> bool {
 		return true
 	case UnaryExpr:
 		if data.op == .AddressOf {
+			// The address of a static object is a constant, and so is an address in
+			// the null object: &((T *)0)->m is a number gcc folds (6.6p6, 6.6p9).
+			if _, is_offset := sema_object_offset(s, data.operand); is_offset {
+				return true
+			}
 			return sema_is_static_object(s, data.operand)
 		}
 		return sema_constant_initializer(s, data.operand)

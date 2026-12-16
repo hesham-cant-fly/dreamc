@@ -149,7 +149,9 @@ typedef struct {
 } max_align_t;
 
 #define NULL ((void *)0)
-#define offsetof(type, member) ((size_t)&((type *)0)->member)
+// offsetof is the builtin: the compiler knows the layout, so the member is not
+// reached through a null pointer at all (7.17).
+#define offsetof(type, member) __builtin_offsetof(type, member)
 
 #endif
 `},

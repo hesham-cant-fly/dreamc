@@ -640,7 +640,9 @@ directive_line :: proc(pp: ^Preprocessor, span: Span) {
 			// The spelling of a string literal keeps its quotes, and the name of the
 			// file is what is between them.
 			name := pp_text(pp, token)
-			display = strings.clone(strings.trim(name, "\""))
+			// The source manager owns the name, and a second #line puts away the one
+			// the first gave.
+			display = strings.clone(strings.trim(name, "\""), pp.diags.manager.allocator)
 			renamed = true
 		}
 	}
@@ -654,6 +656,9 @@ directive_line :: proc(pp: ^Preprocessor, span: Span) {
 	source := source_get(pp.diags.manager, file.lexer.id)
 	source.line_delta = int(number) - raw - 1
 	if renamed {
+		if len(source.display) > 0 {
+			delete(source.display, pp.diags.manager.allocator)
+		}
 		source.display = display
 	}
 	skip_line_rest(pp)

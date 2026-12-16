@@ -47,6 +47,8 @@ source_manager_destroy :: proc(manager: ^SourceManager) {
 	for &file in manager.files {
 		delete(file.path, manager.allocator)
 		delete(file.text, manager.allocator)
+		// The name a #line gave the file is the manager's too.
+		delete(file.display, manager.allocator)
 		delete(file.line_starts)
 	}
 	delete(manager.files)

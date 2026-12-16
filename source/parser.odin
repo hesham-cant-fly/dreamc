@@ -1708,6 +1708,10 @@ parse_postfix_suffixes :: proc(p: ^Parser, start_expr: NodeId) -> NodeId {
 		case .LBracket:
 			expr = parse_index_suffix(p, expr)
 		case .LParen:
+			if builtin := builtin_types_compatible_call(p, expr); builtin != NULL_NODE {
+				expr = builtin
+				break
+			}
 			if builtin := builtin_offsetof_call(p, expr); builtin != NULL_NODE {
 				expr = builtin
 				break
@@ -1740,6 +1744,27 @@ parse_index_suffix :: proc(p: ^Parser, array: NodeId) -> NodeId {
 	}
 	span := parser_span(p, start)
 	return parser_node(p, span, IndexExpr{array = array, index = index})
+}
+
+// builtin_types_compatible_call reads __builtin_types_compatible_p ( type-name ,
+// type-name ), whose two arguments are types and not expressions. It returns NULL_NODE
+// when the callee is not that builtin.
+builtin_types_compatible_call :: proc(p: ^Parser, callee: NodeId) -> NodeId {
+	name, is_name := p.ast.nodes[callee].data.(IdentExpr)
+	if !is_name || name.name != "__builtin_types_compatible_p" {
+		return NULL_NODE
+	}
+	start := ast_span(p.ast, callee)
+	parser_advance(p) // '('
+	first := parse_type_name(p)
+	if !parser_expect(p, .Comma) {
+		return NULL_NODE
+	}
+	second := parse_type_name(p)
+	if !parser_expect(p, .RParen) {
+		return NULL_NODE
+	}
+	return ast_add_types_compatible_expr(p.ast, parser_span(p, start), first, second)
 }
 
 // builtin_offsetof_call reads __builtin_offsetof ( type-name , member-designator ),

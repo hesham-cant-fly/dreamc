@@ -364,6 +364,10 @@ dump_json_node :: proc(j: ^AstJson, id: NodeId) {
 	case VaEndExpr:
 		json_begin(j, "va_end_expr")
 		json_node_member(j, "ap", data.ap)
+	case TypesCompatibleExpr:
+		json_begin(j, "types_compatible_expr")
+		json_node_member(j, "first", data.first)
+		json_node_member(j, "second", data.second)
 	case TrapExpr:
 		json_begin(j, "trap_expr")
 		json_key_string(j, "builtin", data.unreachable ? "unreachable" : "trap")

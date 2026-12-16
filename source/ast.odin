@@ -171,6 +171,9 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// __builtin_types_compatible_p ( type-name , type-name ), whether two types are
+	// the same type, which a header asks while it is compiled.
+	TypesCompatibleExpr,
 	// __builtin_unreachable and __builtin_trap, which say a place in the program is
 	// never reached, or stop a program that gets there.
 	TrapExpr,
@@ -638,6 +641,14 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// __builtin_types_compatible_p ( type-name , type-name ): 1 when the two name the
+// same type, 0 when they do not. The qualifiers of the types are not part of it
+// (7.1.4p1).
+TypesCompatibleExpr :: struct {
+	first:  NodeId, // TypeName
+	second: NodeId, // TypeName
+}
+
 // __builtin_unreachable ( ) and __builtin_trap ( ): both leave the machine with an
 // instruction that stops it, and unreachable is the promise that it never gets
 // there at all (7.1.4p1).
@@ -995,6 +1006,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_types_compatible_expr :: proc(ast: ^Ast, span: Span, first, second: NodeId, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, TypesCompatibleExpr{first = first, second = second}, type_id)
 }
 
 ast_add_trap_expr :: proc(ast: ^Ast, span: Span, unreachable: bool, type_id := TYPE_NONE) -> NodeId {

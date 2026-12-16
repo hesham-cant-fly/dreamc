@@ -74,6 +74,14 @@ sema_expr_kind :: proc(s: ^Sema, node: NodeId) -> TypeId {
 	case VaEndExpr:
 		sema_expr(s, data.ap)
 		return TYPE_VOID
+	case TypesCompatibleExpr:
+		// The two types are compared here, while their names are in scope, and the
+		// answer is the constant 1 or 0 (7.1.4p1).
+		first := sema_type_name_type(s, data.first)
+		second := sema_type_name_type(s, data.second)
+		same := types_unqualified(&s.pool.types, first) == types_unqualified(&s.pool.types, second)
+		s.ast.nodes[node].data = NodeData(IntLiteral{value = same ? 1 : 0, base = .Decimal, suffix = .None})
+		return TYPE_INT
 	case OffsetOfExpr:
 		return sema_offsetof_expr(s, node, data)
 	case VaArgExpr:

@@ -48,11 +48,12 @@ has_odin_files :: proc(path: string) -> bool {
 // ---------------------------------------------------------------------------
 //
 // The LLVM backend is part of the compiler, so the compiler links the LLVM
-// library itself: statically, through the static archives of an LLVM
-// installation, which is what `llvm-config --link-static` names. The
-// installation is found through $LLVM_CONFIG, or through llvm-config on PATH.
-// Without one the compiler is still built, without the LLVM backend, and
-// --target llvm says so instead of failing at link time.
+// library itself. The static archives are tried first, which is what
+// `llvm-config --link-static` names; a distribution that ships only the shared
+// library, as Arch does, has no archives to name, and then the shared library is
+// linked instead. The installation is found through $LLVM_CONFIG, or through
+// llvm-config on PATH. Without one the compiler is still built, without the LLVM
+// backend, and --target llvm says so instead of failing at link time.
 
 // llvm_config is the path of llvm-config, when there is one.
 llvm_config :: proc() -> (path: string, ok: bool) {
@@ -69,15 +70,27 @@ llvm_config :: proc() -> (path: string, ok: bool) {
 	return "", false
 }
 
-// llvm_output runs llvm-config with the arguments and returns what it printed.
-llvm_output :: proc(config: string, args: ..string) -> (output: string, ok: bool) {
+// LlvmQuery is one llvm-config query and what came of it: the command as it was
+// run, what it printed, and the status it exited with. A mode that cannot be
+// linked reports these, so that the reason is the one llvm-config gave and not a
+// guess about what went wrong.
+LlvmQuery :: struct {
+	command: string,
+	output:  string,
+	status:  int,
+	ran:     bool,
+}
+
+// llvm_query runs llvm-config with the arguments and keeps its output and status.
+llvm_query :: proc(config: string, args: ..string) -> LlvmQuery {
 	file := "/tmp/dreamc-llvm-config.txt"
 	command := make([]string, len(args) + 1, context.temp_allocator)
 	command[0] = config
 	copy(command[1:], args)
+	shown := strings.join(command, " ", context.temp_allocator)
 	out, open_err := os.open(file, os.O_WRONLY | os.O_CREATE | os.O_TRUNC)
 	if open_err != nil {
-		return "", false
+		return LlvmQuery{command = shown}
 	}
 	defer os.close(out)
 	process, start_err := os.process_start({
@@ -85,32 +98,43 @@ llvm_output :: proc(config: string, args: ..string) -> (output: string, ok: bool
 		stdout = out,
 	})
 	if start_err != nil {
-		return "", false
+		return LlvmQuery{command = shown}
 	}
 	state, wait_err := os.process_wait(process)
-	if wait_err != nil || !state.success {
-		return "", false
+	if wait_err != nil {
+		return LlvmQuery{command = shown}
 	}
 	text, read_err := os.read_entire_file(file, context.temp_allocator)
 	if read_err != nil {
-		return "", false
+		return LlvmQuery{command = shown, status = state.exit_code}
 	}
-	return strings.trim_space(string(text)), true
+	return LlvmQuery{
+		command = shown,
+		output = strings.trim_space(string(text)),
+		status = state.exit_code,
+		ran = state.success,
+	}
 }
 
-// llvm_flags is what the linker needs to link the LLVM library statically: the
-// directory of the static archives, the archives themselves in dependency
-// order, and the system libraries they use.
-llvm_flags :: proc() -> (flags: string, ok: bool) {
-	config, found := llvm_config()
-	if !found {
-		return "", false
-	}
-	library_dir, has_dir := llvm_output(config, "--libdir")
-	libs, has_libs := llvm_output(config, "--link-static", "--libs")
-	system, has_system := llvm_output(config, "--link-static", "--system-libs")
-	if !has_dir || !has_libs || !has_system {
-		return "", false
+// llvm_queries is the queries of one mode as a slice that outlives this frame, so
+// that a caller can report on them after the mode has been given up.
+llvm_queries :: proc(queries: ..LlvmQuery) -> []LlvmQuery {
+	out := make([]LlvmQuery, len(queries), context.temp_allocator)
+	copy(out, queries)
+	return out
+}
+
+// llvm_static_flags is what the linker needs to link the static archives: the
+// directory they are in, the archives themselves in dependency order, and the
+// system libraries they use. It is empty when the installation has no archives,
+// which is the case on a distribution that ships only the shared library.
+llvm_static_flags :: proc(config: string) -> (flags: string, queries: []LlvmQuery) {
+	library_dir := llvm_query(config, "--libdir")
+	libs := llvm_query(config, "--link-static", "--libs")
+	system := llvm_query(config, "--link-static", "--system-libs")
+	ran := llvm_queries(library_dir, libs, system)
+	if !library_dir.ran || !libs.ran || !system.ran {
+		return "", ran
 	}
 	// The static archives have to be searched together, since they refer to each
 	// other in both directions. zlib, zstd, tinfo and xml2 are named by their
@@ -118,10 +142,33 @@ llvm_flags :: proc() -> (flags: string, ok: bool) {
 	// needs, are not installed here.
 	return fmt.tprintf(
 		"-L%s -Wl,--start-group %s -Wl,--end-group %s -l:libz.a -l:libzstd.so.1 -l:libtinfo.so.6 -l:libxml2.so.2 -lstdc++",
-		library_dir,
-		libs,
-		without_shared_libraries(system),
-	), true
+		library_dir.output,
+		libs.output,
+		without_shared_libraries(system.output),
+	), ran
+}
+
+// llvm_shared_flags is what the linker needs to link the shared library: where it
+// is, its own flags, the library itself, and the system libraries it uses as
+// llvm-config names them. The directory is also the runtime search path, so that
+// the compiler finds the library without the caller setting LD_LIBRARY_PATH.
+llvm_shared_flags :: proc(config: string) -> (flags: string, queries: []LlvmQuery) {
+	library_dir := llvm_query(config, "--libdir")
+	search := llvm_query(config, "--ldflags")
+	libs := llvm_query(config, "--link-shared", "--libs")
+	system := llvm_query(config, "--link-shared", "--system-libs")
+	ran := llvm_queries(library_dir, search, libs, system)
+	if !library_dir.ran || !search.ran || !libs.ran || !system.ran {
+		return "", ran
+	}
+	return fmt.tprintf(
+		"-L%s %s %s %s -Wl,-rpath,%s",
+		library_dir.output,
+		search.output,
+		libs.output,
+		system.output,
+		library_dir.output,
+	), ran
 }
 
 // without_shared_libraries drops the libraries whose static archives are not
@@ -149,17 +196,49 @@ with_flags :: proc(command: []string, flags: []string) -> []string {
 	return out
 }
 
+// llvm_report says what one failed query did, so that the note names the mode, the
+// command and the status instead of blaming llvm-config as a whole.
+llvm_report :: proc(query: LlvmQuery, mode: string) {
+	if query.ran {
+		return
+	}
+	if query.status == 0 {
+		fmt.eprintfln("  %s: %s could not be run: llvm-config could not be started, or the output file /tmp/dreamc-llvm-config.txt could not be written", mode, query.command)
+		return
+	}
+	fmt.eprintfln("  %s: %s exited %d", mode, query.command, query.status)
+}
+
 // odin_flags is what every odin build of the compiler gets: the LLVM linker
-// flags and the define that tells the source whether the backend is there.
+// flags and the define that tells the source whether the backend is there. The
+// static archives are tried first and the shared library after them, since a
+// distribution that ships only the shared one has no archives to name.
 odin_flags :: proc() -> (flags: [dynamic]string, llvm: bool) {
 	out := make([dynamic]string, context.temp_allocator)
-	link_flags, linked := llvm_flags()
-	if linked {
-		append(&out, fmt.tprintf("-extra-linker-flags:%s", link_flags))
+	config, found := llvm_config()
+	if !found {
+		fmt.eprintln("note: no llvm-config found: $LLVM_CONFIG and $PATH name no such file, so the compiler is built without the LLVM backend")
+		return out, false
+	}
+	static_flags, static_queries := llvm_static_flags(config)
+	if static_flags != "" {
+		append(&out, fmt.tprintf("-extra-linker-flags:%s", static_flags))
 		append(&out, "-define:DREAMC_LLVM=true")
 		return out, true
 	}
-	fmt.eprintln("note: no llvm-config found, building without the LLVM backend")
+	shared_flags, shared_queries := llvm_shared_flags(config)
+	if shared_flags != "" {
+		append(&out, fmt.tprintf("-extra-linker-flags:%s", shared_flags))
+		append(&out, "-define:DREAMC_LLVM=true")
+		return out, true
+	}
+	fmt.eprintfln("note: %s cannot link LLVM, either statically or as a shared library, so the compiler is built without the LLVM backend:", config)
+	for query in static_queries {
+		llvm_report(query, "static")
+	}
+	for query in shared_queries {
+		llvm_report(query, "shared")
+	}
 	return out, false
 }
 

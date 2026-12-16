@@ -128,6 +128,19 @@ expected_exit :: proc(t: ^testing.T, name: string) -> int {
 	return value
 }
 
+// skip_without_llvm says whether a test has to be skipped, and says so in one
+// line when it does: the tests that read an object file need the LLVM backend, and
+// a compiler built without it has no such target. A skipped test passes without
+// running, which is what the suite does with the tests it cannot reach here.
+skip_without_llvm :: proc(name: string) -> bool {
+	_, known := dreamc.target_find("llvm")
+	if known {
+		return false
+	}
+	fmt.println("skipped:", name, "- this build has no LLVM backend")
+	return true
+}
+
 // compile_object compiles source to an object file with the LLVM backend, the
 // target that writes its own object instead of assembly.
 compile_object :: proc(path, source, object: string) -> (report: string, ok: bool) {
@@ -170,7 +183,9 @@ compile_object :: proc(path, source, object: string) -> (report: string, ok: boo
 	defer dreamc.sema_destroy(&sema)
 
 	target, known := dreamc.target_find("llvm")
-	assert(known)
+	if !known {
+		return "this build has no LLVM backend", false
+	}
 	if !dreamc.codegen_run_object(&ast, &pool, &diags, &sema, target, object) {
 		return strings.clone(strings.to_string(builder)), false
 	}
@@ -250,6 +265,9 @@ test_unreadable_float_constant_is_reported :: proc(t: ^testing.T) {
 	// A floating point constant too large for a double is reported, and the
 	// comparison around it still gets an operand: this used to crash the compiler
 	// in the LLVM backend, which handed a nil value to the builder.
+	if skip_without_llvm("test_unreadable_float_constant_is_reported") {
+		return
+	}
 	report, ok := compile_object("big.c", "int main(void) { return 1e400 > 0; }\n", ".build/programs/big.o")
 	defer delete(report)
 	testing.expect(t, !ok)
@@ -260,6 +278,9 @@ test_unreadable_float_constant_is_reported :: proc(t: ^testing.T) {
 test_unreadable_float_constant_in_every_place_it_may_stand :: proc(t: ^testing.T) {
 	// The same constant where an initial value, a cast, a return and a negative
 	// value put it: each is reported, and none of them crashes the compiler.
+	if skip_without_llvm("test_unreadable_float_constant_in_every_place_it_may_stand") {
+		return
+	}
 	sources := []string{
 		"double g = 1e400;\nint main(void) { return 0; }\n",
 		"float g = 1e400;\nint main(void) { return 0; }\n",
@@ -283,6 +304,9 @@ test_float_constant_out_of_range_in_hex_is_infinity :: proc(t: ^testing.T) {
 	// A hexadecimal constant too large for a double is infinity, which is what gcc
 	// makes of it too: it is not an error (6.4.4.2p4 leaves the value undefined
 	// rather than making it a constraint).
+	if skip_without_llvm("test_float_constant_out_of_range_in_hex_is_infinity") {
+		return
+	}
 	report, ok := compile_object("hex.c", "double d = 0x1p9999;\nint main(void) { return d > 0; }\n", ".build/programs/hex.o")
 	defer delete(report)
 	testing.expectf(t, ok, "unexpected diagnostics:\n%s", report)

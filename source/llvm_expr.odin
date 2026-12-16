@@ -76,6 +76,8 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 		return llvm_convert(l, size, TYPE_LLONG, TYPE_ULONG)
 	case AlignofExpr:
 		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+	case StrlenExpr:
+		return llvm_strlen(l, data)
 	case TrapExpr:
 		// llvm.trap is the same instruction the x86 backend writes, and it does not
 		// end the block, so the code after it stays where it is.
@@ -187,6 +189,33 @@ llvm_bit_builtin :: proc(l: ^Llvm, expression: BitBuiltinExpr) -> llvm.LLVMValue
 	}
 	// The count is a number of bits, which is an int.
 	return llvm_convert(l, result, operand_type, TYPE_INT)
+}
+
+// llvm_strlen counts the characters before the null that ends a string. LLVM has no
+// intrinsic for it, so the count is a loop over the bytes (7.24.6.3).
+@(private = "file")
+llvm_strlen :: proc(l: ^Llvm, expression: StrlenExpr) -> llvm.LLVMValueRef {
+	word := llvm_type(l, TYPE_ULONG)
+	byte := llvm.LLVMInt8TypeInContext(l.ctx)
+	pointer := llvm_value(l, expression.string)
+	count := llvm.LLVMBuildAlloca(l.builder, word, "strlen.count")
+	llvm.LLVMBuildStore(l.builder, llvm.LLVMConstInt(word, 0, 0), count)
+	loop := llvm_new_block(l, "strlen.loop")
+	done := llvm_new_block(l, "strlen.done")
+	llvm.LLVMBuildBr(l.builder, loop)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, loop)
+	index := llvm.LLVMBuildLoad2(l.builder, word, count, "")
+	indices := [1]llvm.LLVMValueRef{index}
+	at := llvm.LLVMBuildGEP2(l.builder, byte, pointer, raw_data(indices[:]), 1, "")
+	character := llvm.LLVMBuildLoad2(l.builder, byte, at, "")
+	at_end := llvm.LLVMBuildICmp(l.builder, .EQ, character, llvm.LLVMConstInt(byte, 0, 0), "")
+	// The count goes up only when the character is not the null that ends the
+	// string, so the last count is the length.
+	next := llvm.LLVMBuildAdd(l.builder, index, llvm.LLVMConstInt(word, 1, 0), "")
+	llvm.LLVMBuildStore(l.builder, llvm.LLVMBuildSelect(l.builder, at_end, index, next, ""), count)
+	llvm.LLVMBuildCondBr(l.builder, at_end, done, loop)
+	llvm.LLVMPositionBuilderAtEnd(l.builder, done)
+	return llvm.LLVMBuildLoad2(l.builder, word, count, "")
 }
 
 // llvm_memory_builtin is one of the copies a header asks the compiler for, which

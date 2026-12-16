@@ -359,6 +359,9 @@ x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 		x86_va_arg(f, node, data)
 	case VaEndExpr:
 		x86_va_end(f, data)
+	case StrlenExpr:
+		x86_strlen(f, data)
+		return
 	case TrapExpr:
 		// ud2 stops the machine, which is what both of them ask for: a trap that the
 		// operating system turns into a fault.
@@ -2550,6 +2553,23 @@ x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
 }
 
 // x86_global_value writes the bytes of a constant initializer.
+// x86_strlen counts the characters before the null that ends a string, a byte at a
+// time (7.24.6.3).
+@(private = "file")
+x86_strlen :: proc(f: ^X86, expression: StrlenExpr) {
+	loop := codegen_label(f.c, "strlen_loop")
+	done := codegen_label(f.c, "strlen_done")
+	x86_expr(f, expression.string)
+	x86_emit(f, "movq %%rax, %%rdi")
+	x86_emit(f, "xorl %%eax, %%eax")
+	x86_label_line(f, loop)
+	x86_emit(f, "cmpb $0, (%%rdi,%%rax)")
+	x86_emit(f, "je %s", done)
+	x86_emit(f, "incq %%rax")
+	x86_emit(f, "jmp %s", loop)
+	x86_label_line(f, done)
+}
+
 // x86_memory_builtin is one of the copies a header asks the compiler for: the three
 // values go into the registers the string instructions read, and the value of the
 // expression is the address of the object written (7.24.1).

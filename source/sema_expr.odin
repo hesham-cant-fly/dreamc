@@ -629,6 +629,26 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		// constant itself, so it is a constant everywhere.
 		return sema_float_constant_call(s, node, name, args), true
 	}
+	if name == "__builtin_strlen" {
+		// The length of a string, counted where the program runs: a pointer to its
+		// first character goes in and the count comes back (7.24.6.3).
+		if len(args) != 1 {
+			sema_error(s, node, "__builtin_strlen takes one string")
+			return TYPE_ULONG, true
+		}
+		type_id := sema_expr(s, args[0])
+		if type_id != TYPE_NONE {
+			// A string is named by a pointer to it, or by the characters of a literal,
+			// which are an array (6.3.2.1).
+			stripped := type_strip_atomic(&s.pool.types, type_id)
+			_, is_array := types_get(&s.pool.types, stripped).data.(ArrayType)
+			if !type_is_pointer(&s.pool.types, stripped) && !is_array {
+				sema_error(s, args[0], "__builtin_strlen takes a string")
+			}
+		}
+		s.ast.nodes[node].data = NodeData(StrlenExpr{string = args[0]})
+		return TYPE_ULONG, true
+	}
 	if name == "__builtin_choose_expr" {
 		// The first argument is a constant, and the value is the branch it picks. The
 		// branch it does not pick is not checked at all, which is the point of it

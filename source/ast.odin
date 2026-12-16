@@ -171,6 +171,9 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// __builtin_strlen ( string ), the length of a string, which a header asks the
+	// compiler for instead of declaring the library function.
+	StrlenExpr,
 	// __builtin_types_compatible_p ( type-name , type-name ), whether two types are
 	// the same type, which a header asks while it is compiled.
 	TypesCompatibleExpr,
@@ -641,6 +644,12 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// __builtin_strlen ( string ): the number of characters before the null that ends
+// the string, which is what strlen gives back (7.24.6.3).
+StrlenExpr :: struct {
+	string: Expr,
+}
+
 // __builtin_types_compatible_p ( type-name , type-name ): 1 when the two name the
 // same type, 0 when they do not. The qualifiers of the types are not part of it
 // (7.1.4p1).
@@ -1006,6 +1015,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_strlen_expr :: proc(ast: ^Ast, span: Span, string: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, StrlenExpr{string = string}, type_id)
 }
 
 ast_add_types_compatible_expr :: proc(ast: ^Ast, span: Span, first, second: NodeId, type_id := TYPE_NONE) -> NodeId {

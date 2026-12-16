@@ -692,8 +692,20 @@ x86_integer_operator :: proc(f: ^X86, expression: BinaryExpr, operand_type: Type
 	}
 	// The result of an arithmetic or bitwise operation has the type the operation
 	// was made in, so a value that grew past that width is cut back to it: in
-	// unsigned int, 1 - 4294967295u is 2, not -4294967294 (6.5.5).
-	x86_convert(f, operand_type, operand_type)
+	// unsigned int, 1 - 4294967295u is 2, not -4294967294 (6.5.5). A pointer is not
+	// a width: "p + n" is a pointer and "p - q" is a count of elements, and neither
+	// is cut back to the size of what the pointer points at. An array of one char,
+	// which is how a struct holds text that runs past its end, was cut to a byte
+	// this way, so the address became a number (6.5.6).
+	types := &f.c.pool.types
+	pointer_result := type_is_pointer(types, operand_type) || type_is_array(types, operand_type)
+	if pointer_result && expression.op == .Sub {
+		right_type := f.c.ast.nodes[expression.right].type
+		pointer_result = !type_is_pointer(types, right_type) && !type_is_array(types, right_type)
+	}
+	if !pointer_result {
+		x86_convert(f, operand_type, operand_type)
+	}
 }
 
 // x86_narrow_operands brings both integer operands to the width of the type they

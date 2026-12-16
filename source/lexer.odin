@@ -919,8 +919,10 @@ intern_identifier :: proc(lexer: ^Lexer, text: string) -> StringId {
 
 // splice_free is a piece of source with every backslash-newline deleted, since
 // phase 2 of translation deletes them before the source is cut into tokens
-// (5.1.1.2). The text is the same one when there was no splice in it.
-splice_free :: proc(text: string) -> string {
+// (5.1.1.2). The text is the same one when there was no splice in it, which is
+// nearly always, and the caller owns nothing then; a text that had to be cut is
+// interned in the pool, which owns it for as long as the file is being made.
+splice_free :: proc(pool: ^Pool, text: string) -> string {
 	if !strings.contains_rune(text, '\\') {
 		return text
 	}
@@ -938,7 +940,7 @@ splice_free :: proc(text: string) -> string {
 		strings.write_byte(&b, text[i])
 		i += 1
 	}
-	return strings.clone(strings.to_string(b))
+	return pool_string(pool, pool_intern_string(pool, strings.to_string(b)))
 }
 
 // splice_free_prefix is the next count characters of the source with the splices
@@ -985,7 +987,7 @@ scan_number :: proc(lexer: ^Lexer) -> (Token, bool) {
 			break
 		}
 	}
-	number, error := number_parse(splice_free(lexer.source[start:lexer.pos]))
+	number, error := number_parse(splice_free(lexer.pool, lexer.source[start:lexer.pos]))
 	if problem, failed := error.?; failed {
 		// A preprocessing number is wider than a constant (6.4.8): "1e" and "0x" are
 		// numbers the preprocessor may hold, and only reading one as a constant makes

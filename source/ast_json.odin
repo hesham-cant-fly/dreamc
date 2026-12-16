@@ -79,6 +79,23 @@ json_key_string :: proc(j: ^AstJson, name, value: string) {
 	json_write_string(j.b, value)
 }
 
+// bit_builtin_name is what the printer calls each bit builtin.
+bit_builtin_name :: proc(kind: BitBuiltin) -> string {
+	switch kind {
+	case .Bswap:
+		return "bswap"
+	case .Clz:
+		return "clz"
+	case .Ctz:
+		return "ctz"
+	case .Ffs:
+		return "ffs"
+	case .Popcount:
+		return "popcount"
+	}
+	return "unknown"
+}
+
 json_key_int :: proc(j: ^AstJson, name: string, value: i64) {
 	json_key(j, name)
 	fmt.sbprintf(j.b, "%d", value)
@@ -347,6 +364,11 @@ dump_json_node :: proc(j: ^AstJson, id: NodeId) {
 	case VaEndExpr:
 		json_begin(j, "va_end_expr")
 		json_node_member(j, "ap", data.ap)
+	case BitBuiltinExpr:
+		json_begin(j, "bit_builtin_expr")
+		json_key_string(j, "builtin", bit_builtin_name(data.kind))
+		json_key_int(j, "width", i64(data.width))
+		json_node_member(j, "operand", data.operand)
 	case ComplexExpr:
 		json_begin(j, "complex_expr")
 		json_node_member(j, "real", data.real)

@@ -359,6 +359,9 @@ x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 		x86_va_arg(f, node, data)
 	case VaEndExpr:
 		x86_va_end(f, data)
+	case BitBuiltinExpr:
+		x86_bit_builtin(f, node, data)
+		return
 	case ComplexExpr:
 		x86_complex_value(f, node, data)
 		return
@@ -2539,6 +2542,102 @@ x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
 }
 
 // x86_global_value writes the bytes of a constant initializer.
+// x86_bit_builtin is one of the bit builtins, which the machine has an instruction
+// or two for: the operand is brought to the width the name asks for and the answer
+// is left in %rax (7.1.4p1).
+@(private = "file")
+x86_bit_builtin :: proc(f: ^X86, node: NodeId, expression: BitBuiltinExpr) {
+	x86_expr(f, expression.operand)
+	wide := expression.width == 8
+	switch expression.kind {
+	case .Bswap:
+		switch expression.width {
+		case 2:
+			x86_emit(f, "movzwl %%ax, %%eax")
+			x86_emit(f, "rolw $8, %%ax")
+		case 4:
+			x86_emit(f, "movl %%eax, %%eax")
+			x86_emit(f, "bswapl %%eax")
+		case:
+			x86_emit(f, "bswapq %%rax")
+		}
+	case .Clz:
+		// bsr finds the highest bit that is set, and clz counts from the other end.
+		// The count of a zero is undefined, which is what C says of it (7.1.4p1).
+		if wide {
+			x86_emit(f, "bsrq %%rax, %%rax")
+			x86_emit(f, "xorq $63, %%rax")
+		} else {
+			x86_emit(f, "movl %%eax, %%eax")
+			x86_emit(f, "bsrl %%eax, %%eax")
+			x86_emit(f, "xorl $31, %%eax")
+		}
+	case .Ctz:
+		// bsf finds the lowest bit that is set; the count of a zero is undefined.
+		if wide {
+			x86_emit(f, "bsfq %%rax, %%rax")
+		} else {
+			x86_emit(f, "movl %%eax, %%eax")
+			x86_emit(f, "bsfl %%eax, %%eax")
+		}
+	case .Ffs:
+		// ffs is one more than the count of trailing zeros, and zero for a zero
+		// argument, which is the one place bsf cannot answer (7.1.4p1).
+		done := codegen_label(f.c, "ffs")
+		if wide {
+			x86_emit(f, "bsfq %%rax, %%rax")
+		} else {
+			x86_emit(f, "movl %%eax, %%eax")
+			x86_emit(f, "bsfl %%eax, %%eax")
+		}
+		x86_emit(f, "movq $0, %%rcx")
+		x86_emit(f, "jz %s", done)
+		x86_emit(f, "leaq 1(%%rax), %%rcx")
+		x86_label_line(f, done)
+		x86_emit(f, "movq %%rcx, %%rax")
+	case .Popcount:
+		// The count of set bits by adding the bits up in place, a mask at a time.
+		if wide {
+			x86_emit(f, "movq %%rax, %%rcx")
+			x86_emit(f, "shrq $1, %%rcx")
+			x86_emit(f, "movabsq $0x5555555555555555, %%rdx")
+			x86_emit(f, "andq %%rdx, %%rcx")
+			x86_emit(f, "subq %%rcx, %%rax")
+			x86_emit(f, "movabsq $0x3333333333333333, %%rdx")
+			x86_emit(f, "movq %%rax, %%rcx")
+			x86_emit(f, "andq %%rdx, %%rax")
+			x86_emit(f, "shrq $2, %%rcx")
+			x86_emit(f, "andq %%rdx, %%rcx")
+			x86_emit(f, "addq %%rcx, %%rax")
+			x86_emit(f, "movq %%rax, %%rcx")
+			x86_emit(f, "shrq $4, %%rcx")
+			x86_emit(f, "addq %%rcx, %%rax")
+			x86_emit(f, "movabsq $0x0F0F0F0F0F0F0F0F, %%rdx")
+			x86_emit(f, "andq %%rdx, %%rax")
+			x86_emit(f, "movabsq $0x0101010101010101, %%rdx")
+			x86_emit(f, "imulq %%rdx, %%rax")
+			x86_emit(f, "shrq $56, %%rax")
+		} else {
+			x86_emit(f, "movl %%eax, %%ecx")
+			x86_emit(f, "shrl $1, %%ecx")
+			x86_emit(f, "andl $0x55555555, %%ecx")
+			x86_emit(f, "subl %%ecx, %%eax")
+			x86_emit(f, "movl %%eax, %%ecx")
+			x86_emit(f, "andl $0x33333333, %%eax")
+			x86_emit(f, "shrl $2, %%ecx")
+			x86_emit(f, "andl $0x33333333, %%ecx")
+			x86_emit(f, "addl %%ecx, %%eax")
+			x86_emit(f, "movl %%eax, %%ecx")
+			x86_emit(f, "shrl $4, %%ecx")
+			x86_emit(f, "addl %%ecx, %%eax")
+			x86_emit(f, "andl $0x0F0F0F0F, %%eax")
+			x86_emit(f, "imull $0x01010101, %%eax, %%eax")
+			x86_emit(f, "shrl $24, %%eax")
+		}
+	}
+	_ = node
+}
+
 // x86_complex_value builds the complex value two real numbers make, in the slot of
 // the node: each part is read as a double and written back as a half of the complex
 // kind, and the address of the value is left in %rax, which is where a complex value

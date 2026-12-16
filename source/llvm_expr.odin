@@ -76,6 +76,8 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 		return llvm_convert(l, size, TYPE_LLONG, TYPE_ULONG)
 	case AlignofExpr:
 		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+	case BitBuiltinExpr:
+		return llvm_bit_builtin(l, data)
 	case ComplexExpr:
 		return llvm_complex_make(l, llvm_value(l, data.real), llvm_value(l, data.imaginary), l.c.ast.nodes[node].type)
 	case AllocaExpr:
@@ -125,6 +127,83 @@ llvm_address :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 	// An expression that is not an object, like a call that hands back a struct,
 	// is given a slot to live in, and the address of that slot is its address.
 	return llvm_spill(l, node)
+}
+
+// llvm_bit_builtin is one of the bit builtins, which LLVM has an intrinsic for:
+// the operand is brought to the width the name asks for and the intrinsic gives the
+// answer (7.1.4p1).
+@(private = "file")
+llvm_bit_builtin :: proc(l: ^Llvm, expression: BitBuiltinExpr) -> llvm.LLVMValueRef {
+	word := llvm_int_type(l, u64(expression.width))
+	operand_type := TYPE_UINT
+	if expression.width == 8 {
+		operand_type = TYPE_ULLONG
+	} else if expression.width == 2 {
+		operand_type = TYPE_USHORT
+	}
+	value := llvm_convert(l, llvm_value(l, expression.operand), l.c.ast.nodes[expression.operand].type, operand_type)
+	name: cstring
+	switch expression.kind {
+	case .Bswap:
+		name = clone_cstring(expression.width == 2 ? "llvm.bswap.i16" : expression.width == 4 ? "llvm.bswap.i32" : "llvm.bswap.i64")
+	case .Clz:
+		name = clone_cstring(expression.width == 8 ? "llvm.ctlz.i64" : "llvm.ctlz.i32")
+	case .Ctz:
+		name = clone_cstring(expression.width == 8 ? "llvm.cttz.i64" : "llvm.cttz.i32")
+	case .Popcount:
+		name = clone_cstring(expression.width == 8 ? "llvm.ctpop.i64" : "llvm.ctpop.i32")
+	case .Ffs:
+		// ffs is one more than the count of trailing zeros, and zero for a zero
+		// argument: the intrinsic is asked for the zero case rather than guessing
+		// (7.1.4p1).
+		count := llvm_intrinsic_call(l, expression.width == 8 ? "llvm.cttz.i64" : "llvm.cttz.i32", word, value, .Defined)
+		plus_one := llvm.LLVMBuildAdd(l.builder, count, llvm.LLVMConstInt(word, 1, 0), "")
+		// ffs of zero is zero, and the count of a zero is the width of the word.
+		zero := llvm.LLVMConstInt(word, 0, 0)
+		is_zero := llvm.LLVMBuildICmp(l.builder, .EQ, value, zero, "")
+		return llvm.LLVMBuildSelect(l.builder, is_zero, zero, plus_one, "")
+	}
+	zero_flag := ZeroFlag.None
+	if expression.kind == .Clz || expression.kind == .Ctz {
+		// C leaves the count of a zero undefined, which is what a poison value says.
+		zero_flag = .Poison
+	}
+	result := llvm_intrinsic_call(l, name, word, value, zero_flag)
+	if expression.kind == .Bswap {
+		return result
+	}
+	// The count is a number of bits, which is an int.
+	return llvm_convert(l, result, operand_type, TYPE_INT)
+}
+
+// ZeroFlag is what an intrinsic that counts bits is told about a zero argument:
+// ctlz and cttz take that flag, bswap and ctpop take none.
+ZeroFlag :: enum {
+	None,
+	Poison, // the count of a zero is undefined, which is what C says of it
+	Defined, // the count of a zero is a number, which is what ffs needs
+}
+
+// llvm_intrinsic_call calls one of LLVM's own functions, declaring it with the name
+// LLVM knows it by.
+@(private = "file")
+llvm_intrinsic_call :: proc(l: ^Llvm, name: cstring, word: llvm.LLVMTypeRef, value: llvm.LLVMValueRef, zero_flag: ZeroFlag) -> llvm.LLVMValueRef {
+	params := make([dynamic]llvm.LLVMTypeRef, 0, 2, context.temp_allocator)
+	append(&params, word)
+	if zero_flag != .None {
+		append(&params, llvm.LLVMIntTypeInContext(l.ctx, 1))
+	}
+	made := llvm.LLVMFunctionType(word, raw_data(params[:]), u32(len(params)), 0)
+	declared := llvm.LLVMGetNamedFunction(l.module, name)
+	if declared == nil {
+		declared = llvm.LLVMAddFunction(l.module, name, made)
+	}
+	args := make([dynamic]llvm.LLVMValueRef, 0, 2, context.temp_allocator)
+	append(&args, value)
+	if zero_flag != .None {
+		append(&args, llvm.LLVMConstInt(llvm.LLVMIntTypeInContext(l.ctx, 1), zero_flag == .Poison ? 1 : 0, 0))
+	}
+	return llvm.LLVMBuildCall2(l.builder, made, declared, raw_data(args[:]), u32(len(args)), "")
 }
 
 // llvm_alloca makes room for an object whose size is only known while the program

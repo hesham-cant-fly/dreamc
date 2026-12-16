@@ -171,6 +171,9 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// The bit builtins, which a header reaches for instead of a library call
+	// because the machine has an instruction for them (7.1.4p1).
+	BitBuiltinExpr,
 	// __builtin_complex ( real , imaginary ), the complex value <complex.h> builds
 	// from two real numbers.
 	ComplexExpr,
@@ -629,6 +632,23 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// BitBuiltin is the bit builtin a call names.
+BitBuiltin :: enum {
+	Bswap,
+	Clz,
+	Ctz,
+	Ffs,
+	Popcount,
+}
+
+// __builtin_bswap16 and the rest of the bit builtins: one operand, and the width of
+// the machine word the name asks for, in bytes.
+BitBuiltinExpr :: struct {
+	kind:    BitBuiltin,
+	width:   int,
+	operand: Expr,
+}
+
 // __builtin_complex ( real , imaginary ): the complex value the two real numbers
 // make, which is how <complex.h> builds one (7.3).
 ComplexExpr :: struct {
@@ -945,6 +965,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_bit_builtin_expr :: proc(ast: ^Ast, span: Span, kind: BitBuiltin, width: int, operand: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, BitBuiltinExpr{kind = kind, width = width, operand = operand}, type_id)
 }
 
 ast_add_complex_expr :: proc(ast: ^Ast, span: Span, real, imaginary: Expr, type_id := TYPE_NONE) -> NodeId {

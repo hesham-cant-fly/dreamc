@@ -124,6 +124,63 @@ sema_sizeof_type_expr :: proc(s: ^Sema, node: NodeId, expression: SizeofTypeExpr
 	return TYPE_ULONG
 }
 
+// BitBuiltinName is what the name of a bit builtin says: which one it is, how wide
+// the word it works on is, and what it gives back.
+BitBuiltinName :: struct {
+	kind:   BitBuiltin,
+	width:  int,
+	result: TypeId,
+}
+
+// bit_builtin reads the name of a bit builtin. The width is the one the name asks
+// for: __builtin_clz works on an unsigned int, and the l and ll forms on a long and
+// a long long, which are eight bytes here (7.1.4p1).
+@(private = "file")
+bit_builtin :: proc(name: string) -> (found: BitBuiltinName, ok: bool) {
+	switch name {
+	case "__builtin_bswap16":
+		return {kind = .Bswap, width = 2, result = TYPE_USHORT}, true
+	case "__builtin_bswap32":
+		return {kind = .Bswap, width = 4, result = TYPE_UINT}, true
+	case "__builtin_bswap64":
+		return {kind = .Bswap, width = 8, result = TYPE_ULLONG}, true
+	case "__builtin_clz":
+		return {kind = .Clz, width = 4, result = TYPE_INT}, true
+	case "__builtin_clzl", "__builtin_clzll":
+		return {kind = .Clz, width = 8, result = TYPE_INT}, true
+	case "__builtin_ctz":
+		return {kind = .Ctz, width = 4, result = TYPE_INT}, true
+	case "__builtin_ctzl", "__builtin_ctzll":
+		return {kind = .Ctz, width = 8, result = TYPE_INT}, true
+	case "__builtin_ffs":
+		return {kind = .Ffs, width = 4, result = TYPE_INT}, true
+	case "__builtin_ffsl", "__builtin_ffsll":
+		return {kind = .Ffs, width = 8, result = TYPE_INT}, true
+	case "__builtin_popcount":
+		return {kind = .Popcount, width = 4, result = TYPE_INT}, true
+	case "__builtin_popcountl", "__builtin_popcountll":
+		return {kind = .Popcount, width = 8, result = TYPE_INT}, true
+	}
+	return {}, false
+}
+
+// sema_bit_builtin_call is one of the bit builtins: the operand is a number, and
+// the node becomes the builtin itself, which each backend has an instruction for.
+@(private = "file")
+sema_bit_builtin_call :: proc(s: ^Sema, node: NodeId, bit: BitBuiltinName, args: []NodeId) -> TypeId {
+	if len(args) != 1 {
+		sema_error(s, node, "this builtin takes one number")
+		return bit.result
+	}
+	operand := sema_expr(s, args[0])
+	if operand != TYPE_NONE && !type_is_integer(&s.pool.types, operand) {
+		sema_error(s, args[0], "a bit builtin works on an integer, not on %s", type_string(s, operand))
+		return bit.result
+	}
+	s.ast.nodes[node].data = NodeData(BitBuiltinExpr{kind = bit.kind, width = bit.width, operand = args[0]})
+	return bit.result
+}
+
 // type_of_wider_float is the kind of floating point number two of them convert to
 // (6.3.1.8).
 @(private = "file")
@@ -525,6 +582,9 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		// call because neither has a spelling in C (7.12). The node becomes the
 		// constant itself, so it is a constant everywhere.
 		return sema_float_constant_call(s, node, name, args), true
+	}
+	if bit, is_bit := bit_builtin(name); is_bit {
+		return sema_bit_builtin_call(s, node, bit, args), true
 	}
 	if name == "__builtin_complex" {
 		// __builtin_complex ( real , imaginary ) is the complex value the two make,

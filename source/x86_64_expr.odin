@@ -359,6 +359,11 @@ x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 		x86_va_arg(f, node, data)
 	case VaEndExpr:
 		x86_va_end(f, data)
+	case TrapExpr:
+		// ud2 stops the machine, which is what both of them ask for: a trap that the
+		// operating system turns into a fault.
+		x86_emit(f, "ud2")
+		return
 	case MemoryBuiltinExpr:
 		x86_memory_builtin(f, data)
 		return

@@ -171,6 +171,9 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// __builtin_unreachable and __builtin_trap, which say a place in the program is
+	// never reached, or stop a program that gets there.
+	TrapExpr,
 	// __builtin_memcpy, __builtin_memmove and __builtin_memset, the copies a header
 	// asks the compiler for instead of declaring the library function (7.24.1).
 	MemoryBuiltinExpr,
@@ -635,6 +638,13 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// __builtin_unreachable ( ) and __builtin_trap ( ): both leave the machine with an
+// instruction that stops it, and unreachable is the promise that it never gets
+// there at all (7.1.4p1).
+TrapExpr :: struct {
+	unreachable: bool,
+}
+
 // MemoryBuiltin is the copy a memory builtin makes.
 MemoryBuiltin :: enum {
 	Memcpy,
@@ -985,6 +995,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_trap_expr :: proc(ast: ^Ast, span: Span, unreachable: bool, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, TrapExpr{unreachable = unreachable}, type_id)
 }
 
 ast_add_memory_builtin_expr :: proc(ast: ^Ast, span: Span, kind: MemoryBuiltin, to, from, count: Expr, type_id := TYPE_NONE) -> NodeId {

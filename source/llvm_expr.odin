@@ -76,6 +76,17 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 		return llvm_convert(l, size, TYPE_LLONG, TYPE_ULONG)
 	case AlignofExpr:
 		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+	case TrapExpr:
+		// llvm.trap is the same instruction the x86 backend writes, and it does not
+		// end the block, so the code after it stays where it is.
+		params := make([dynamic]llvm.LLVMTypeRef, 0, 0, context.temp_allocator)
+		made := llvm.LLVMFunctionType(llvm.LLVMVoidTypeInContext(l.ctx), raw_data(params[:]), 0, 0)
+		declared := llvm.LLVMGetNamedFunction(l.module, "llvm.trap")
+		if declared == nil {
+			declared = llvm.LLVMAddFunction(l.module, "llvm.trap", made)
+		}
+		_ = llvm.LLVMBuildCall2(l.builder, made, declared, nil, 0, "")
+		return nil
 	case MemoryBuiltinExpr:
 		return llvm_memory_builtin(l, data)
 	case BitBuiltinExpr:

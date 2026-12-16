@@ -621,6 +621,33 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		// constant itself, so it is a constant everywhere.
 		return sema_float_constant_call(s, node, name, args), true
 	}
+	if name == "__builtin_choose_expr" {
+		// The first argument is a constant, and the value is the branch it picks. The
+		// branch it does not pick is not checked at all, which is the point of it
+		// (7.1.4p1).
+		if len(args) != 3 {
+			sema_error(s, node, "__builtin_choose_expr takes a constant and two expressions")
+			return TYPE_INT, true
+		}
+		condition, constant := sema_constant(s, args[0])
+		if !constant {
+			sema_error(s, args[0], "the first argument of __builtin_choose_expr is not a constant")
+			return TYPE_INT, true
+		}
+		chosen := condition != 0 ? args[1] : args[2]
+		s.ast.nodes[node].data = NodeData(ParenExpr{inner = chosen})
+		return sema_value(s, chosen), true
+	}
+	if name == "__builtin_unreachable" || name == "__builtin_trap" {
+		// Both leave the machine an instruction that stops it: unreachable is the
+		// promise that the place is never reached, and trap stops a program that gets
+		// there (7.1.4p1).
+		if len(args) != 0 {
+			sema_error(s, node, "%s takes no arguments", name)
+		}
+		s.ast.nodes[node].data = NodeData(TrapExpr{unreachable = name == "__builtin_unreachable"})
+		return TYPE_VOID, true
+	}
 	if kind, is_memory := memory_builtin(name); is_memory {
 		return sema_memory_builtin_call(s, node, kind, args), true
 	}

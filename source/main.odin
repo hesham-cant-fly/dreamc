@@ -222,7 +222,7 @@ command_compile :: proc(options: Options) -> int {
 		append(&objects, object)
 		append(&written, object)
 	}
-	return link_objects(objects[:], output) ? 0 : 1
+	return link_objects(objects[:], output, options) ? 0 : 1
 }
 
 // compile_file compiles one file into one object.
@@ -244,7 +244,7 @@ compile_file :: proc(path: string, options: Options, target: Target, object: str
 	// A backend that writes its own object writes it; one that writes assembly has
 	// the system assembler turn it into an object.
 	if target.emit_object != nil {
-		if !codegen_run_object(&ast, &front.pool, &front.diags, &sema, target, object) {
+		if !codegen_run_object(&ast, &front.pool, &front.diags, &sema, target, object, options.hosted) {
 			diag_abort_if_errors(&front.diags)
 			return false
 		}
@@ -252,7 +252,7 @@ compile_file :: proc(path: string, options: Options, target: Target, object: str
 	}
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
-	codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out)
+	codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out, options.hosted)
 	if diag_has_errors(&front.diags) {
 		diag_abort_if_errors(&front.diags)
 		return false
@@ -279,12 +279,12 @@ print_assembly :: proc(path: string, options: Options, target: Target) -> bool {
 	out := strings.builder_make()
 	defer strings.builder_destroy(&out)
 	if target.emit_object != nil {
-		if !codegen_run_assembly(&ast, &front.pool, &front.diags, &sema, target, &out) {
+		if !codegen_run_assembly(&ast, &front.pool, &front.diags, &sema, target, &out, options.hosted) {
 			diag_abort_if_errors(&front.diags)
 			return false
 		}
 	} else {
-		codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out)
+		codegen_run(&ast, &front.pool, &front.diags, &sema, target, &out, options.hosted)
 		if diag_has_errors(&front.diags) {
 			diag_abort_if_errors(&front.diags)
 			return false
@@ -307,14 +307,31 @@ assemble_to_object :: proc(assembly, object: string) -> bool {
 	return run_command([]string{"as", "-o", object, source}, "assembling")
 }
 
-// link_objects joins the objects into one executable. The program is freestanding:
-// it brings its own entry point and asks for no C library.
+// link_objects joins the objects into one executable. A freestanding program
+// brings its own entry point and asks for no C library, so it is linked with
+// nothing else. A hosted one is started by the C library it names with -L: its
+// crt1.o calls main and exits, and libc.a is what the program's calls resolve to.
 @(private = "file")
-link_objects :: proc(objects: []string, output: string) -> bool {
+link_objects :: proc(objects: []string, output: string, options: Options) -> bool {
+	if options.hosted && len(options.library_dirs) == 0 {
+		fmt.eprintln("Error: --hosted needs -L, the directory the C library is in")
+		return false
+	}
 	command := make([dynamic]string, context.temp_allocator)
-	append(&command, "cc", "-nostdlib", "-static", "-o", output)
+	append(&command, "cc", "-static", "-nostdlib", "-o", output)
+	if options.hosted {
+		directory := options.library_dirs[0]
+		append(&command, fmt.tprintf("%s/crt1.o", directory), fmt.tprintf("%s/crti.o", directory))
+		defer append(&command, fmt.tprintf("%s/crtn.o", directory))
+	}
 	for object in objects {
 		append(&command, object)
+	}
+	if options.hosted {
+		for directory in options.library_dirs {
+			append(&command, fmt.tprintf("-L%s", directory))
+		}
+		append(&command, "-lc", "-lgcc", "-lgcc_eh")
 	}
 	return run_command(command[:], "linking")
 }
@@ -363,7 +380,7 @@ compile_assembly :: proc(front: ^Front, options: Options, target: Target, out: ^
 		return false
 	}
 	defer sema_destroy(&sema)
-	codegen_run(&ast, &front.pool, &front.diags, &sema, target, out)
+	codegen_run(&ast, &front.pool, &front.diags, &sema, target, out, options.hosted)
 	if diag_has_errors(&front.diags) {
 		diag_abort_if_errors(&front.diags)
 		return false

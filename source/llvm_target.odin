@@ -157,7 +157,7 @@ llvm_file :: proc(l: ^Llvm) {
 	}
 	// The entry point and the thread pointer are the program's, not the file's: the
 	// file that defines main carries them.
-	if l.c.defines_main {
+	if l.c.defines_main && !l.c.hosted {
 		llvm_emit_start(l)
 	}
 }

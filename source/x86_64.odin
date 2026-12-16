@@ -132,7 +132,7 @@ x86_64_emit :: proc(c: ^Codegen) {
 	x86_emit_file(&f)
 	// The entry point and the thread pointer are the program's, not the file's: a
 	// program is many objects, and the one that defines main carries them.
-	if c.defines_main {
+	if c.defines_main && !c.hosted {
 		x86_emit_start(&f)
 		x86_emit_tls(&f)
 	} else {

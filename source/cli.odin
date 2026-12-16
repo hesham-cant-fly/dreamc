@@ -69,6 +69,13 @@ Options :: struct {
 	preprocess: bool, // -E: work on the preprocessed text (Tokens and Preprocess)
 	files: []string, // allocated with the temp allocator
 	include_dirs: []string, // the -I and -isystem directories, in that order
+	// --hosted: the program is hosted, so the C library it is linked against
+	// brings the entry point and this compiler does not write one.
+	hosted: bool,
+	// -L: the directories a hosted program's C library and start files are looked
+	// for in, in the order they were given.
+	library_dirs: []string, // allocated with the temp allocator
+	libraries:    [dynamic]string, // where the -L values are collected while parsing
 }
 
 // cli_parse reads the arguments after the program name. On a bad command line
@@ -90,6 +97,7 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 		}
 	}
 	options.files = files[:]
+	options.library_dirs = options.libraries[:]
 	// A header is looked for in the -I directories first and in the -isystem ones
 	// after them, so one list in that order is all the search needs (6.10.2).
 	options.include_dirs = make([]string, len(dirs) + len(system_dirs), context.temp_allocator)
@@ -110,6 +118,9 @@ cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 cli_argument :: proc(options: ^Options, args: []string, index: ^int, dirs, system_dirs: ^[dynamic]string) -> (is_file: bool, error: string) {
 	arg := args[index^]
 	if handled, problem := cli_directory_argument(arg, args, index, dirs, system_dirs); handled {
+		return false, problem
+	}
+	if handled, problem := cli_library_argument(arg, args, index, &options.libraries); handled {
 		return false, problem
 	}
 	if handled, problem := cli_setting_argument(options, arg, args, index); handled {
@@ -154,6 +165,26 @@ cli_directory_argument :: proc(arg: string, args: []string, index: ^int, dirs, s
 	return false, ""
 }
 
+// cli_library_argument takes -L, the directory a hosted program's C library and
+// start files are looked for in. It is read apart from the header directories
+// because it names something to link against and not something to include.
+@(private = "file")
+cli_library_argument :: proc(arg: string, args: []string, index: ^int, libraries: ^[dynamic]string) -> (handled: bool, error: string) {
+	if arg == "-L" {
+		directory, value_error := cli_value(args, index, "-L needs a directory")
+		if value_error != "" {
+			return true, value_error
+		}
+		append(libraries, directory)
+		return true, ""
+	}
+	if len(arg) > 2 && arg[:2] == "-L" {
+		append(libraries, arg[2:])
+		return true, ""
+	}
+	return false, ""
+}
+
 // cli_setting_argument takes the options that set one thing about a run: where the
 // output goes, which target it is for and which standard it is written in.
 @(private = "file")
@@ -164,6 +195,10 @@ cli_setting_argument :: proc(options: ^Options, arg: string, args: []string, ind
 			return true, value_error
 		}
 		options.output = output
+		return true, ""
+	}
+	if arg == "--hosted" {
+		options.hosted = true
 		return true, ""
 	}
 	if arg == "--target" {

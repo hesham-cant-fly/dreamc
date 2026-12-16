@@ -106,6 +106,9 @@ Codegen :: struct {
 	// point and the thread pointer the whole program shares: a program is many
 	// objects, and only one of them may define them.
 	defines_main: bool,
+	// hosted: the program is linked against a C library that brings the entry
+	// point, so the backend writes no _start of its own.
+	hosted: bool,
 }
 
 // codegen_run writes the program of a checked file with one backend.
@@ -116,6 +119,7 @@ codegen_run :: proc(
 	sema: ^Sema,
 	target: Target,
 	out: ^strings.Builder,
+	hosted := false,
 ) {
 	c := Codegen{
 		ast           = ast,
@@ -124,6 +128,7 @@ codegen_run :: proc(
 		sema          = sema,
 		target        = target,
 		out           = out,
+		hosted        = hosted,
 		string_labels = make(map[string]string),
 		float_labels  = make(map[u64]string),
 		functions     = make(map[string]bool),
@@ -146,8 +151,9 @@ codegen_run_assembly :: proc(
 	sema: ^Sema,
 	target: Target,
 	out: ^strings.Builder,
+	hosted := false,
 ) -> bool {
-	c := codegen_make(ast, pool, diags, sema, target)
+	c := codegen_make(ast, pool, diags, sema, target, hosted)
 	c.out = out
 	defer codegen_destroy(&c)
 	codegen_collect_symbols(&c)
@@ -155,13 +161,14 @@ codegen_run_assembly :: proc(
 }
 
 // codegen_make is the code generation of one file, with its maps ready.
-codegen_make :: proc(ast: ^Ast, pool: ^Pool, diags: ^Diagnostics, sema: ^Sema, target: Target) -> Codegen {
+codegen_make :: proc(ast: ^Ast, pool: ^Pool, diags: ^Diagnostics, sema: ^Sema, target: Target, hosted := false) -> Codegen {
 	return Codegen{
 		ast           = ast,
 		pool          = pool,
 		diags         = diags,
 		sema          = sema,
 		target        = target,
+		hosted        = hosted,
 		string_labels = make(map[string]string),
 		float_labels  = make(map[u64]string),
 		functions     = make(map[string]bool),
@@ -186,8 +193,9 @@ codegen_run_object :: proc(
 	sema: ^Sema,
 	target: Target,
 	path: string,
+	hosted := false,
 ) -> bool {
-	c := codegen_make(ast, pool, diags, sema, target)
+	c := codegen_make(ast, pool, diags, sema, target, hosted)
 	defer codegen_destroy(&c)
 	codegen_collect_symbols(&c)
 	// A backend that reported an error did not write the program it was asked for,

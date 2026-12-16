@@ -171,6 +171,9 @@ NodeData :: union {
 	VaStartExpr,
 	VaArgExpr,
 	VaEndExpr,
+	// __builtin_memcpy, __builtin_memmove and __builtin_memset, the copies a header
+	// asks the compiler for instead of declaring the library function (7.24.1).
+	MemoryBuiltinExpr,
 	// The bit builtins, which a header reaches for instead of a library call
 	// because the machine has an instruction for them (7.1.4p1).
 	BitBuiltinExpr,
@@ -632,6 +635,23 @@ VaEndExpr :: struct {
 	ap: Expr,
 }
 
+// MemoryBuiltin is the copy a memory builtin makes.
+MemoryBuiltin :: enum {
+	Memcpy,
+	Memmove,
+	Memset,
+}
+
+// __builtin_memcpy ( to , from , count ), __builtin_memmove ( to , from , count ) and
+// __builtin_memset ( to , byte , count ): the value is the address of the object
+// written.
+MemoryBuiltinExpr :: struct {
+	kind:   MemoryBuiltin,
+	to:     Expr,
+	from:   Expr, // the byte written, for memset
+	count:  Expr,
+}
+
 // BitBuiltin is the bit builtin a call names.
 BitBuiltin :: enum {
 	Bswap,
@@ -965,6 +985,10 @@ ast_add_va_arg_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type: NodeId, type_
 
 ast_add_va_end_expr :: proc(ast: ^Ast, span: Span, ap: Expr, type_id := TYPE_NONE) -> NodeId {
 	return ast_add(ast, span, VaEndExpr{ap = ap}, type_id)
+}
+
+ast_add_memory_builtin_expr :: proc(ast: ^Ast, span: Span, kind: MemoryBuiltin, to, from, count: Expr, type_id := TYPE_NONE) -> NodeId {
+	return ast_add(ast, span, MemoryBuiltinExpr{kind = kind, to = to, from = from, count = count}, type_id)
 }
 
 ast_add_bit_builtin_expr :: proc(ast: ^Ast, span: Span, kind: BitBuiltin, width: int, operand: Expr, type_id := TYPE_NONE) -> NodeId {

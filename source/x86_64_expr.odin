@@ -359,6 +359,9 @@ x86_expr_innermost :: proc(f: ^X86, node: NodeId) {
 		x86_va_arg(f, node, data)
 	case VaEndExpr:
 		x86_va_end(f, data)
+	case MemoryBuiltinExpr:
+		x86_memory_builtin(f, data)
+		return
 	case BitBuiltinExpr:
 		x86_bit_builtin(f, node, data)
 		return
@@ -2542,6 +2545,64 @@ x86_global_string :: proc(f: ^X86, literal: StringLiteral, type_id: TypeId) {
 }
 
 // x86_global_value writes the bytes of a constant initializer.
+// x86_memory_builtin is one of the copies a header asks the compiler for: the three
+// values go into the registers the string instructions read, and the value of the
+// expression is the address of the object written (7.24.1).
+@(private = "file")
+x86_memory_builtin :: proc(f: ^X86, expression: MemoryBuiltinExpr) {
+	if expression.kind == .Memset {
+		x86_memset_builtin(f, expression)
+		return
+	}
+	x86_expr(f, expression.to)
+	x86_emit(f, "pushq %%rax")
+	x86_emit(f, "movq %%rax, %%rdi")
+	x86_expr(f, expression.from)
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, expression.count)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "popq %%rsi")
+	// The destination is the value, and the copy leaves it in %rax for the caller.
+	x86_emit(f, "popq %%rax")
+	if expression.kind == .Memcpy {
+		x86_emit(f, "rep movsb")
+		return
+	}
+	// A copy that may overlap goes backwards when the destination is above the
+	// source, which is the only case a forward copy gets wrong (7.24.2.2).
+	backwards := codegen_label(f.c, "memmove_back")
+	done := codegen_label(f.c, "memmove_done")
+	x86_emit(f, "cmpq %%rsi, %%rdi")
+	x86_emit(f, "ja %s", backwards)
+	x86_emit(f, "rep movsb")
+	x86_emit(f, "jmp %s", done)
+	x86_label_line(f, backwards)
+	x86_emit(f, "leaq -1(%%rdi,%%rcx), %%rdi")
+	x86_emit(f, "leaq -1(%%rsi,%%rcx), %%rsi")
+	x86_emit(f, "std")
+	x86_emit(f, "rep movsb")
+	x86_emit(f, "cld")
+	x86_label_line(f, done)
+}
+
+// x86_memset_builtin writes one byte over and over, which is what stosb is for.
+@(private = "file")
+x86_memset_builtin :: proc(f: ^X86, expression: MemoryBuiltinExpr) {
+	x86_expr(f, expression.to)
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, expression.from)
+	x86_emit(f, "pushq %%rax")
+	x86_expr(f, expression.count)
+	x86_emit(f, "movq %%rax, %%rcx")
+	x86_emit(f, "popq %%rdx")
+	// %rsi keeps the destination, since the byte has to sit in %al to be written.
+	x86_emit(f, "popq %%rsi")
+	x86_emit(f, "movq %%rsi, %%rdi")
+	x86_emit(f, "movb %%dl, %%al")
+	x86_emit(f, "rep stosb")
+	x86_emit(f, "movq %%rsi, %%rax")
+}
+
 // x86_bit_builtin is one of the bit builtins, which the machine has an instruction
 // or two for: the operand is brought to the width the name asks for and the answer
 // is left in %rax (7.1.4p1).

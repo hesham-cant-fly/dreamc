@@ -76,6 +76,8 @@ llvm_value :: proc(l: ^Llvm, node: NodeId) -> llvm.LLVMValueRef {
 		return llvm_convert(l, size, TYPE_LLONG, TYPE_ULONG)
 	case AlignofExpr:
 		return llvm.LLVMConstInt(llvm_type(l, TYPE_ULONG), type_align(&l.c.pool.types, sema_type_name_type(l.c.sema, data.type)), 0)
+	case MemoryBuiltinExpr:
+		return llvm_memory_builtin(l, data)
 	case BitBuiltinExpr:
 		return llvm_bit_builtin(l, data)
 	case ComplexExpr:
@@ -174,6 +176,51 @@ llvm_bit_builtin :: proc(l: ^Llvm, expression: BitBuiltinExpr) -> llvm.LLVMValue
 	}
 	// The count is a number of bits, which is an int.
 	return llvm_convert(l, result, operand_type, TYPE_INT)
+}
+
+// llvm_memory_builtin is one of the copies a header asks the compiler for, which
+// LLVM has an intrinsic for: the value is the address of the object written
+// (7.24.1).
+@(private = "file")
+llvm_memory_builtin :: proc(l: ^Llvm, expression: MemoryBuiltinExpr) -> llvm.LLVMValueRef {
+	to := llvm_value(l, expression.to)
+	from := llvm_value(l, expression.from)
+	count := llvm_convert(l, llvm_value(l, expression.count), l.c.ast.nodes[expression.count].type, TYPE_ULLONG)
+	pointer := llvm.LLVMPointerTypeInContext(l.ctx, 0)
+	byte := llvm.LLVMInt8TypeInContext(l.ctx)
+	flag := llvm.LLVMConstInt(llvm.LLVMIntTypeInContext(l.ctx, 1), 0, 0)
+	name: cstring
+	params := make([dynamic]llvm.LLVMTypeRef, 0, 4, context.temp_allocator)
+	args := make([dynamic]llvm.LLVMValueRef, 0, 4, context.temp_allocator)
+	switch expression.kind {
+	case .Memcpy, .Memmove:
+		name = clone_cstring(expression.kind == .Memcpy ? "llvm.memcpy.p0.p0.i64" : "llvm.memmove.p0.p0.i64")
+		append(&params, pointer)
+		append(&params, pointer)
+		append(&params, llvm.LLVMInt64TypeInContext(l.ctx))
+		append(&params, llvm.LLVMIntTypeInContext(l.ctx, 1))
+		append(&args, to)
+		append(&args, from)
+		append(&args, count)
+		append(&args, flag)
+	case .Memset:
+		name = clone_cstring("llvm.memset.p0.i64")
+		append(&params, pointer)
+		append(&params, byte)
+		append(&params, llvm.LLVMInt64TypeInContext(l.ctx))
+		append(&params, llvm.LLVMIntTypeInContext(l.ctx, 1))
+		append(&args, to)
+		append(&args, llvm_convert(l, from, l.c.ast.nodes[expression.from].type, TYPE_UCHAR))
+		append(&args, count)
+		append(&args, flag)
+	}
+	made := llvm.LLVMFunctionType(llvm.LLVMVoidTypeInContext(l.ctx), raw_data(params[:]), u32(len(params)), 0)
+	declared := llvm.LLVMGetNamedFunction(l.module, name)
+	if declared == nil {
+		declared = llvm.LLVMAddFunction(l.module, name, made)
+	}
+	_ = llvm.LLVMBuildCall2(l.builder, made, declared, raw_data(args[:]), u32(len(args)), "")
+	return to
 }
 
 // ZeroFlag is what an intrinsic that counts bits is told about a zero argument:

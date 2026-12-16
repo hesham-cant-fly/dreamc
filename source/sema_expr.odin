@@ -124,6 +124,42 @@ sema_sizeof_type_expr :: proc(s: ^Sema, node: NodeId, expression: SizeofTypeExpr
 	return TYPE_ULONG
 }
 
+// memory_builtin reads the name of a memory builtin.
+@(private = "file")
+memory_builtin :: proc(name: string) -> (kind: MemoryBuiltin, ok: bool) {
+	switch name {
+	case "__builtin_memcpy":
+		return .Memcpy, true
+	case "__builtin_memmove":
+		return .Memmove, true
+	case "__builtin_memset":
+		return .Memset, true
+	}
+	return .Memcpy, false
+}
+
+// sema_memory_builtin_call is one of the copies a header asks the compiler for: each
+// takes three arguments, and the value is the address of the object written (7.24.1).
+@(private = "file")
+sema_memory_builtin_call :: proc(s: ^Sema, node: NodeId, kind: MemoryBuiltin, args: []NodeId) -> TypeId {
+	types := &s.pool.types
+	if len(args) != 3 {
+		sema_error(s, node, "this builtin takes three arguments")
+		return types_add_pointer(types, TYPE_VOID)
+	}
+	to := sema_expr(s, args[0])
+	sema_expr(s, args[1])
+	count := sema_expr(s, args[2])
+	if count != TYPE_NONE && !type_is_integer(types, count) {
+		sema_error(s, args[2], "the count of a copy is not an integer")
+	}
+	s.ast.nodes[node].data = NodeData(MemoryBuiltinExpr{kind = kind, to = args[0], from = args[1], count = args[2]})
+	if to != TYPE_NONE {
+		return to
+	}
+	return types_add_pointer(types, TYPE_VOID)
+}
+
 // BitBuiltinName is what the name of a bit builtin says: which one it is, how wide
 // the word it works on is, and what it gives back.
 BitBuiltinName :: struct {
@@ -143,7 +179,9 @@ bit_builtin :: proc(name: string) -> (found: BitBuiltinName, ok: bool) {
 	case "__builtin_bswap32":
 		return {kind = .Bswap, width = 4, result = TYPE_UINT}, true
 	case "__builtin_bswap64":
-		return {kind = .Bswap, width = 8, result = TYPE_ULLONG}, true
+		// The fixed width type, which is uint64_t: unsigned long where a long is
+		// eight bytes, and unsigned long long only where it is not.
+		return {kind = .Bswap, width = 8, result = TYPE_ULONG}, true
 	case "__builtin_clz":
 		return {kind = .Clz, width = 4, result = TYPE_INT}, true
 	case "__builtin_clzl", "__builtin_clzll":
@@ -582,6 +620,9 @@ sema_builtin_call :: proc(s: ^Sema, node: NodeId, call: CallExpr) -> (result: Ty
 		// call because neither has a spelling in C (7.12). The node becomes the
 		// constant itself, so it is a constant everywhere.
 		return sema_float_constant_call(s, node, name, args), true
+	}
+	if kind, is_memory := memory_builtin(name); is_memory {
+		return sema_memory_builtin_call(s, node, kind, args), true
 	}
 	if bit, is_bit := bit_builtin(name); is_bit {
 		return sema_bit_builtin_call(s, node, bit, args), true

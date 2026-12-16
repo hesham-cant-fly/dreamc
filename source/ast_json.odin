@@ -364,6 +364,12 @@ dump_json_node :: proc(j: ^AstJson, id: NodeId) {
 	case VaEndExpr:
 		json_begin(j, "va_end_expr")
 		json_node_member(j, "ap", data.ap)
+	case MemoryBuiltinExpr:
+		json_begin(j, "memory_builtin_expr")
+		json_key_string(j, "builtin", data.kind == .Memcpy ? "memcpy" : data.kind == .Memmove ? "memmove" : "memset")
+		json_node_member(j, "to", data.to)
+		json_node_member(j, "from", data.from)
+		json_node_member(j, "count", data.count)
 	case BitBuiltinExpr:
 		json_begin(j, "bit_builtin_expr")
 		json_key_string(j, "builtin", bit_builtin_name(data.kind))

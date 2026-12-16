@@ -236,6 +236,19 @@ pp_define_predefined :: proc(pp: ^Preprocessor) {
 	}
 }
 
+// pp_command_line_macros defines and undefines what -D and -U asked for, in the
+// order they were given, as if the file began with those #define and #undef lines
+// (6.10.8).
+pp_command_line_macros :: proc(pp: ^Preprocessor, macros: []MacroOption) {
+	for macro in macros {
+		if macro.undefine {
+			delete_key(&pp.macros, pool_intern_string(pp.pool, macro.name))
+			continue
+		}
+		pp_define_builtin_tokens(pp, macro.name, macro.value)
+	}
+}
+
 // pp_define_builtin_tokens defines an object-like macro whose body is every token
 // of the text, which is what a predefined macro needs when it stands for more than
 // one token, as __SIZE_TYPE__ does.

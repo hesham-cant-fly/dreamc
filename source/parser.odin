@@ -934,7 +934,14 @@ paren_starts_declarator :: proc(p: ^Parser, abstract: bool) -> bool {
 			return false
 		}
 		after := parser_peek_kind(p, 1)
-		return after != .Comma && after != .RParen
+		if after == .RParen {
+			// "(name)" is a parenthesized declarator when a parameter list or an array
+			// comes after it, as in "int (f)(void)": a parameter list is never
+			// followed by another one (6.7.6.3).
+			after_paren := parser_peek_kind(p, 2)
+			return after_paren == .LParen || after_paren == .LBracket
+		}
+		return after != .Comma
 	case:
 		return false
 	}

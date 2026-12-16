@@ -490,6 +490,7 @@ parse_program :: proc(front: ^Front, options: Options, ast: ^Ast) -> bool {
 	pp: Preprocessor
 	pp_init(&pp, &front.diags, front.id, &front.pool, options.standard)
 	pp.include_dirs = options.include_dirs
+	pp_command_line_macros(&pp, options.macros[:])
 	defer pp_destroy(&pp)
 	ast_init(ast)
 	parser: Parser

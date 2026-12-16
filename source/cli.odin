@@ -53,12 +53,23 @@ Options :: struct {
 	// -L: the directories a hosted program's C library and start files are looked
 	// for in, in the order they were given.
 	library_dirs: []string, // allocated with the temp allocator
+	// -D and -U: the macros the command line defines and undefines, in the order
+	// they were given, applied before the file is preprocessed (6.10.8).
+	macros: [dynamic]MacroOption,
 	// The values of the options that name a directory, collected while parsing in
 	// the order they were given, and turned into the three fields above when
 	// parsing ends.
 	dirs:        [dynamic]string, // the -I values
 	system_dirs: [dynamic]string, // the -isystem values
 	libraries:   [dynamic]string, // the -L values
+}
+
+// MacroOption is one -D or -U of the command line: a macro the file is compiled
+// with, or one it is compiled without.
+MacroOption :: struct {
+	name:     string,
+	value:    string,
+	undefine: bool,
 }
 
 // Value is how an option takes its value: as the argument after it, attached to
@@ -98,6 +109,22 @@ OPTIONS := [?]Option{
 		names = {"--emit-llvm"},
 		about = "print the LLVM module of the file, which needs --target llvm",
 		apply = option_emit_llvm,
+	},
+	{
+		names = {"-D"},
+		value = .Next_Or_Attached,
+		metavar = "NAME=VALUE",
+		missing = "-D needs a name",
+		about = "define NAME as VALUE (1 when there is no value), as if the file began with #define (-DNAME works too)",
+		apply = option_define,
+	},
+	{
+		names = {"-U"},
+		value = .Next_Or_Attached,
+		metavar = "NAME",
+		missing = "-U needs a name",
+		about = "undefine NAME, as if the file began with #undef (-UNAME works too)",
+		apply = option_undefine,
 	},
 	{
 		names = {"-o"},
@@ -255,6 +282,7 @@ option_names :: proc(option: ^Option, allocator := context.allocator) -> string 
 cli_parse :: proc(args: []string) -> (options: Options, error: string) {
 	// C11 is the standard unless --std says otherwise.
 	options.standard = .C11
+	options.macros = make([dynamic]MacroOption, context.temp_allocator)
 	options.dirs = make([dynamic]string, context.temp_allocator)
 	options.system_dirs = make([dynamic]string, context.temp_allocator)
 	options.libraries = make([dynamic]string, context.temp_allocator)
@@ -351,6 +379,64 @@ option_assembly :: proc(options: ^Options, _: string) -> string {
 option_emit_llvm :: proc(options: ^Options, _: string) -> string {
 	options.emit_llvm = true
 	return ""
+}
+
+// option_define is -D: a macro the file is compiled with. The name ends at the '='
+// when there is one, and a name with no value is defined as 1, which is what gcc
+// does with -DNAME (6.10.8).
+option_define :: proc(options: ^Options, value: string) -> string {
+	if value == "" || !is_macro_name(value[:macro_name_end(value)]) {
+		return "-D needs a name"
+	}
+	at := macro_name_end(value)
+	defined := value
+	if at < len(value) {
+		defined = value[:at]
+		append(&options.macros, MacroOption{name = defined, value = value[at + 1:]})
+		return ""
+	}
+	append(&options.macros, MacroOption{name = defined, value = "1"})
+	return ""
+}
+
+// option_undefine is -U.
+option_undefine :: proc(options: ^Options, value: string) -> string {
+	if value == "" || !is_macro_name(value) {
+		return "-U needs a name"
+	}
+	append(&options.macros, MacroOption{name = value, undefine = true})
+	return ""
+}
+
+// macro_name_end is where the name of a -D value ends: at the '=' when there is one.
+@(private = "file")
+macro_name_end :: proc(value: string) -> int {
+	for i := 0; i < len(value); i += 1 {
+		if value[i] == '=' {
+			return i
+		}
+	}
+	return len(value)
+}
+
+// is_macro_name says whether a string is one identifier, which is what a macro name
+// has to be (6.10.8).
+@(private = "file")
+is_macro_name :: proc(name: string) -> bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i += 1 {
+		c := name[i]
+		letter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		if i == 0 && !letter {
+			return false
+		}
+		if !letter && !(c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // option_output is -o.

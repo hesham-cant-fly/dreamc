@@ -1,10 +1,27 @@
 package main
 
+import "core:fmt"
 import "llvm"
 
 // The three <stdarg.h> builtins in the LLVM backend. LLVM knows the target's
 // va_list layout and the prologue a variadic function needs, so va_start and
 // va_end are its own intrinsics and va_arg is one call to the builder.
+
+// DREAMC_LLVM_VA_PTR is true when the LLVM the compiler is built against names the
+// va_list intrinsics after the type of the argument they take. build.odin asks
+// llvm-config for the version and sets it from LLVM 19 on, where the intrinsics
+// were made generic.
+DREAMC_LLVM_VA_PTR :: #config(DREAMC_LLVM_VA_PTR, false)
+
+// llvm_va_name is what this LLVM calls one of the va_list intrinsics: the bare name
+// before LLVM 19, and the name carrying the type of the argument after it, since a
+// module that still uses the bare name does not verify there.
+llvm_va_name :: proc(base: string) -> string {
+	when DREAMC_LLVM_VA_PTR {
+		return fmt.tprintf("%s.p0", base)
+	}
+	return base
+}
 
 // llvm_va_intrinsic is the declaration of one of LLVM's va_list intrinsics:
 // void (ptr).
@@ -28,12 +45,12 @@ llvm_va_call :: proc(l: ^Llvm, ap: Expr, name: string) -> llvm.LLVMValueRef {
 
 // llvm_va_start builds __builtin_va_start ( ap, last ).
 llvm_va_start :: proc(l: ^Llvm, data: VaStartExpr) {
-	llvm_va_call(l, data.ap, "llvm.va_start")
+	llvm_va_call(l, data.ap, llvm_va_name("llvm.va_start"))
 }
 
 // llvm_va_end builds __builtin_va_end ( ap ).
 llvm_va_end :: proc(l: ^Llvm, data: VaEndExpr) {
-	llvm_va_call(l, data.ap, "llvm.va_end")
+	llvm_va_call(l, data.ap, llvm_va_name("llvm.va_end"))
 }
 
 // llvm_va_arg builds __builtin_va_arg ( ap, type-name ).

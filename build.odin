@@ -124,6 +124,47 @@ llvm_queries :: proc(queries: ..LlvmQuery) -> []LlvmQuery {
 	return out
 }
 
+// LLVM_VA_LIST_POINTER_VERSION is the first LLVM that names the va_list
+// intrinsics after the type of the argument they take, llvm.va_start.p0 rather
+// than llvm.va_start: they were made generic in LLVM 19. The source picks the
+// names from this, since LLVM 19 and newer refuse a module that still uses the
+// bare ones.
+LLVM_VA_LIST_POINTER_VERSION :: 19
+
+// llvm_version_major is the major number of the LLVM that llvm-config reports, and
+// -1 when the answer cannot be read. It is the whole of what the backend needs to
+// know about the version.
+llvm_version_major :: proc(query: LlvmQuery) -> int {
+	if !query.ran {
+		return -1
+	}
+	major := 0
+	digits := 0
+	for character in query.output {
+		if character < '0' || character > '9' {
+			break
+		}
+		major = major * 10 + int(character - '0')
+		digits += 1
+	}
+	if digits == 0 {
+		return -1
+	}
+	return major
+}
+
+// llvm_link_flags is the flags of a build that links LLVM: the linker flags of the
+// mode that worked, the define that tells the source the backend is there, and the
+// define that says how this LLVM names the va_list intrinsics, which does not
+// depend on how the library was linked.
+llvm_link_flags :: proc(out: ^[dynamic]string, config, link_flags: string) {
+	append(out, fmt.tprintf("-extra-linker-flags:%s", link_flags))
+	append(out, "-define:DREAMC_LLVM=true")
+	if llvm_version_major(llvm_query(config, "--version")) >= LLVM_VA_LIST_POINTER_VERSION {
+		append(out, "-define:DREAMC_LLVM_VA_PTR=true")
+	}
+}
+
 // llvm_static_flags is what the linker needs to link the static archives: the
 // directory they are in, the archives themselves in dependency order, and the
 // system libraries they use. It is empty when the installation has no archives,
@@ -222,14 +263,12 @@ odin_flags :: proc() -> (flags: [dynamic]string, llvm: bool) {
 	}
 	static_flags, static_queries := llvm_static_flags(config)
 	if static_flags != "" {
-		append(&out, fmt.tprintf("-extra-linker-flags:%s", static_flags))
-		append(&out, "-define:DREAMC_LLVM=true")
+		llvm_link_flags(&out, config, static_flags)
 		return out, true
 	}
 	shared_flags, shared_queries := llvm_shared_flags(config)
 	if shared_flags != "" {
-		append(&out, fmt.tprintf("-extra-linker-flags:%s", shared_flags))
-		append(&out, "-define:DREAMC_LLVM=true")
+		llvm_link_flags(&out, config, shared_flags)
 		return out, true
 	}
 	fmt.eprintfln("note: %s cannot link LLVM, either statically or as a shared library, so the compiler is built without the LLVM backend:", config)

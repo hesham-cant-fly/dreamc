@@ -602,6 +602,12 @@ sema_is_lvalue :: proc(s: ^Sema, node: NodeId) -> bool {
 // ---------------------------------------------------------------------------
 
 sema_cast_expr :: proc(s: ^Sema, node: NodeId, expression: CastExpr) -> TypeId {
+	// A cast with no type name of its own is the conversion a call put around an
+	// argument, which the node is already typed as: reaching it again, as a
+	// constant expression does, is not an error (6.5.2.2p6).
+	if expression.type == NULL_NODE {
+		return s.ast.nodes[node].type
+	}
 	target := sema_type_name_type(s, expression.type)
 	source := sema_value(s, expression.operand)
 	if !type_can_cast(&s.pool.types, source, target) {

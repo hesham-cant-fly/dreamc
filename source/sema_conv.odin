@@ -408,6 +408,11 @@ constant_compare :: proc(op: BinaryOp, left, right: i64) -> (i64, bool) {
 
 @(private = "file")
 sema_constant_cast :: proc(s: ^Sema, expression: CastExpr) -> (i64, bool) {
+	// The conversion a call puts around an argument has no type name: the value is
+	// the operand's, which the call truncates where it is passed (6.5.2.2p6).
+	if expression.type == NULL_NODE {
+		return sema_constant(s, expression.operand)
+	}
 	target := sema_type_name_type(s, expression.type)
 	if !type_is_integer(&s.pool.types, target) {
 		return 0, false
